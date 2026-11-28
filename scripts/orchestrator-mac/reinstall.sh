@@ -190,7 +190,7 @@ post_install_launch() {
   local message_file="$1"
   shift
   rpc launch --project-root "$HOME/Documents/brain" --title "T3 Code" \
-    --provider-instance codex --model gpt-6-luna --message-file "$message_file" "$@"
+    --provider-instance "${T3_POST_INSTALL_PROVIDER:-acpRegistry_devin}" --model "${T3_POST_INSTALL_MODEL:-swe-2-1-medium}" --message-file "$message_file" "$@"
 }
 
 offline_reinstall_allowed() {
