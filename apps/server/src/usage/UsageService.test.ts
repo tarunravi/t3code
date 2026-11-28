@@ -4675,4 +4675,232 @@ describe("UsageService", () => {
       );
     }),
   );
+
+  it.effect(
+    "combines recorded Devin requests and uncovered turns in daily and hourly windows",
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* setup;
+        const devinDir = NodePath.join(home, ".local", "share", "devin", "cli");
+        yield* Effect.promise(() => NodeFSP.mkdir(devinDir, { recursive: true }));
+        const pricedRequest = "2026-11-27T18:00:00.123Z";
+        const sweRequest = "2026-11-28T15:35:00.000Z";
+        const fallbackTurn = "2026-11-28T16:15:00.000Z";
+        const db = new NodeSqlite.DatabaseSync(NodePath.join(devinDir, "sessions.db"));
+        try {
+          db.exec(`
+          CREATE TABLE sessions (id TEXT PRIMARY KEY, model TEXT, last_activity_at INTEGER);
+          CREATE TABLE message_nodes (
+            row_id INTEGER PRIMARY KEY, session_id TEXT, node_id INTEGER,
+            chat_message TEXT, created_at INTEGER
+          );
+        `);
+          db.prepare("INSERT INTO sessions VALUES ('covered', ?, ?)").run(
+            "swe-2-1-medium",
+            Math.floor(Date.parse(sweRequest) / 1000),
+          );
+          const insertNode = db.prepare("INSERT INTO message_nodes VALUES (?, 'covered', ?, ?, ?)");
+          const addRequest = (id: number, timestamp: string, model: string) =>
+            insertNode.run(
+              id,
+              id,
+              encodeUnknownJsonString({
+                role: "assistant",
+                metadata: {
+                  request_id: timestamp,
+                  generation_model: model,
+                  created_at: timestamp,
+                  metrics: { input_tokens: 800, output_tokens: 400, cache_read_tokens: 10000 },
+                },
+              }),
+              Math.floor(Date.parse(timestamp) / 1000),
+            );
+          addRequest(1, pricedRequest, "claude-opus-5-5-medium");
+          addRequest(2, sweRequest, "swe-2-1-medium");
+          addRequest(3, sweRequest, "swe-2-1-medium");
+        } finally {
+          db.close();
+        }
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          for (const [id, completedAt] of [
+            ["covered", sweRequest],
+            ["fallback-only", fallbackTurn],
+          ] as const) {
+            yield* sql`INSERT INTO orchestration_v2_projection_provider_threads ${sql.insert({
+              provider_thread_id: id,
+              thread_id: id,
+              provider: "acpRegistry",
+              driver: "acpRegistry",
+              provider_instance_id: "acpRegistry_devin",
+              status: "active",
+              updated_at: completedAt,
+              payload_json: encodeUnknownJsonString({
+                nativeThreadRef: { driver: "acpRegistry", nativeId: id, strength: "strong" },
+              }),
+            })}`;
+            yield* sql`INSERT INTO orchestration_v2_projection_provider_turns ${sql.insert({
+              provider_turn_id: id,
+              thread_id: id,
+              provider_thread_id: id,
+              node_id: id,
+              ordinal: 1,
+              status: "completed",
+              completed_at: completedAt,
+              payload_json: encodeUnknownJsonString({
+                model: "swe-2-1-medium",
+                turnTokenUsage: {
+                  usageScope: "main_agent",
+                  usageStatus: "complete",
+                  hasSubagents: false,
+                  inputTokens: 1500,
+                  cachedInputTokens: 1000,
+                  outputTokens: 100,
+                },
+              }),
+            })}`;
+          }
+
+          const usageWindow = {
+            timeZone: "UTC",
+            sinceDay: UsageDay.make("2026-11-27"),
+            untilDay: UsageDay.make("2026-11-28"),
+          };
+          const service = yield* UsageService.make;
+          const daily = yield* service.readSummary(usageWindow);
+          const devinDaily = daily.buckets.filter((bucket) => bucket.provider === "devin");
+          assert.deepStrictEqual(
+            devinDaily.map((bucket) => [bucket.day, totalTokens(bucket.totals), bucket.costSource]),
+            [
+              ["2026-11-27", 11200, "modelPriced"],
+              ["2026-11-28", 11200, "unpriced"],
+              ["2026-11-28", 1600, "unpriced"],
+            ],
+          );
+          assert.closeTo(devinDaily[0]!.costUsd, 800 * 1e-5 + 400 * 5e-5 + 10000 * 1e-6, 1e-9);
+          assert.deepStrictEqual(
+            devinDaily.slice(1).map((bucket) => [bucket.costUsd, bucket.unpricedTokens]),
+            [
+              [0, 11200],
+              [0, 1600],
+            ],
+          );
+
+          const hourly = yield* service.readSummary({
+            ...usageWindow,
+            sinceDay: usageWindow.untilDay,
+            resolution: "hour",
+            sinceTime: "2026-11-28T15:00:00.000Z",
+            untilTime: "2026-11-28T17:00:00.000Z",
+          });
+          assert.deepStrictEqual(
+            hourly.buckets
+              .filter((bucket) => bucket.provider === "devin")
+              .map((bucket) => [bucket.hourStart, totalTokens(bucket.totals)]),
+            [
+              ["2026-11-28T15:00:00.000Z", 11200],
+              ["2026-11-28T16:00:00.000Z", 1600],
+            ],
+          );
+
+          const restarted = yield* UsageService.make;
+          const afterRestart = yield* restarted.readSummary(usageWindow);
+          assert.deepStrictEqual(
+            afterRestart.buckets.filter((bucket) => bucket.provider === "devin"),
+            devinDaily,
+          );
+        }).pipe(
+          Effect.provide(
+            layerService({
+              prefix: "devin-usage",
+              home,
+              settings: {
+                providerInstances: {
+                  [ProviderInstanceId.make("acpRegistry_devin")]: {
+                    driver: ProviderDriverKind.make("acpRegistry"),
+                    displayName: "Devin",
+                    enabled: true,
+                    config: { source: "registry", agentId: "devin" },
+                  },
+                },
+              },
+              ratesDocument: {
+                "claude-opus-5-5": {
+                  input_cost_per_token: 1e-5,
+                  output_cost_per_token: 5e-5,
+                  cache_read_input_token_cost: 1e-6,
+                },
+              },
+            }),
+          ),
+        );
+      }).pipe(Effect.scoped),
+  );
+  it.effect("asks for usage access only for Devin ACP Registry instances", () =>
+    Effect.gen(function* () {
+      const { home } = yield* setup;
+      yield* Effect.gen(function* () {
+        const settingsService = yield* ServerSettings.ServerSettingsService;
+        const service = yield* UsageService.make;
+        const devinInstance = {
+          driver: ProviderDriverKind.make("acpRegistry"),
+          displayName: "Devin",
+          enabled: true,
+          config: { source: "registry", agentId: "devin" },
+        };
+        const unansweredInstances = {
+          [ProviderInstanceId.make("acpRegistry_devin")]: devinInstance,
+          [ProviderInstanceId.make("acpRegistry_mistral")]: {
+            driver: ProviderDriverKind.make("acpRegistry"),
+            enabled: true,
+            config: { source: "registry", agentId: "mistral-vibe" },
+          },
+          [ProviderInstanceId.make("acpRegistry_local_devin")]: {
+            driver: ProviderDriverKind.make("acpRegistry"),
+            enabled: true,
+            config: { source: "local", agentId: "devin", commandPath: "devin" },
+          },
+        };
+        yield* settingsService.updateSettings({ providerInstances: unansweredInstances });
+
+        const asked = yield* service.readSummary(WINDOW);
+        assert.deepStrictEqual(
+          (asked.accessRequests ?? []).filter((request) => request.driver === "acpRegistry"),
+          [
+            {
+              instanceId: ProviderInstanceId.make("acpRegistry_devin"),
+              driver: ProviderDriverKind.make("acpRegistry"),
+              provider: "devin",
+              paths: [],
+            },
+          ],
+        );
+        assert.isFalse(asked.buckets.some((bucket) => bucket.provider === "devin"));
+
+        yield* settingsService.updateSettings({
+          providerInstances: {
+            ...unansweredInstances,
+            [ProviderInstanceId.make("acpRegistry_devin")]: {
+              ...devinInstance,
+              usageAccess: "allowed",
+            },
+          },
+        });
+        const answered = yield* service.readSummary(WINDOW);
+        assert.isFalse(
+          (answered.accessRequests ?? []).some((request) => request.driver === "acpRegistry"),
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerService({
+            prefix: "devin-usage-access",
+            home,
+            settings: { providerInstances: {} },
+          }),
+        ),
+      );
+    }),
+  );
 });

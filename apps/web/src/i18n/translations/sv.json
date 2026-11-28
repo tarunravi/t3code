@@ -13436,5 +13436,7 @@
   "ff46c0e07ee9198b": "Använd {account} för {model}",
   "07825754790c7b93": "Inte tillgängligt",
   "e688a0899a818828": "Inaktivera kontot {account}",
-  "166d7a284e3146ab": "Aktivera kontot {account}"
+  "166d7a284e3146ab": "Aktivera kontot {account}",
+  "e35accc6b423474a": "Användningsdatabas",
+  "6307c6d924f53375": "Läser Devins lokala användningsdatabas."
 }

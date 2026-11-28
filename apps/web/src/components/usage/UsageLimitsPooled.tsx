@@ -94,6 +94,7 @@ function AccountAvatar({
           String(account.driver)
         }
         accentColor={account.accentColor}
+        acpRegistryIconUrl={account.iconUrl}
         showBadge={Boolean(account.displayName)}
         indicatorBackground="var(--popover)"
         className={cn("size-5", className)}
@@ -647,9 +648,11 @@ function PoolWindowCard({
 
 function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: number }) {
   const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+  const driverLabel = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+  const isAcpRegistry = pool.driver === "acpRegistry";
+  const label = isAcpRegistry && pool.account?.displayName ? pool.account.displayName : driverLabel;
   const accountName =
-    pool.account?.displayName?.toLowerCase() === label.toLowerCase()
+    isAcpRegistry || pool.account?.displayName?.toLowerCase() === label.toLowerCase()
       ? null
       : pool.account?.displayName;
   const windows = displayLimitWindows(pool);
@@ -661,6 +664,7 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
         <ProviderInstanceIcon
           driverKind={pool.driver}
           displayName={label}
+          acpRegistryIconUrl={pool.account?.iconUrl}
           indicatorBackground="var(--background)"
           className="size-5"
           iconClassName="size-4 text-foreground/80"

@@ -142,6 +142,8 @@ export type ProviderUsageReader<Config, R> =
   | (ProviderUsageRateModel & {
       readonly kind: "scan";
       readonly provider: UsageProviderKind;
+      /** False when this reader cannot produce usage for an instance, so access is not requested for it. */
+      readonly supportsInstance?: (instance: ProviderUsageInstance<Config>) => boolean;
       /** Fails only when the whole usage read cannot go on; an unreadable source is a status. */
       readonly scan: (
         input: ProviderUsageScanInput<Config>,

@@ -2234,4 +2234,31 @@ describe("Antigravity limits per Google account", () => {
     ]);
     expect(result[0]?.accounts).toHaveLength(3);
   });
+
+  it("gives each ACP Registry agent its own pool with its displayName and iconUrl", () => {
+    const devin = provider({
+      instanceId: ProviderInstanceId.make("acpRegistry_devin"),
+      driver: ProviderDriverKind.make("acpRegistry"),
+      displayName: "Devin",
+      iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/devin.svg",
+      usageLimits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: [window] },
+    });
+    const other = provider({
+      instanceId: ProviderInstanceId.make("acpRegistry_other"),
+      driver: ProviderDriverKind.make("acpRegistry"),
+      displayName: "Other Agent",
+      usageLimits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: [window] },
+    });
+    const result = pools([devin, other]);
+    expect(result).toHaveLength(2);
+    expect(result[0]?.account).toMatchObject({
+      driver: "acpRegistry",
+      displayName: "Devin",
+      iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/devin.svg",
+    });
+    expect(result[1]?.account).toMatchObject({
+      driver: "acpRegistry",
+      displayName: "Other Agent",
+    });
+  });
 });

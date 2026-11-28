@@ -13437,5 +13437,7 @@
   "ff46c0e07ee9198b": "Use {account} for {model}",
   "07825754790c7b93": "Unavailable",
   "e688a0899a818828": "Disable {account} account",
-  "166d7a284e3146ab": "Enable {account} account"
+  "166d7a284e3146ab": "Enable {account} account",
+  "e35accc6b423474a": "Usage database",
+  "6307c6d924f53375": "Reads Devin's local usage database."
 }

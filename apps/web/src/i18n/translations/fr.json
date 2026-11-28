@@ -13429,5 +13429,7 @@
   "ff46c0e07ee9198b": "Utiliser {account} pour {model}",
   "07825754790c7b93": "Indisponible",
   "e688a0899a818828": "Désactiver le compte {account}",
-  "166d7a284e3146ab": "Activer le compte {account}"
+  "166d7a284e3146ab": "Activer le compte {account}",
+  "e35accc6b423474a": "Base de données d’utilisation",
+  "6307c6d924f53375": "Lit la base de données locale d’utilisation de Devin."
 }

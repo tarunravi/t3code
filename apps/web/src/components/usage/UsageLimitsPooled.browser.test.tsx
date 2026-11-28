@@ -153,3 +153,40 @@ describe("UsageLimitsPooled multi-account drivers", () => {
     ).toHaveLength(2);
   });
 });
+
+describe("UsageLimitsPooled ACP Registry headings", () => {
+  it("labels Devin by its instance displayName and falls back to ACP Registry when unnamed", async () => {
+    const devin: ServerProvider = {
+      ...managedChatGpt("acpRegistry_devin", "Devin"),
+      driver: ProviderDriverKind.make("acpRegistry"),
+      usageLimits: {
+        checkedAt,
+        windows: [{ id: "weekly", label: "Weekly", kind: "weekly", usedPercent: 25 }],
+      },
+    };
+    const unnamed: ServerProvider = {
+      ...managedChatGpt("acpRegistry_custom", ""),
+      driver: ProviderDriverKind.make("acpRegistry"),
+      displayName: undefined,
+      usageLimits: {
+        checkedAt,
+        windows: [{ id: "weekly", label: "Weekly", kind: "weekly", usedPercent: 10 }],
+      },
+    };
+    const presentations = new Map([
+      [
+        EnvironmentId.make("desk"),
+        {
+          entry: { target: { label: "Desk" } },
+          serverConfig: { providers: [devin, unnamed] },
+        },
+      ],
+    ]);
+    await using screen = await render(
+      <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+    );
+
+    await expect.element(screen.getByRole("heading", { name: "Devin" })).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "ACP Registry" })).toBeVisible();
+  });
+});

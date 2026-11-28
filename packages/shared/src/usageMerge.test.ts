@@ -1,12 +1,14 @@
 import {
+  ForwardCompatibleArray,
   USAGE_CONTRACT_VERSION,
   USAGE_MERGE_COMPATIBLE_SINCE,
   BotId,
   type EnvironmentId,
   ProviderInstanceId,
-  type UsageBucket,
+  UsageBucket,
   type UsageDay,
-  type UsageProviderKind,
+  UsageProviderKind,
+  UsageSource,
   UsageSummary,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -783,5 +785,92 @@ describe("mergeUsage", () => {
 
     expect(merged.sessions).toBe(1);
     expect(merged.providers[0]?.sessions).toBe(1);
+  });
+
+  it("older usage codecs keep known buckets and sources alongside Devin", () => {
+    const legacyProvider = Schema.Literals(
+      UsageProviderKind.literals.filter((kind) => kind !== "devin"),
+    );
+    const legacySummary = UsageSummary.mapFields((fields) => ({
+      ...fields,
+      buckets: ForwardCompatibleArray(
+        UsageBucket.mapFields((bucket) => ({ ...bucket, provider: legacyProvider })),
+      ),
+      sources: ForwardCompatibleArray(
+        UsageSource.mapFields((source) => ({
+          ...source,
+          fingerprint: source.fingerprint.mapFields((fingerprint) => ({
+            ...fingerprint,
+            provider: legacyProvider,
+          })),
+        })),
+      ),
+    }));
+    const legacyData = summary(
+      [bucket()],
+      [{ provider: "claude", homePath: "/claude", hostId: "mac" }],
+    );
+    const currentData = summary(
+      [...legacyData.buckets, bucket({ provider: "devin" })],
+      [
+        { provider: "claude", homePath: "/claude", hostId: "mac" },
+        { provider: "devin", homePath: "/devin", hostId: "mac" },
+      ],
+    );
+
+    expect(Schema.decodeUnknownSync(legacySummary)(currentData)).toEqual(legacyData);
+  });
+
+  it("merges Devin buckets and keeps unpriced Devin tokens in provider and model totals", () => {
+    const devinBucket = bucket({
+      provider: "devin",
+      model: "swe-2-1-medium",
+      sourcePath: "/devin/cli",
+      costUsd: 0,
+      cacheSavingsUsd: 0,
+      costSource: "unpriced",
+      records: 3,
+      unpricedRecords: 3,
+      unpricedTokens: 1160,
+    });
+    const decoded = decodeSummary(
+      summary(
+        [devinBucket],
+        [
+          {
+            provider: "devin",
+            hostId: "mac",
+            homePath: "/devin/cli",
+            distinctSessions: 2,
+          },
+        ],
+      ),
+    );
+    const merged = mergeUsage(
+      [
+        environment("env-a", decoded),
+        environment("env-b", decodeSummary(decoded)),
+        environment("older", summary([], [], USAGE_MERGE_COMPATIBLE_SINCE)),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.contractMismatches).toEqual([]);
+    expect(merged.totalTokens).toBe(1160);
+    expect(merged.costUsd).toBe(0);
+    expect(merged.providers).toEqual([
+      {
+        provider: "devin",
+        costUsd: 0,
+        totalTokens: 1160,
+        records: 3,
+        sessions: 2,
+        costShare: 0,
+        tokenShare: 1,
+      },
+    ]);
+    expect(merged.models.filter(isModelCostUnknown).map((model) => model.model)).toEqual([
+      "swe-2-1-medium",
+    ]);
   });
 });

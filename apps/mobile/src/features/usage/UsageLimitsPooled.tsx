@@ -531,9 +531,9 @@ export function UsageLimitsSection({
       ))}
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool);
-        const label = providerClients.get(pool.driver)?.label ?? pool.driver;
-        // Name the account without its email, as account chips do.
+        const driverLabel = providerClients.get(pool.driver)?.label ?? pool.driver;
         const ownName = pool.account?.displayName;
+        const label = pool.driver === "acpRegistry" && ownName ? ownName : driverLabel;
         const accountLabel =
           ownName && ownName.toLowerCase() !== label.toLowerCase()
             ? ownName

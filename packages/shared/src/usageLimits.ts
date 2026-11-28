@@ -294,6 +294,7 @@ export interface LimitAccount {
   readonly key: string;
   readonly driver: ServerProvider["driver"];
   readonly displayName: string | null;
+  readonly iconUrl?: string | undefined;
   readonly email: string | undefined;
   readonly plan: string | undefined;
   readonly accentColor: string | undefined;
@@ -387,6 +388,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
           ? null
           : displayName,
       plan: planSources.get(key)?.plan ?? previous.plan ?? next.plan,
+      iconUrl: previous.iconUrl ?? next.iconUrl,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
       sourceLabel: environments.length > 0 ? null : (previous.sourceLabel ?? next.sourceLabel),
@@ -410,6 +412,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         key: `${environmentId}:${provider.instanceId}`,
         driver: provider.driver,
         displayName: provider.displayName?.trim() || null,
+        ...(provider.iconUrl ? { iconUrl: provider.iconUrl } : {}),
         email: provider.auth.email,
         plan: provider.auth.label,
         accentColor: provider.accentColor,
@@ -575,10 +578,8 @@ const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
   other: 3,
 };
 
-// A multi-account driver's accounts are separate allowances that threads stick to, so each
-// account gets its own pool, after one that totals them.
 export const hasIndividualLimitPools = (driver: ServerProvider["driver"]) =>
-  driver === "codex" || MULTI_ACCOUNT_DRIVERS.has(driver);
+  driver === "acpRegistry" || driver === "codex" || MULTI_ACCOUNT_DRIVERS.has(driver);
 
 export function collectLimitPools(
   accounts: readonly LimitAccount[],
@@ -592,7 +593,8 @@ export function collectLimitPools(
   };
   const perAccountCounts = new Map<string, number>();
   for (const account of accounts) {
-    if (hasIndividualLimitPools(account.driver)) {
+    // ACP Registry instances can be distinct agents with separate allowances.
+    if (account.driver !== "acpRegistry" && hasIndividualLimitPools(account.driver)) {
       perAccountCounts.set(account.driver, (perAccountCounts.get(account.driver) ?? 0) + 1);
     }
   }

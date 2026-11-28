@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { rankProvidersByMetric } from "./usageProviders";
+import { PROVIDER_PRESENTATION, rankProvidersByMetric } from "./usageProviders";
+
+describe("PROVIDER_PRESENTATION", () => {
+  it("labels Devin as Devin with its ACP Registry icon identity", () => {
+    expect(PROVIDER_PRESENTATION.devin).toMatchObject({
+      label: "Devin",
+      driverKind: "acpRegistry",
+      acpRegistryAgentId: "devin",
+    });
+  });
+});
 
 describe("rankProvidersByMetric", () => {
   it("ranks by the selected metric, highest first", () => {
