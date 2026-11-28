@@ -13282,5 +13282,13 @@
   "38785e57e9d383b9": "Añadir proyecto y mover",
   "47d674b1232b75b5": "{count, plural, =1 {Se buscaron pull requests} other {Se buscaron pull requests {count} veces}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Se intentó buscar pull requests} other {Se intentó buscar pull requests {count} veces}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Se buscaron pull requests} failed {No se pudieron buscar pull requests} declined {Se rechazó la búsqueda de pull requests} stopped {Se detuvo la búsqueda de pull requests} other {Buscando pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Se buscaron pull requests} failed {No se pudieron buscar pull requests} declined {Se rechazó la búsqueda de pull requests} stopped {Se detuvo la búsqueda de pull requests} other {Buscando pull requests}}",
+  "10f09611876e172d": "Instancia seleccionada",
+  "66a97c6589866b61": "Cuentas por modelo",
+  "62a4bc7ec49a21a4": "Una cuenta de Google",
+  "b9faa5f1210ab3f1": "Aún no hay modelos",
+  "818c5cbbd06247f1": "Cuenta para {model}",
+  "6cfc220afaa9ba85": "Cada modelo de Antigravity se ejecuta en la instancia que elijas. Para ejecutar algunos modelos con otra cuenta de Google, añade otra instancia de Antigravity e inicia sesión en ella con esa cuenta.",
+  "a33c68674fc630eb": "Inicia sesión y actualiza las instancias de Antigravity para ver aquí sus modelos.",
+  "18fd278ad4c10ce1": "Los nuevos turnos con un modelo se ejecutan en la cuenta elegida para él, sin importar desde qué instancia de Antigravity elegiste el modelo."
 }

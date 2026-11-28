@@ -13220,5 +13220,13 @@
   "38785e57e9d383b9": "프로젝트를 추가하고 이동",
   "47d674b1232b75b5": "{count, plural, =1 {풀 리퀘스트를 검색했습니다} other {풀 리퀘스트를 {count}번 검색했습니다}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {풀 리퀘스트 검색을 시도했습니다} other {풀 리퀘스트 검색을 {count}번 시도했습니다}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {풀 리퀘스트 검색 중} completed {풀 리퀘스트를 검색했습니다} failed {풀 리퀘스트를 검색하지 못했습니다} declined {풀 리퀘스트 검색이 거부되었습니다} stopped {풀 리퀘스트 검색을 중지했습니다} other {풀 리퀘스트 검색 중}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {풀 리퀘스트 검색 중} completed {풀 리퀘스트를 검색했습니다} failed {풀 리퀘스트를 검색하지 못했습니다} declined {풀 리퀘스트 검색이 거부되었습니다} stopped {풀 리퀘스트 검색을 중지했습니다} other {풀 리퀘스트 검색 중}}",
+  "10f09611876e172d": "선택한 인스턴스",
+  "66a97c6589866b61": "모델별 계정",
+  "62a4bc7ec49a21a4": "Google 계정 1개",
+  "b9faa5f1210ab3f1": "아직 모델이 없습니다",
+  "818c5cbbd06247f1": "{model} 계정",
+  "6cfc220afaa9ba85": "모든 Antigravity 모델은 선택한 인스턴스에서 실행됩니다. 일부 모델을 다른 Google 계정으로 실행하려면 Antigravity 인스턴스를 하나 더 추가하고 해당 계정으로 로그인하세요.",
+  "a33c68674fc630eb": "로그인하고 Antigravity 인스턴스를 새로 고치면 여기에 모델이 표시됩니다.",
+  "18fd278ad4c10ce1": "모델의 새 턴은 어느 Antigravity 인스턴스에서 모델을 골랐든 해당 모델에 지정한 계정에서 실행됩니다."
 }

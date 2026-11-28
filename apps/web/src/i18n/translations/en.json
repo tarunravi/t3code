@@ -13295,5 +13295,13 @@
   "38785e57e9d383b9": "Add project and move",
   "47d674b1232b75b5": "{count, plural, =1 {Searched pull requests} other {Searched pull requests {count} times}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tried to search pull requests} other {Tried to search pull requests {count} times}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Searching pull requests} completed {Searched pull requests} failed {Failed to search pull requests} declined {Declined to search pull requests} stopped {Stopped searching pull requests} other {Searching pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Searching pull requests} completed {Searched pull requests} failed {Failed to search pull requests} declined {Declined to search pull requests} stopped {Stopped searching pull requests} other {Searching pull requests}}",
+  "10f09611876e172d": "Selected instance",
+  "66a97c6589866b61": "Model accounts",
+  "62a4bc7ec49a21a4": "One Google account",
+  "b9faa5f1210ab3f1": "No models yet",
+  "818c5cbbd06247f1": "Account for {model}",
+  "6cfc220afaa9ba85": "Every Antigravity model runs on the instance you pick. To run some models on another Google account, add another Antigravity instance and sign it in to that account.",
+  "a33c68674fc630eb": "Sign in and refresh the Antigravity instances to list their models here.",
+  "18fd278ad4c10ce1": "New turns with a model run on its chosen account, whichever Antigravity instance you picked the model from."
 }

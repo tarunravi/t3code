@@ -13287,5 +13287,13 @@
   "38785e57e9d383b9": "Projekt hinzufügen und verschieben",
   "47d674b1232b75b5": "{count, plural, =1 {Pull Requests gesucht} other {{count}-mal nach Pull Requests gesucht}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Versucht, nach Pull Requests zu suchen} other {{count}-mal versucht, nach Pull Requests zu suchen}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Pull Requests werden gesucht} completed {Pull Requests gesucht} failed {Suche nach Pull Requests fehlgeschlagen} declined {Suche nach Pull Requests abgelehnt} stopped {Suche nach Pull Requests beendet} other {Pull Requests werden gesucht}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Pull Requests werden gesucht} completed {Pull Requests gesucht} failed {Suche nach Pull Requests fehlgeschlagen} declined {Suche nach Pull Requests abgelehnt} stopped {Suche nach Pull Requests beendet} other {Pull Requests werden gesucht}}",
+  "10f09611876e172d": "Ausgewählte Instanz",
+  "66a97c6589866b61": "Modellkonten",
+  "62a4bc7ec49a21a4": "Ein Google-Konto",
+  "b9faa5f1210ab3f1": "Noch keine Modelle",
+  "818c5cbbd06247f1": "Konto für {model}",
+  "6cfc220afaa9ba85": "Jedes Antigravity-Modell läuft auf der Instanz, die du auswählst. Um einige Modelle mit einem anderen Google-Konto auszuführen, füge eine weitere Antigravity-Instanz hinzu und melde sie bei diesem Konto an.",
+  "a33c68674fc630eb": "Melde dich an und aktualisiere die Antigravity-Instanzen, um ihre Modelle hier aufzulisten.",
+  "18fd278ad4c10ce1": "Neue Turns mit einem Modell laufen auf dem dafür gewählten Konto, egal aus welcher Antigravity-Instanz du das Modell ausgewählt hast."
 }

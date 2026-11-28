@@ -13287,5 +13287,13 @@
   "38785e57e9d383b9": "Ajouter le projet et déplacer",
   "47d674b1232b75b5": "{count, plural, =1 {Pull requests recherchées} other {Recherche de pull requests effectuée {count} fois}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentative de recherche de pull requests} other {{count} tentatives de recherche de pull requests}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Recherche de pull requests} completed {Pull requests recherchées} failed {Échec de la recherche de pull requests} declined {Recherche de pull requests refusée} stopped {Recherche de pull requests arrêtée} other {Recherche de pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Recherche de pull requests} completed {Pull requests recherchées} failed {Échec de la recherche de pull requests} declined {Recherche de pull requests refusée} stopped {Recherche de pull requests arrêtée} other {Recherche de pull requests}}",
+  "10f09611876e172d": "Instance sélectionnée",
+  "66a97c6589866b61": "Comptes par modèle",
+  "62a4bc7ec49a21a4": "Un seul compte Google",
+  "b9faa5f1210ab3f1": "Aucun modèle pour l’instant",
+  "818c5cbbd06247f1": "Compte pour {model}",
+  "6cfc220afaa9ba85": "Chaque modèle Antigravity s’exécute sur l’instance que vous choisissez. Pour exécuter certains modèles avec un autre compte Google, ajoutez une autre instance Antigravity et connectez-la à ce compte.",
+  "a33c68674fc630eb": "Connectez-vous et actualisez les instances Antigravity pour lister leurs modèles ici.",
+  "18fd278ad4c10ce1": "Les nouveaux tours avec un modèle s’exécutent sur le compte choisi pour celui-ci, quelle que soit l’instance Antigravity depuis laquelle vous l’avez sélectionné."
 }
