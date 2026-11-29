@@ -10,7 +10,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  # A run queued on a Blacksmith label this fork cannot start still holds
+  # `ci-<number>`, and cancel-in-progress does not release a queued run.
+  group: ci-hosted-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
