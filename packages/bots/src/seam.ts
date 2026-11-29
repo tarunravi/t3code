@@ -24,10 +24,12 @@ export function contractDiffViolations(diff: string): readonly string[] {
     if (!file.startsWith("packages/contracts/")) continue;
     if (!line.startsWith("+") || line.startsWith("+++")) continue;
     const added = line.slice(1);
+    const trimmed = added.trim();
     if (
-      added.trim() === "" ||
-      added.trimStart().startsWith("//") ||
-      added.trimStart().startsWith("*")
+      trimmed === "" ||
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("/*") ||
+      trimmed.startsWith("*")
     ) {
       continue;
     }
