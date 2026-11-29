@@ -1,4 +1,5 @@
 import { poseForActivity, type ThreadActivity } from "@t3tools/bots/avatar";
+import { avatarModelUrlPath } from "@t3tools/bots/avatarModel";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useGT } from "gt-react";
@@ -59,15 +60,17 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const handleRef = useRef<Live2DHandle | null>(null);
+  const [live, setLive] = useState(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mounts the Cubism canvas against the model URL
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null || bot === null || bot.modelPath === null || collapsed) return;
     const modelPath = bot.modelPath;
-    const modelUrl = resolvePrimaryEnvironmentHttpUrl(
-      `/api/bots/${bot.handle}/avatar/${modelPath}`,
-    );
+    const modelUrlPath = avatarModelUrlPath(bot.handle, modelPath);
+    const modelUrl = modelUrlPath.startsWith("/")
+      ? resolvePrimaryEnvironmentHttpUrl(modelUrlPath)
+      : modelUrlPath;
     const coreScriptUrl =
       bot.coreScriptUrl ??
       resolvePrimaryEnvironmentHttpUrl(`/api/bots/${bot.handle}/avatar/live2dcubismcore.min.js`);
@@ -80,11 +83,13 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
       }
       canvas.hidden = false;
       handleRef.current = handle;
+      setLive(true);
     });
     return () => {
       cancelled = true;
       handleRef.current?.destroy();
       handleRef.current = null;
+      setLive(false);
     };
   }, [bot, collapsed]);
 
@@ -124,13 +129,15 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
         </Button>
       </div>
       <div className="relative mx-2 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-        <div
-          className={`flex h-24 w-16 flex-col items-center justify-center rounded-full ${FACE[pose.expression] ?? FACE.neutral}`}
-          data-expression={pose.expression}
-          data-character={pose.character}
-        >
-          <span className="text-xs text-foreground">{bot.name.slice(0, 1)}</span>
-        </div>
+        {live ? null : (
+          <div
+            className={`flex h-24 w-16 flex-col items-center justify-center rounded-full ${FACE[pose.expression] ?? FACE.neutral}`}
+            data-expression={pose.expression}
+            data-character={pose.character}
+          >
+            <span className="text-xs text-foreground">{bot.name.slice(0, 1)}</span>
+          </div>
+        )}
         <canvas ref={canvasRef} hidden className="absolute inset-0 h-full w-full" />
       </div>
       {collapsed ? null : (

@@ -25,6 +25,7 @@ import {
   xAiBackgroundTaskLifecycleMutation,
   xAiPromptCompleteFromSessionUpdate,
   xAiSubagentFinishedNotice,
+  withXAiPromptUsage,
   XAiAskUserQuestionRequest,
 } from "./xaiAcpExtension.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
@@ -62,6 +63,66 @@ describe("xAiPromptCompleteFromSessionUpdate", () => {
         update: { sessionUpdate: "turn_completed", stop_reason: "end_turn" },
       }),
     ).toBeNull();
+  });
+});
+
+describe("Grok per-turn usage", () => {
+  // Shapes recorded from grok 1.0.92 over ACP stdio.
+  const grokUsage = {
+    inputTokens: 13160,
+    outputTokens: 1,
+    totalTokens: 13161,
+    cachedReadTokens: 2176,
+    cacheCreationTokens: 0,
+    reasoningTokens: 26,
+    modelCalls: 1,
+    costUsdTicks: 232180000,
+  };
+
+  it("copies the prompt result's _meta.usage into the ACP usage field", () => {
+    expect(
+      withXAiPromptUsage({
+        stopReason: "end_turn",
+        _meta: { sessionId: "s", usage: grokUsage },
+      }).usage,
+    ).toEqual({
+      inputTokens: 13160,
+      outputTokens: 1,
+      totalTokens: 13161,
+      cachedReadTokens: 2176,
+      cachedWriteTokens: 0,
+      thoughtTokens: 26,
+    });
+  });
+
+  it("keeps a response without counters or with ACP usage unchanged", () => {
+    const bare = { stopReason: "end_turn" as const, _meta: { sessionId: "s" } };
+    expect(withXAiPromptUsage(bare)).toBe(bare);
+    const acp = {
+      stopReason: "end_turn" as const,
+      usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+      _meta: { usage: grokUsage },
+    };
+    expect(withXAiPromptUsage(acp)).toBe(acp);
+  });
+
+  it("carries turn_completed usage when that update settles the prompt", () => {
+    expect(
+      xAiPromptCompleteFromSessionUpdate({
+        sessionId: "root",
+        update: {
+          sessionUpdate: "turn_completed",
+          prompt_id: "2dd2a513",
+          stop_reason: "end_turn",
+          usage: grokUsage,
+        },
+      }),
+    ).toEqual({
+      sessionId: "root",
+      promptId: "2dd2a513",
+      stopReason: "end_turn",
+      usage: grokUsage,
+    });
   });
 });
 

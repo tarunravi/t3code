@@ -81,6 +81,8 @@
     "parse5": "8.0.1",
     "pdfjs-dist": "6.4.299",
     "pele": "catalog:",
+    "pixi-live2d-display": "0.4.0",
+    "pixi.js": "6.5.10",
     "property-information": "^7.2.0",
     "react": "catalog:",
     "react-dom": "catalog:",

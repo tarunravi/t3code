@@ -8,11 +8,21 @@ Lumi is created when the server starts. Her main thread is created then too, if 
 - `MEMORY.md` is durable memory. Topics and playbooks are `topics/*.md` and `playbooks/*.md`.
 - `avatar/model/model3.json` is Lumi's default Live2D model. It is not included. Kai has no default model. Set `modelPath` on the bot, or `T3_BOT_AVATAR_MODEL_<HANDLE>` (for example `T3_BOT_AVATAR_MODEL_KAI`), to point at a `model3.json` under that bot's `avatar/` directory. A custom `modelPath` wins over the environment variable.
 
+## Which model a bot runs
+
+The bot layer picks a model only when it creates the bot's thread:
+
+1. The bot's own `preferredModel` (`{ instanceId, model }`), if set.
+2. Otherwise the server's `defaultModelSelection`. When that provider's usage window is spent and `fallbackModelSelection` is usable, the fallback is used instead, the same rule the composer follows for a new thread.
+3. Otherwise `textGenerationModelSelection`, the small model T3 uses for titles. Set a default model so a bot does not end up there.
+
+After that the thread keeps its model like any thread. Change it in the composer and later turns use the new one. There is no per-turn fallback chain in the bot layer, and the bot has no parent model or subagents of its own. The provider can still start its own native subagents, and T3's `delegate_task` tool can hand work to another provider's thread.
+
 ## Add a bot
 
 Create a row with a handle, a role prompt, and a memory directory. Point `mainThreadId` at the thread it should live on, or set `managedByBotId` when creating that thread. Hatch routines use the task id `hatch:<bot id>:<slug>` and a row in `bot_schedule_links`. That does not add a column to scheduled tasks.
 
-A sealed bot's turn context names an allowlist. A daily token cap counts input and output tokens from each completed provider turn (or the growth in `usedTokens` when the provider omits those counts). The next turn is refused once the cap is spent. Neither one is a process sandbox.
+A sealed bot's turn context names an allowlist. A daily token cap counts input and output tokens from each completed provider turn: the provider's per-turn counters (`turnTokenUsage`) when it reports them, then the turn's context snapshot, then the growth in `usedTokens`. Grok reports per-turn counters. The next turn is refused once the cap is spent. Neither one is a process sandbox.
 
 `@handle` in a handoff prompt routes to that bot. Handoffs stop at depth 3. A room is a thread id plus member bots in `bot_rooms`.
 
@@ -26,7 +36,7 @@ The model loads from `/api/bots/<handle>/avatar/` plus that bot's model path. Lu
 
 Live2D Cubism Core is proprietary. This repo does not include the binary. Download the Cubism SDK for Web from Live2D, and copy `Core/live2dcubismcore.min.js` to `<T3 home>/bots/lumi/avatar/live2dcubismcore.min.js`. You need rights to the `.moc3` and textures too. Drop those next to `model3.json`. Until both the Core script and the model are present, the panel shows a plain face in the same states.
 
-The page loads `pixi.js` and `pixi-live2d-display` only if those packages are installed. The ticker is capped so the model does not repaint at the display refresh rate.
+The web app bundles `pixi.js` 6 and `pixi-live2d-display` 0.4 (Cubism 4 build). The dock frames the model from head to hips and caps the ticker so it does not repaint at the display refresh rate. Model paths are relative to the bot's directory, and the leading `avatar/` is dropped when the panel fetches them, so `avatar/model/model3.json` loads from `/api/bots/lumi/avatar/model/model3.json`.
 
 Lip sync is a stub: PCM samples can set the Cubism parameter `ParamMouthOpenY`. Nothing speaks by default.
 
