@@ -1,4 +1,5 @@
 import type {
+  BotId,
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
   OrchestrationV2SearchThreadInput,
@@ -553,6 +554,14 @@ export interface OrchestratorV2Shape {
   readonly findGuestShareThreadId: (
     shareId: GuestShareId,
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
+  /** A live thread tagged with this bot, archived ones included. */
+  readonly findManagedBotThreadId: (
+    botId: BotId,
+  ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
+  /** Like the projection read: a missing thread is null. */
+  readonly findThread: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2AppThread | null, OrchestratorV2Error>;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -17763,6 +17772,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return projectionStore
         .findGuestShareThreadId(shareId)
         .pipe(Effect.mapError(shellProjectionError));
+    }),
+    findManagedBotThreadId: Effect.fn("OrchestratorV2.findManagedBotThreadId")(function (botId) {
+      return projectionStore
+        .findManagedBotThreadId(botId)
+        .pipe(Effect.mapError(shellProjectionError));
+    }),
+    findThread: Effect.fn("OrchestratorV2.findThread")(function (threadId) {
+      return projectionStore
+        .findThread(threadId)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
     getThreadLinkMetadata: Effect.fn("OrchestratorV2.getThreadLinkMetadata")(function (threadIds) {
       return projectionStore

@@ -36,7 +36,7 @@ export const StoredBot = Schema.Struct({
   sealed: Schema.Boolean,
   toolAllowlist: Schema.NullOr(Schema.Array(Schema.String)),
   dailyTokenCap: Schema.NullOr(Schema.Int),
-  modelPath: Schema.String,
+  modelPath: Schema.NullOr(Schema.String),
   coreScriptUrl: Schema.NullOr(Schema.String),
   characterState: Schema.Literals(["idle", "thinking", "speaking", "error"]),
   createdAt: Schema.String,
@@ -49,6 +49,8 @@ const decodeBot = Schema.decodeEffect(Schema.fromJsonString(StoredBot));
 const encodeBot = Schema.encodeEffect(Schema.fromJsonString(StoredBot));
 const decodeCount = Schema.decodeEffect(Schema.fromJsonString(Schema.Number));
 const encodeCount = Schema.encodeEffect(Schema.fromJsonString(Schema.Number));
+const decodeUnknown = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+const encodeUnknown = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const HANDOFF_DEPTH_LIMIT = 3;
 
 export interface NewBot {
@@ -62,7 +64,7 @@ export interface NewBot {
   readonly sealed?: boolean;
   readonly toolAllowlist?: readonly string[] | null;
   readonly dailyTokenCap?: number | null;
-  readonly modelPath?: string;
+  readonly modelPath?: string | null;
   readonly coreScriptUrl?: string | null;
 }
 
@@ -98,6 +100,8 @@ export class BotStore extends Context.Service<
     readonly joinRoom: (roomThreadId: string, botId: BotId) => Effect.Effect<void, BotStoreError>;
     readonly roomBots: (roomThreadId: string) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
     readonly tokensUsedToday: (botId: BotId, day: string) => Effect.Effect<number, BotStoreError>;
+    readonly readJsonSetting: (key: string) => Effect.Effect<unknown | null, BotStoreError>;
+    readonly writeJsonSetting: (key: string, value: unknown) => Effect.Effect<void, BotStoreError>;
     readonly addTokens: (
       botId: BotId,
       day: string,
@@ -141,7 +145,7 @@ const make = Effect.gen(function* () {
       sealed: input.sealed ?? false,
       toolAllowlist: input.toolAllowlist ?? null,
       dailyTokenCap: input.dailyTokenCap ?? null,
-      modelPath: input.modelPath ?? "avatar/model/model3.json",
+      modelPath: input.modelPath ?? null,
       coreScriptUrl: input.coreScriptUrl ?? null,
       characterState: "idle",
       createdAt: now,
@@ -284,6 +288,31 @@ const make = Effect.gen(function* () {
     return yield* decodeCount(raw).pipe(Effect.mapError(fail("decode token use")));
   });
 
+  const readJsonSetting = Effect.fn("BotStore.readJsonSetting")(
+    function* (key: string) {
+      const rows = yield* sql<{ readonly value_json: string }>`
+        SELECT value_json FROM bot_settings WHERE key = ${key}
+      `;
+      const raw = rows[0]?.value_json;
+      if (raw === undefined) return null;
+      return yield* decodeUnknown(raw);
+    },
+    Effect.mapError(fail("read a setting")),
+  );
+
+  const writeJsonSetting = Effect.fn("BotStore.writeJsonSetting")(
+    function* (key: string, value: unknown) {
+      const now = yield* nowIso();
+      const encoded = yield* encodeUnknown(value);
+      yield* sql`
+        INSERT INTO bot_settings (key, value_json, updated_at)
+        VALUES (${key}, ${encoded}, ${now})
+        ON CONFLICT(key) DO UPDATE SET value_json = ${encoded}, updated_at = ${now}
+      `;
+    },
+    Effect.mapError(fail("write a setting")),
+  );
+
   const addTokens = Effect.fn("BotStore.addTokens")(function* (
     botId: BotId,
     day: string,
@@ -323,6 +352,8 @@ const make = Effect.gen(function* () {
     joinRoom,
     roomBots,
     tokensUsedToday,
+    readJsonSetting,
+    writeJsonSetting,
     addTokens,
   });
 });

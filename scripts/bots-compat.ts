@@ -1,8 +1,9 @@
+// @effect-diagnostics nodeBuiltinImport:off -- this gate shells out to git diff.
 // Compatibility gate for the bot seam. It does not merge upstream and it does not sign a release.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeProcess from "node:process";
 
-import { contractDiffViolations, persistenceTouched } from "../packages/bots/src/seam.ts";
+import { contractDiffViolations, persistenceTouched } from "@t3tools/bots/seam";
 
 const root = NodeProcess.cwd();
 const diffFiles = NodeChildProcess.execFileSync("git", ["diff", "--name-only", "main...HEAD"], {

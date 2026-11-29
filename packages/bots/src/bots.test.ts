@@ -7,7 +7,8 @@ import { avatarFileAllowed, parseBotHttpPath } from "./httpPath.ts";
 import { mouthOpenFromSamples } from "./lipSync.ts";
 import { memoryKind, nightlyReviewProposal, tidyMemory } from "./memoryPath.ts";
 import { mentionedHandles } from "./mentions.ts";
-import { admitTokens, sealedAllows } from "./policy.ts";
+import { avatarModelPath, LUMI_AVATAR_MODEL_PATH } from "./avatarModel.ts";
+import { admitTokens, billableTokens, sealedAllows } from "./policy.ts";
 
 const idle: ThreadActivity = {
   status: "idle",
@@ -118,6 +119,52 @@ describe("bot policy", () => {
       "lumi",
       "kai",
     ]);
+  });
+});
+
+describe("bot token counts", () => {
+  it("adds input and output, and otherwise the usedTokens delta", () => {
+    assert.strictEqual(
+      billableTokens({ usedTokens: 90, inputTokens: 40, outputTokens: 7 }, 80),
+      47,
+    );
+    assert.strictEqual(billableTokens({ usedTokens: 90 }, 80), 10);
+    assert.strictEqual(billableTokens({ usedTokens: 90, inputTokens: 3 }, null), 90);
+    assert.strictEqual(billableTokens({ usedTokens: 10 }, 40), 0);
+  });
+});
+
+describe("bot avatar model", () => {
+  it("defaults Lumi, leaves Kai unset, and lets a setting or env name the file", () => {
+    assert.strictEqual(
+      avatarModelPath({ handle: "lumi", configured: null, env: {} }),
+      LUMI_AVATAR_MODEL_PATH,
+    );
+    assert.strictEqual(avatarModelPath({ handle: "kai", configured: null, env: {} }), null);
+    assert.strictEqual(
+      avatarModelPath({
+        handle: "kai",
+        configured: null,
+        env: { T3_BOT_AVATAR_MODEL_KAI: "avatar/kai/model3.json" },
+      }),
+      "avatar/kai/model3.json",
+    );
+    assert.strictEqual(
+      avatarModelPath({
+        handle: "lumi",
+        configured: "avatar/custom/model3.json",
+        env: { T3_BOT_AVATAR_MODEL_LUMI: "avatar/env/model3.json" },
+      }),
+      "avatar/custom/model3.json",
+    );
+    assert.strictEqual(
+      avatarModelPath({
+        handle: "lumi",
+        configured: LUMI_AVATAR_MODEL_PATH,
+        env: { T3_BOT_AVATAR_MODEL_LUMI: "avatar/env/model3.json" },
+      }),
+      "avatar/env/model3.json",
+    );
   });
 });
 

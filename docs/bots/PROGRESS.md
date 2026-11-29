@@ -2,7 +2,7 @@
 
 Running log for the VTuber bot work on `cursor/bot-vtuber-layer-b8f1`. Times are UTC.
 
-## 2026-11-29T17:10:00Z — start
+## 2026-11-29T17:10:00Z - start
 
 Read the fork audit and the Lumi/Kai research. Upstream already has threads, provider adapters, scheduled tasks, and the Orchestrator MCP. The audit's recommendation is a provider-agnostic layer on those surfaces, not a new provider adapter and not new orchestration event types.
 
@@ -18,7 +18,7 @@ Decisions:
 
 Next: package, tests, server route, CLI, dock, docs.
 
-## 2026-11-29T17:20:00Z — pass 2, change of base
+## 2026-11-29T17:20:00Z - pass 2, change of base
 
 The updated audit ranks R3 Code (`rohit3a/t3code` `feat/bots-v1`, MIT, 92 bot tests, close to current upstream) above a from-scratch sidecar. Official T3 bots are coming, so the fork seam stays small.
 
@@ -35,7 +35,7 @@ New plan:
 
 The earlier `@t3tools/bots` sketch (a JSON file per bot and a sync CLI) is folded into this. Pure helpers stay in that package. State and the turn hook live on the server.
 
-## 2026-11-29T17:40:00Z — implemented
+## 2026-11-29T17:40:00Z - implemented
 
 Built on the branch:
 
@@ -47,11 +47,17 @@ Built on the branch:
 - `scripts/bots-compat.ts` and `docs/user/bots.md`.
 - Tests: `packages/bots` (9) and `apps/server/src/bots/BotStore.test.ts` (1). Server and web typecheck passed.
 
-Not done: registering bot tools on the default `/mcp` list (it would grow the measured agent-context budget), a full port of R3's 90 test files, mobile, rooms UI, and auto-creating Lumi's thread.
+Not done: registering bot tools on the default `/mcp` list (it would grow the measured agent-context budget), a full port of R3's 90 test files, mobile, and rooms UI.
 
-Open questions:
+## 2026-11-29T20:30:00Z - decided defaults
+
+Answers:
 
 - Should Lumi's main thread be created automatically, or only after someone sets `managedByBotId`?
+  Automatically. Server start runs `ensureMainBot`, then creates her thread when no live thread has `managedByBotId` set to her id. The id is stored in `bot_settings` under `main-thread:<botId>`. Running it again is a no-op. The first `/api/bots` read still repairs the row if startup did not.
 - Where should the daily token count come from, the provider's usage events or a manual record?
+  From the provider. A completed turn with `tokenUsage` on a bot-managed thread calls `BotStore.addTokens` with input plus output tokens. If either count is missing, the delta in `usedTokens` is used. `startTurn` refuses, with a clear error, when that bot's daily cap is spent.
 - When upstream ships bots, do we delete this seam or map `managedByBotId` onto theirs?
+  Map onto upstream bots. `managedByBotId` stays the only shared field.
 - Which Cubism model path should the homeserver use for Lumi versus Kai?
+  Each bot has its own path. A custom `modelPath` on the bot wins. Otherwise `T3_BOT_AVATAR_MODEL_<HANDLE>` wins. Lumi then defaults to `avatar/model/model3.json`. Kai stays unset. This layer does not choose an LLM model. The thread uses the server's default model selection, or its text-generation selection when that default is empty.

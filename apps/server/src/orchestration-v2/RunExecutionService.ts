@@ -2335,7 +2335,7 @@ export const layer: Layer.Layer<
           input.message.attachments.length === 0 &&
           input.message.text.trim().toLowerCase() === "/compact";
         const { message: _message, ...resumeInput } = turnInput;
-        const startTurn =
+        const providerStart =
           input.resume === true
             ? (input.session.resumeTurn?.({ ...resumeInput, messageId: input.message.messageId }) ??
               Effect.fail(
@@ -2381,6 +2381,9 @@ export const layer: Layer.Layer<
                             ),
                     ),
                   );
+        const startTurn = Option.isNone(botTurnContext)
+          ? providerStart
+          : botTurnContext.value.gate(input.appThread).pipe(Effect.andThen(providerStart));
         yield* Effect.andThen(shouldStart, startTurn).pipe(
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.

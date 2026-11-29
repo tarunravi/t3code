@@ -1,16 +1,31 @@
+import {
+  CommandId,
+  ProjectId,
+  ThreadId,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BotDatabase from "./BotDatabase.ts";
 import * as BotMemory from "./BotMemory.ts";
 import * as BotStore from "./BotStore.ts";
 import * as BotTurnContext from "./BotTurnContext.ts";
+import { recordCompletedTurn } from "./BotUsage.ts";
 import { LUMI_HANDLE, lumiMemory, lumiRolePrompt } from "./mainBot.ts";
 
-export const databasePath = (baseDir: string, join: (left: string, ...rest: string[]) => string) =>
+const databasePath = (baseDir: string, join: (left: string, ...rest: string[]) => string) =>
   join(baseDir, "bots", "bots.sqlite");
+
+export const mainThreadSettingKey = (botId: string) => `main-thread:${botId}`;
 
 export const ensureMainBot = Effect.fn("BotRuntime.ensureMainBot")(function* () {
   const store = yield* BotStore.BotStore;
@@ -27,7 +42,6 @@ export const ensureMainBot = Effect.fn("BotRuntime.ensureMainBot")(function* () 
     main: true,
     character: "lumi",
     memoryRoot: root,
-    modelPath: "avatar/model/model3.json",
     dailyTokenCap: null,
     sealed: false,
   });
@@ -41,6 +55,140 @@ export const ensureMainBot = Effect.fn("BotRuntime.ensureMainBot")(function* () 
   );
   return bot;
 });
+
+const rememberThread = Effect.fn("BotRuntime.rememberThread")(function* (
+  bot: BotStore.StoredBot,
+  threadId: ThreadId,
+  projectId?: ProjectId,
+) {
+  const store = yield* BotStore.BotStore;
+  yield* store.writeJsonSetting(mainThreadSettingKey(bot.id), threadId);
+  const patch: Partial<Pick<BotStore.StoredBot, "mainThreadId" | "projectId">> = {
+    ...(bot.mainThreadId === threadId ? {} : { mainThreadId: threadId }),
+    ...(projectId === undefined || bot.projectId === projectId ? {} : { projectId }),
+  };
+  if (patch.mainThreadId === undefined && patch.projectId === undefined) return;
+  yield* store.update(bot.id, patch);
+});
+
+/**
+ * Creates Lumi's thread when none is tagged with her id. The command id is
+ * stable, so a second start replays the same `thread.create` instead of
+ * adding another thread.
+ */
+export const ensureMainThread = Effect.fn("BotRuntime.ensureMainThread")(function* () {
+  const bot = yield* ensureMainBot();
+  const store = yield* BotStore.BotStore;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projects = yield* ProjectService.ProjectService;
+  const settingsService = yield* ServerSettings.ServerSettingsService;
+  const existing = yield* orchestrator.findManagedBotThreadId(bot.id);
+  if (existing !== null) {
+    yield* rememberThread(bot, existing);
+    return existing;
+  }
+
+  const projectId = ProjectId.make(bot.projectId ?? `bot-project:${bot.id}`);
+  const bootstrapped = yield* projects.bootstrap({
+    commandId: CommandId.make(`bot-project:${bot.id}`),
+    projectId,
+    title: bot.name,
+    workspaceRoot: bot.memoryRoot,
+    createWorkspaceRootIfMissing: true,
+  });
+  const settings = yield* settingsService.getSettings;
+  // The server's default, then its text-generation selection. This layer does not name a model.
+  const modelSelection = settings.defaultModelSelection ?? settings.textGenerationModelSelection;
+  const threadId = ThreadId.make(`bot-main:${bot.id}`);
+  const command = {
+    type: "thread.create" as const,
+    commandId: CommandId.make(`bot-main-thread:${bot.id}`),
+    threadId,
+    projectId: bootstrapped.project.id,
+    title: bot.name,
+    managedByBotId: bot.id,
+    modelSelection,
+    runtimeMode: settings.defaultRuntimeMode,
+    interactionMode: "default" as const,
+    branch: null,
+    worktreePath: null,
+    createdBy: "system" as const,
+    creationSource: "server" as const,
+  };
+  const dispatched = yield* orchestrator.dispatch(command).pipe(
+    Effect.catchTags({
+      OrchestratorThreadAlreadyExistsError: () => Effect.succeed(null),
+    }),
+  );
+  const stored = dispatched === null ? null : yield* orchestrator.findThread(threadId);
+  const reusable = stored !== null && stored.deletedAt === null && stored.managedByBotId === bot.id;
+  const createdId = reusable
+    ? threadId
+    : ThreadId.make(`bot-main:${bot.id}:${yield* Clock.currentTimeMillis}`);
+  if (!reusable) {
+    yield* orchestrator.dispatch({
+      ...command,
+      threadId: createdId,
+      commandId: CommandId.make(`bot-main-thread:${createdId}`),
+    });
+  }
+  const current = (yield* store.get(bot.id)) ?? bot;
+  yield* rememberThread(current, createdId, bootstrapped.project.id);
+  return createdId;
+});
+
+const billTurn = Effect.fn("BotRuntime.billTurn")(function* (
+  event: Extract<OrchestrationV2DomainEvent, { readonly type: "provider-turn.updated" }>,
+) {
+  const turn = event.payload;
+  if (turn.status !== "completed" || turn.tokenUsage === undefined) return;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const shell = yield* orchestrator.getThreadShell(event.threadId);
+  if (shell === null || shell.deletedAt !== null) return;
+  const botId = shell.managedByBotId;
+  if (botId === undefined) return;
+  const usage = turn.tokenUsage;
+  yield* recordCompletedTurn({
+    botId,
+    threadId: event.threadId,
+    turnId: turn.id,
+    tokenUsage: {
+      usedTokens: usage.usedTokens,
+      ...(usage.inputTokens === undefined ? {} : { inputTokens: usage.inputTokens }),
+      ...(usage.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
+    },
+  });
+});
+
+const observeCompletedTurns = Effect.fn("BotRuntime.observeCompletedTurns")(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  yield* forkParked(
+    Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
+      event.type === "provider-turn.updated"
+        ? billTurn(event).pipe(
+            Effect.tapCause((cause) =>
+              Effect.logWarning("Could not record bot token use.", { cause }),
+            ),
+            Effect.ignore,
+          )
+        : Effect.void,
+    ).pipe(
+      Effect.tapCause((cause) => Effect.logWarning("The bot token listener stopped.", { cause })),
+      Effect.ignore,
+    ),
+  );
+});
+
+/** Seeds Lumi and her thread when the process starts. A failure here does not stop the server. */
+export const startupLayer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    yield* ensureMainThread().pipe(
+      Effect.tapCause((cause) => Effect.logWarning("Lumi's thread was not created.", { cause })),
+      Effect.ignore,
+    );
+    yield* observeCompletedTurns();
+  }),
+);
 
 const databaseLayer = Layer.unwrap(
   Effect.gen(function* () {

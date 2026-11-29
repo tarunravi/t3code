@@ -7,7 +7,7 @@ import * as BotStore from "./BotStore.ts";
 
 export type RouterSignal = "turn" | "speak" | "error" | "idle";
 
-export function characterForSignal(signal: RouterSignal): CharacterState {
+function characterForSignal(signal: RouterSignal): CharacterState {
   switch (signal) {
     case "turn":
       return "thinking";
