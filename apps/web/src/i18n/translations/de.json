@@ -13297,5 +13297,16 @@
   "a33c68674fc630eb": "Melde dich an und aktualisiere die Antigravity-Instanzen, um ihre Modelle hier aufzulisten.",
   "18fd278ad4c10ce1": "Neue Turns mit einem Modell laufen auf dem dafür gewählten Konto, egal aus welcher Antigravity-Instanz du das Modell ausgewählt hast.",
   "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}"
+  "3bfddd583ca00d76": "Hide {name}",
+  "6987b61406638446": "Einstellungen für {name}",
+  "27a1c39fbf87b731": "Pause: Nutzungslimit erreicht",
+  "026326a2bb63e5db": "Letzte Runde fehlgeschlagen",
+  "cbe84d1d415b0d6c": "Geantwortet",
+  "35070a9569f3bb3e": "Pause",
+  "2c76fb0ff3848bf6": "Das Tageslimit ist eine ganze Zahl von Tokens.",
+  "7ace083b2afb1926": "Fülle Anbieterinstanz und Modell beide aus oder keines von beiden.",
+  "5bf6efee457c1b5b": "Anbieterinstanz",
+  "81bddfd460705bf9": "Tägliches Token-Limit",
+  "d35dc6b3aa0aebd2": "Kein Limit",
+  "477afddef551719f": "Pfad zum Avatar-Modell"
 }

@@ -13305,5 +13305,16 @@
   "a33c68674fc630eb": "Zaloguj się i odśwież instancje Antigravity, aby wyświetlić tu ich modele.",
   "18fd278ad4c10ce1": "Nowe tury z modelem działają na wybranym dla niego koncie, niezależnie od instancji Antigravity, z której wybrano model.",
   "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}"
+  "3bfddd583ca00d76": "Hide {name}",
+  "6987b61406638446": "Ustawienia: {name}",
+  "27a1c39fbf87b731": "Odpoczywa: osiągnięto limit użycia",
+  "026326a2bb63e5db": "Ostatnia tura się nie powiodła",
+  "cbe84d1d415b0d6c": "Odpowiedziano",
+  "35070a9569f3bb3e": "Odpoczywa",
+  "2c76fb0ff3848bf6": "Dzienny limit to całkowita liczba tokenów.",
+  "7ace083b2afb1926": "Wypełnij instancję dostawcy i model albo żadne z nich.",
+  "5bf6efee457c1b5b": "Instancja dostawcy",
+  "81bddfd460705bf9": "Dzienny limit tokenów",
+  "d35dc6b3aa0aebd2": "Bez limitu",
+  "477afddef551719f": "Ścieżka modelu awatara"
 }

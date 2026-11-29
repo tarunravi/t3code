@@ -13304,5 +13304,16 @@
   "a33c68674fc630eb": "Logga in och uppdatera Antigravity-instanserna för att lista deras modeller här.",
   "18fd278ad4c10ce1": "Nya turer med en modell körs på det konto som valts för den, oavsett vilken Antigravity-instans du valde modellen från.",
   "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}"
+  "3bfddd583ca00d76": "Hide {name}",
+  "6987b61406638446": "Inställningar för {name}",
+  "27a1c39fbf87b731": "Vilar: användningsgränsen är nådd",
+  "026326a2bb63e5db": "Senaste turen misslyckades",
+  "cbe84d1d415b0d6c": "Svarade",
+  "35070a9569f3bb3e": "Vilar",
+  "2c76fb0ff3848bf6": "Den dagliga gränsen är ett heltal tokens.",
+  "7ace083b2afb1926": "Fyll i både leverantörsinstans och modell, eller ingetdera.",
+  "5bf6efee457c1b5b": "Leverantörsinstans",
+  "81bddfd460705bf9": "Daglig tokengräns",
+  "d35dc6b3aa0aebd2": "Ingen gräns",
+  "477afddef551719f": "Sökväg till avatarmodell"
 }

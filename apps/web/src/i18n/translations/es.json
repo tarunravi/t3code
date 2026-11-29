@@ -13292,5 +13292,16 @@
   "a33c68674fc630eb": "Inicia sesión y actualiza las instancias de Antigravity para ver aquí sus modelos.",
   "18fd278ad4c10ce1": "Los nuevos turnos con un modelo se ejecutan en la cuenta elegida para él, sin importar desde qué instancia de Antigravity elegiste el modelo.",
   "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}"
+  "3bfddd583ca00d76": "Hide {name}",
+  "6987b61406638446": "Ajustes de {name}",
+  "27a1c39fbf87b731": "En pausa: límite de uso alcanzado",
+  "026326a2bb63e5db": "El último turno falló",
+  "cbe84d1d415b0d6c": "Respondió",
+  "35070a9569f3bb3e": "En pausa",
+  "2c76fb0ff3848bf6": "El límite diario es un número entero de tokens.",
+  "7ace083b2afb1926": "Rellena la instancia del proveedor y el modelo, o ninguno de los dos.",
+  "5bf6efee457c1b5b": "Instancia del proveedor",
+  "81bddfd460705bf9": "Límite diario de tokens",
+  "d35dc6b3aa0aebd2": "Sin límite",
+  "477afddef551719f": "Ruta del modelo de avatar"
 }

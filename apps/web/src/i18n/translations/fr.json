@@ -13297,5 +13297,16 @@
   "a33c68674fc630eb": "Connectez-vous et actualisez les instances Antigravity pour lister leurs modèles ici.",
   "18fd278ad4c10ce1": "Les nouveaux tours avec un modèle s’exécutent sur le compte choisi pour celui-ci, quelle que soit l’instance Antigravity depuis laquelle vous l’avez sélectionné.",
   "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}"
+  "3bfddd583ca00d76": "Hide {name}",
+  "6987b61406638446": "Réglages de {name}",
+  "27a1c39fbf87b731": "En pause : limite d’utilisation atteinte",
+  "026326a2bb63e5db": "Le dernier tour a échoué",
+  "cbe84d1d415b0d6c": "A répondu",
+  "35070a9569f3bb3e": "En pause",
+  "2c76fb0ff3848bf6": "La limite quotidienne est un nombre entier de jetons.",
+  "7ace083b2afb1926": "Renseigne l’instance du fournisseur et le modèle, ou aucun des deux.",
+  "5bf6efee457c1b5b": "Instance du fournisseur",
+  "81bddfd460705bf9": "Limite quotidienne de jetons",
+  "d35dc6b3aa0aebd2": "Aucune limite",
+  "477afddef551719f": "Chemin du modèle d’avatar"
 }
