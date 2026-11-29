@@ -1,0 +1,34 @@
+export type BotHttpRoute =
+  | { readonly kind: "list" }
+  | { readonly kind: "avatar"; readonly handle: string; readonly relativePath: string }
+  | { readonly kind: "mcp"; readonly handle: string };
+
+const HANDLE = /^[a-z0-9][a-z0-9-_]{0,31}$/;
+
+/** Avatar bytes the panel may load. The Cubism Core file is the only script. */
+export function avatarFileAllowed(relativePath: string): boolean {
+  if (relativePath.split("/").some((part) => part === "" || part === "." || part === "..")) {
+    return false;
+  }
+  if (relativePath === "live2dcubismcore.min.js") return true;
+  return /\.(?:json|png|jpe?g|webp|moc3)$/iu.test(relativePath);
+}
+
+export function parseBotHttpPath(pathname: string): BotHttpRoute | null {
+  let path = pathname;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  if (path.includes("\\") || path.includes("\0")) return null;
+  if (path === "/api/bots" || path === "/api/bots/") return { kind: "list" };
+  const avatar = /^\/api\/bots\/([^/]+)\/avatar\/(.+)$/u.exec(path);
+  if (avatar?.[1] !== undefined && avatar[2] !== undefined) {
+    if (!HANDLE.test(avatar[1]) || !avatarFileAllowed(avatar[2])) return null;
+    return { kind: "avatar", handle: avatar[1], relativePath: avatar[2] };
+  }
+  const mcp = /^\/api\/bots\/([^/]+)\/mcp$/u.exec(path);
+  if (mcp?.[1] !== undefined && HANDLE.test(mcp[1])) return { kind: "mcp", handle: mcp[1] };
+  return null;
+}

@@ -142,6 +142,9 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         pinOrderKey: null,
         activeOrderKey: null,
         autoSettleDisabledAt: null,
+        ...(input.sourceProjection.thread.managedByBotId === undefined
+          ? {}
+          : { managedByBotId: input.sourceProjection.thread.managedByBotId }),
         // A guest link belongs to the thread it was made for.
         guestShare: null,
         lastVisitedAt: null,

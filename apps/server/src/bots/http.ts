@@ -1,0 +1,99 @@
+import { AuthOrchestrationReadScope } from "@t3tools/contracts";
+import { parseBotHttpPath } from "@t3tools/bots/httpPath";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as BotRuntime from "./BotRuntime.ts";
+import * as BotStore from "./BotStore.ts";
+
+const NO_STORE = {
+  "cache-control": "private, no-store",
+  "x-content-type-options": "nosniff",
+};
+
+const mimeFor = (relativePath: string) => {
+  if (relativePath.endsWith(".json")) return "application/json";
+  if (relativePath.endsWith(".png")) return "image/png";
+  if (relativePath.endsWith(".jpg") || relativePath.endsWith(".jpeg")) return "image/jpeg";
+  if (relativePath.endsWith(".webp")) return "image/webp";
+  if (relativePath.endsWith(".js")) return "text/javascript";
+  return "application/octet-stream";
+};
+
+const unauthorized = HttpServerResponse.text("Unauthorized", { status: 401, headers: NO_STORE });
+
+const handle = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+  if (session._tag === "None" || !session.value.scopes.includes(AuthOrchestrationReadScope)) {
+    return unauthorized;
+  }
+  const url = request.url.startsWith("/") ? request.url : new URL(request.url).pathname;
+  const pathname = url.split("?", 1)[0] ?? url;
+  const route = parseBotHttpPath(pathname);
+  if (route === null)
+    return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  yield* BotRuntime.ensureMainBot();
+  const store = yield* BotStore.BotStore;
+  if (route.kind === "list") {
+    const bots = yield* store.list();
+    return yield* HttpServerResponse.json(
+      {
+        bots: bots.map((bot) => ({
+          id: bot.id,
+          handle: bot.handle,
+          name: bot.name,
+          main: bot.main,
+          character: bot.character,
+          threadId: bot.mainThreadId,
+          characterState: bot.characterState,
+          modelPath: bot.modelPath,
+          coreScriptUrl: bot.coreScriptUrl,
+          sealed: bot.sealed,
+          dailyTokenCap: bot.dailyTokenCap,
+        })),
+      },
+      { headers: NO_STORE },
+    );
+  }
+  const bot = yield* store.getByHandle(route.handle);
+  if (bot === null) {
+    return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  }
+  if (route.kind === "mcp") {
+    return yield* HttpServerResponse.json(
+      {
+        name: "t3-bot",
+        handle: bot.handle,
+        tools: ["memory_read", "memory_append", "avatar_emote", "avatar_say", "bot_handoff"],
+      },
+      { headers: NO_STORE },
+    );
+  }
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const absolute = path.join(bot.memoryRoot, "avatar", route.relativePath);
+  const root = path.join(bot.memoryRoot, "avatar");
+  if (!absolute.startsWith(`${root}${path.sep}`) && absolute !== root) {
+    return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  }
+  const exists = yield* fs.exists(absolute).pipe(Effect.orElseSucceed(() => false));
+  if (!exists) return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  return yield* HttpServerResponse.file(absolute, {
+    headers: {
+      ...NO_STORE,
+      "content-type": mimeFor(route.relativePath),
+      "content-security-policy": "default-src 'none'",
+    },
+  });
+});
+
+export const layer = Layer.mergeAll(
+  HttpRouter.add("GET", "/api/bots", handle),
+  HttpRouter.add("GET", "/api/bots/*", handle),
+);

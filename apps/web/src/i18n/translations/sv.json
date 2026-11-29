@@ -13113,5 +13113,7 @@
   "818c5cbbd06247f1": "Konto för {model}",
   "6cfc220afaa9ba85": "Varje Antigravity-modell körs på den instans du väljer. Lägg till en till Antigravity-instans och logga in den med ett annat Google-konto för att köra vissa modeller på det kontot.",
   "a33c68674fc630eb": "Logga in och uppdatera Antigravity-instanserna för att lista deras modeller här.",
-  "18fd278ad4c10ce1": "Nya turer med en modell körs på det konto som valts för den, oavsett vilken Antigravity-instans du valde modellen från."
+  "18fd278ad4c10ce1": "Nya turer med en modell körs på det konto som valts för den, oavsett vilken Antigravity-instans du valde modellen från.",
+  "aecba76fd1f9fc10": "Show {name}",
+  "3bfddd583ca00d76": "Hide {name}"
 }
