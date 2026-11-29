@@ -61,3 +61,13 @@ Answers:
   Map onto upstream bots. `managedByBotId` stays the only shared field.
 - Which Cubism model path should the homeserver use for Lumi versus Kai?
   Each bot has its own path. A custom `modelPath` on the bot wins. Otherwise `T3_BOT_AVATAR_MODEL_<HANDLE>` wins. Lumi then defaults to `avatar/model/model3.json`. Kai stays unset. This layer does not choose an LLM model. The thread uses the server's default model selection, or its text-generation selection when that default is empty.
+
+## 2026-11-29T23:05:00Z - live test with Grok
+
+Ran `pnpm dev` on the Grok Bot box with Grok Build 1.0.92 and an xAI API key, default model `grok-4.7` (normal speed). Lumi's thread was seeded on start, Lumi replied, and the Cubism panel rendered her rig. Fixed on `fix/bots-live-test`:
+
+- Lumi's thread took `textGenerationModelSelection` (Codex `gpt-6-luna`, low effort) when no default model was set. It now uses the bot's `preferredModel`, then the default with the composer's fallback rule, then text generation.
+- The daily cap never counted Grok turns. Grok sends per-turn counters in the prompt result `_meta.usage` and the `turn_completed` update, and T3 dropped them. The Grok flavor now maps them to ACP `usage` with `reportsPerTurnPromptUsage`, and bot billing reads `turnTokenUsage` first. Verified: one turn recorded 21,704 tokens, and a 1,000-token cap refused the next turn.
+- The Live2D panel never loaded. `import("pixi.js")` behind `@vite-ignore` is a bare specifier the browser cannot resolve, and the model URL doubled `avatar/`. Added `pixi.js` 6.5.10 and `pixi-live2d-display` 0.4.0, fixed the path, framed head to hips, and hid the placeholder once the model is up.
+
+Open: the main bot's panel shows on every thread (`botForThread` falls back to the main bot); sealed bots are prompt text only; no HTTP route edits `dailyTokenCap` or `preferredModel` yet.

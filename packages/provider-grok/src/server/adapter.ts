@@ -382,6 +382,9 @@ export function makeGrokAcpAdapterFlavor(
     supportsCompaction: true,
     steering: grokSteering,
     extractContextUsage: extractGrokContextUsage,
+    // Proven live with grok 1.0.92: the prompt result carries per-turn counters in
+    // `_meta.usage`, which `withXAiPromptUsage` copies into the ACP `usage` field.
+    reportsPerTurnPromptUsage: true,
     // Grok expands only a leading `/name`, while the `$` picker inserts `$name` from the
     // `grok inspect` catalog. Ask that catalog again so other `$` text is left alone.
     rewriteUserText: (text, turnInput) => {

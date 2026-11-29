@@ -7,7 +7,7 @@ import { avatarFileAllowed, parseBotHttpPath } from "./httpPath.ts";
 import { mouthOpenFromSamples } from "./lipSync.ts";
 import { memoryKind, nightlyReviewProposal, tidyMemory } from "./memoryPath.ts";
 import { mentionedHandles } from "./mentions.ts";
-import { avatarModelPath, LUMI_AVATAR_MODEL_PATH } from "./avatarModel.ts";
+import { avatarModelPath, avatarModelUrlPath, LUMI_AVATAR_MODEL_PATH } from "./avatarModel.ts";
 import { admitTokens, billableTokens, sealedAllows } from "./policy.ts";
 
 const idle: ThreadActivity = {
@@ -202,5 +202,26 @@ describe("bot seam", () => {
     assert.isNull(parseBotHttpPath("/api/bots/lumi/avatar/../../bots.sqlite"));
     assert.isNull(parseBotHttpPath("/api/bots/lumi/avatar/core.html"));
     assert.deepStrictEqual(parseBotHttpPath("/api/bots/lumi/mcp"), { kind: "mcp", handle: "lumi" });
+  });
+});
+
+describe("bot avatar URL", () => {
+  it("serves bot-relative paths from the avatar route without doubling avatar/", () => {
+    assert.strictEqual(
+      avatarModelUrlPath("lumi", LUMI_AVATAR_MODEL_PATH),
+      "/api/bots/lumi/avatar/model/model3.json",
+    );
+    assert.strictEqual(
+      avatarModelUrlPath("kai", "./avatar/kai/model3.json"),
+      "/api/bots/kai/avatar/kai/model3.json",
+    );
+    assert.strictEqual(
+      avatarModelUrlPath("kai", "rig/kai.model3.json"),
+      "/api/bots/kai/avatar/rig/kai.model3.json",
+    );
+    assert.strictEqual(
+      avatarModelUrlPath("lumi", "https://cdn.example/lumi/model3.json"),
+      "https://cdn.example/lumi/model3.json",
+    );
   });
 });

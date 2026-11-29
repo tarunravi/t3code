@@ -14,6 +14,9 @@ interface Live2DModelLike {
   };
 }
 
+/** How much of the figure's height fits the dock: 1.7 shows about the top 59%. */
+const UPPER_BODY_ZOOM = 1.7;
+
 function loadScript(src: string): Promise<boolean> {
   const runtime = globalThis as { Live2DCubismCore?: unknown };
   if (runtime.Live2DCubismCore !== undefined) return Promise.resolve(true);
@@ -41,33 +44,43 @@ export async function mountLive2D(input: {
   const coreReady = await loadScript(input.coreScriptUrl);
   if (!coreReady) return null;
   try {
-    const pixiSpecifier = "pixi.js";
-    const pixi = (await import(/* @vite-ignore */ pixiSpecifier)) as {
-      Application: new (options: {
-        view: HTMLCanvasElement;
-        backgroundAlpha: number;
-        antialias: boolean;
-      }) => {
-        stage: { addChild: (child: unknown) => void };
-        ticker: { maxFPS: number };
-        destroy: (removeView?: boolean) => void;
-      };
-    };
+    // Real imports so Vite bundles them. A bare specifier hidden behind
+    // `@vite-ignore` never resolves in the browser, so the model never loaded.
+    const pixi = await import("pixi.js");
     const runtime = globalThis as { PIXI?: unknown };
     runtime.PIXI = pixi;
-    const displaySpecifier = "pixi-live2d-display/cubism4";
-    const display = (await import(/* @vite-ignore */ displaySpecifier)) as {
-      Live2DModel: { from: (url: string) => Promise<Live2DModelLike> };
-    };
+    const { Live2DModel } = await import("pixi-live2d-display/cubism4");
+    Live2DModel.registerTicker(pixi.Ticker);
+    // The canvas is still hidden here, so size it from its container.
+    const box = input.canvas.parentElement ?? input.canvas;
+    const width = Math.max(1, box.clientWidth);
+    const height = Math.max(1, box.clientHeight);
     const app = new pixi.Application({
       view: input.canvas,
+      width,
+      height,
       backgroundAlpha: 0,
       antialias: true,
+      // Draw at the screen's pixel density so the face stays sharp on Retina.
+      resolution: globalThis.devicePixelRatio || 1,
+      autoDensity: true,
     });
     // Live2D has to tick, so cap it. A full-rate ticker pegs high-refresh displays.
     app.ticker.maxFPS = 12;
-    const model = await display.Live2DModel.from(input.modelUrl);
-    app.stage.addChild(model);
+    const model = (await Live2DModel.from(input.modelUrl)) as unknown as Live2DModelLike & {
+      width: number;
+      height: number;
+      scale: { set: (value: number) => void };
+      anchor: { set: (x: number, y: number) => void };
+      position: { set: (x: number, y: number) => void };
+    };
+    // VTuber framing: head to hips fills the dock height, centred, top-aligned.
+    // The rest of the figure is clipped by the dock.
+    const fit = (height * UPPER_BODY_ZOOM) / model.height;
+    model.scale.set(fit);
+    model.anchor.set(0.5, 0);
+    model.position.set(width / 2, height * 0.02);
+    app.stage.addChild(model as never);
     return {
       setExpression: (name) => {
         model.expression?.(name);
@@ -77,7 +90,8 @@ export async function mountLive2D(input: {
       },
       destroy: () => app.destroy(true),
     };
-  } catch {
+  } catch (error) {
+    console.warn("The bot avatar could not load; keeping the placeholder.", error);
     return null;
   }
 }
