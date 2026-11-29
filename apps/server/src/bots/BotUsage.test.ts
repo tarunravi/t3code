@@ -9,7 +9,12 @@ import * as BotDatabase from "./BotDatabase.ts";
 import * as BotMemory from "./BotMemory.ts";
 import * as BotStore from "./BotStore.ts";
 import * as BotTurnContext from "./BotTurnContext.ts";
-import { recordCompletedTurn, usageDay } from "./BotUsage.ts";
+import {
+  capRefusalFailureFields,
+  nextUsageDayStart,
+  recordCompletedTurn,
+  usageDay,
+} from "./BotUsage.ts";
 
 const storeLayer = BotStore.layer.pipe(Layer.provide(BotDatabase.layerAt(":memory:")));
 const layerTest = Layer.mergeAll(
@@ -110,6 +115,13 @@ describe("bot token accounting", () => {
         assert.strictEqual(yield* store.tokensUsedToday(lumi.id, today), 12);
         const refused = yield* context.gate(thread).pipe(Effect.flip);
         assert.strictEqual(refused._tag, "BotDailyTokenCapError");
+        assert.strictEqual(refused.resetAt, nextUsageDayStart(yield* DateTime.now));
+        assert.deepStrictEqual(capRefusalFailureFields(refused), {
+          class: "usage_limit",
+          retryable: false,
+          resetAt: refused.resetAt,
+        });
+        assert.isNull(capRefusalFailureFields(new Error("other")));
         assert.strictEqual(
           refused.message,
           "Lumi's daily token cap is spent (12 of 20). This turn was not started.",
@@ -132,6 +144,15 @@ describe("bot token accounting", () => {
           "Kai's daily token cap is spent (5 of 5). This turn was not started.",
         );
       }),
+    );
+  });
+});
+
+describe("cap reset time", () => {
+  it("is the next UTC midnight", () => {
+    assert.strictEqual(
+      nextUsageDayStart(DateTime.makeUnsafe("2026-11-29T23:59:00.000Z")),
+      "2026-11-30T00:00:00.000Z",
     );
   });
 });

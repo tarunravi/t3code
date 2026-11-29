@@ -35,6 +35,10 @@
       "types": "./src/policy.ts",
       "import": "./src/policy.ts"
     },
+    "./settings": {
+      "types": "./src/settings.ts",
+      "import": "./src/settings.ts"
+    },
     "./seam": {
       "types": "./src/seam.ts",
       "import": "./src/seam.ts"

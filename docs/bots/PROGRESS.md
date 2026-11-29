@@ -71,3 +71,16 @@ Ran `pnpm dev` on the Grok Bot box with Grok Build 1.0.92 and an xAI API key, de
 - The Live2D panel never loaded. `import("pixi.js")` behind `@vite-ignore` is a bare specifier the browser cannot resolve, and the model URL doubled `avatar/`. Added `pixi.js` 6.5.10 and `pixi-live2d-display` 0.4.0, fixed the path, framed head to hips, and hid the placeholder once the model is up.
 
 Open: the main bot's panel shows on every thread (`botForThread` falls back to the main bot); sealed bots are prompt text only; no HTTP route edits `dailyTokenCap` or `preferredModel` yet.
+
+## 2026-11-29T23:50:00Z - round 2: Kai, settings, dock fixes
+
+On `fix/bots-round2`, tested live on the same box with Grok `grok-4.7`:
+
+- The avatar dock shows only on a bot's own thread. Ordinary threads have no dock.
+- The "error" label under Lumi was real state shown badly: her latest turn had been refused by the daily cap, `lastErrorClass` stays set until a turn succeeds, and the dock printed the raw state. A cap refusal is now a `usage_limit` failure with a reset at the next UTC midnight, so the thread shows "Usage limit reached, Resets 7:00 PM" with Resume at reset, and the dock says "Resting: usage limit reached". Other failures read "Last turn failed".
+- Kai is seeded at start with his own thread (`main: false`, character `kai`) and defaults to `avatar/model/model3.json`. On the test box his p10 rig (`kai_flagship`) renders, and he replied on Grok.
+- `PATCH /api/bots/<handle>` (scope `settings:write`) sets `preferredModel`, `dailyTokenCap` and `modelPath`, and a settings button in the dock edits them. A new preferred model also switches the bot's thread.
+- Remounting the avatar (settings save, collapse and expand) drew nothing: `app.destroy(true)` removed the shared canvas. Each mount now makes its own canvas.
+- The client-runtime test project had no `testTimeout`, so it used Vitest's 5s default and the megabyte approval-text cases timed out on GitHub runners. It now uses the root's 60s ceiling.
+
+Still open: sealed-bot tool allowlists are prompt text only, with no enforcement.

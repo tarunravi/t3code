@@ -7,7 +7,13 @@ import { avatarFileAllowed, parseBotHttpPath } from "./httpPath.ts";
 import { mouthOpenFromSamples } from "./lipSync.ts";
 import { memoryKind, nightlyReviewProposal, tidyMemory } from "./memoryPath.ts";
 import { mentionedHandles } from "./mentions.ts";
-import { avatarModelPath, avatarModelUrlPath, LUMI_AVATAR_MODEL_PATH } from "./avatarModel.ts";
+import { parseBotSettingsPatch } from "./settings.ts";
+import {
+  avatarModelPath,
+  avatarModelUrlPath,
+  KAI_AVATAR_MODEL_PATH,
+  LUMI_AVATAR_MODEL_PATH,
+} from "./avatarModel.ts";
 import { admitTokens, billableTokens, sealedAllows } from "./policy.ts";
 
 const idle: ThreadActivity = {
@@ -135,12 +141,16 @@ describe("bot token counts", () => {
 });
 
 describe("bot avatar model", () => {
-  it("defaults Lumi, leaves Kai unset, and lets a setting or env name the file", () => {
+  it("defaults Lumi and Kai, leaves others unset, and lets a setting or env name the file", () => {
     assert.strictEqual(
       avatarModelPath({ handle: "lumi", configured: null, env: {} }),
       LUMI_AVATAR_MODEL_PATH,
     );
-    assert.strictEqual(avatarModelPath({ handle: "kai", configured: null, env: {} }), null);
+    assert.strictEqual(
+      avatarModelPath({ handle: "kai", configured: null, env: {} }),
+      KAI_AVATAR_MODEL_PATH,
+    );
+    assert.strictEqual(avatarModelPath({ handle: "nova", configured: null, env: {} }), null);
     assert.strictEqual(
       avatarModelPath({
         handle: "kai",
@@ -202,6 +212,8 @@ describe("bot seam", () => {
     assert.isNull(parseBotHttpPath("/api/bots/lumi/avatar/../../bots.sqlite"));
     assert.isNull(parseBotHttpPath("/api/bots/lumi/avatar/core.html"));
     assert.deepStrictEqual(parseBotHttpPath("/api/bots/lumi/mcp"), { kind: "mcp", handle: "lumi" });
+    assert.deepStrictEqual(parseBotHttpPath("/api/bots/kai"), { kind: "bot", handle: "kai" });
+    assert.isNull(parseBotHttpPath("/api/bots/Not%20A%20Handle"));
   });
 });
 
@@ -223,5 +235,36 @@ describe("bot avatar URL", () => {
       avatarModelUrlPath("lumi", "https://cdn.example/lumi/model3.json"),
       "https://cdn.example/lumi/model3.json",
     );
+  });
+});
+
+describe("bot settings patch", () => {
+  it("accepts the three settings, null clears, and refuses the rest", () => {
+    assert.deepStrictEqual(
+      parseBotSettingsPatch({
+        preferredModel: { instanceId: "grok", model: "grok-4.7" },
+        dailyTokenCap: 200000,
+        modelPath: "avatar/model/model3.json",
+      }),
+      {
+        ok: true,
+        patch: {
+          preferredModel: { instanceId: "grok", model: "grok-4.7" },
+          dailyTokenCap: 200000,
+          modelPath: "avatar/model/model3.json",
+        },
+      },
+    );
+    assert.deepStrictEqual(
+      parseBotSettingsPatch({ preferredModel: null, dailyTokenCap: null, modelPath: null }),
+      { ok: true, patch: { preferredModel: null, dailyTokenCap: null, modelPath: null } },
+    );
+    assert.isFalse(parseBotSettingsPatch({ sealed: false }).ok);
+    assert.isFalse(parseBotSettingsPatch({ dailyTokenCap: -1 }).ok);
+    assert.isFalse(parseBotSettingsPatch({ dailyTokenCap: 1.5 }).ok);
+    assert.isFalse(parseBotSettingsPatch({ preferredModel: { instanceId: "grok" } }).ok);
+    assert.isFalse(parseBotSettingsPatch({ modelPath: "../../secrets" }).ok);
+    assert.isFalse(parseBotSettingsPatch({ modelPath: "/etc/passwd" }).ok);
+    assert.isFalse(parseBotSettingsPatch([]).ok);
   });
 });

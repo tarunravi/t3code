@@ -107,6 +107,85 @@ describe("Lumi's main thread", () => {
   });
 });
 
+describe("seeded bots and settings", () => {
+  it.layer(layerTest)("Kai", (it) => {
+    it.effect("seeds Kai with his own thread, and a preferred model switches it", () =>
+      Effect.gen(function* () {
+        const threads = yield* Ref.make<ReadonlyArray<{ id: ThreadId; botId: BotId }>>([]);
+        const switched = yield* Ref.make<ReadonlyArray<{ threadId: ThreadId; model: string }>>([]);
+        const deps = Layer.mergeAll(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            dispatch: (command) =>
+              Effect.gen(function* () {
+                if (command.type === "thread.create" && command.managedByBotId !== undefined) {
+                  const botId = command.managedByBotId;
+                  yield* Ref.update(threads, (rows) => [...rows, { id: command.threadId, botId }]);
+                } else if (command.type === "thread.model-selection.set") {
+                  const row = { threadId: command.threadId, model: command.modelSelection.model };
+                  yield* Ref.update(switched, (rows) => [...rows, row]);
+                } else {
+                  return yield* Effect.die(`unexpected ${command.type}`);
+                }
+                return { sequence: 1, storedEvents: [] };
+              }),
+            findManagedBotThreadId: (botId) =>
+              Ref.get(threads).pipe(
+                Effect.map((rows) => rows.find((row) => row.botId === botId)?.id ?? null),
+              ),
+            findThread: (id) =>
+              Ref.get(threads).pipe(
+                Effect.map((rows) => {
+                  const row = rows.find((candidate) => candidate.id === id);
+                  return row === undefined
+                    ? null
+                    : ({
+                        id,
+                        managedByBotId: row.botId,
+                        deletedAt: null,
+                      } as OrchestrationV2AppThread);
+                }),
+              ),
+          }),
+          Layer.mock(ProjectService.ProjectService)({
+            bootstrap: (input) =>
+              Effect.succeed({ created: true, project: { id: input.projectId } as Project }),
+          }),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+          }),
+        );
+        yield* BotRuntime.ensureSeededThreads().pipe(Effect.provide(deps));
+        yield* BotRuntime.ensureSeededThreads().pipe(Effect.provide(deps));
+        const store = yield* BotStore.BotStore;
+        const kai = yield* store.getByHandle("kai");
+        assert.ok(kai);
+        assert.strictEqual(kai.main, false);
+        assert.strictEqual(kai.character, "kai");
+        assert.strictEqual((yield* Ref.get(threads)).length, 2);
+        assert.strictEqual(kai.mainThreadId, `bot-main:${kai.id}`);
+
+        const updated = yield* BotRuntime.updateBotSettings(kai, {
+          preferredModel: { instanceId: "grok", model: "grok-4.7" },
+          dailyTokenCap: 50_000,
+          modelPath: "avatar/model/model3.json",
+        }).pipe(Effect.provide(deps));
+        assert.deepStrictEqual(updated?.preferredModel, { instanceId: "grok", model: "grok-4.7" });
+        assert.strictEqual(updated?.dailyTokenCap, 50_000);
+        assert.strictEqual(updated?.modelPath, "avatar/model/model3.json");
+        assert.deepStrictEqual(yield* Ref.get(switched), [
+          { threadId: ThreadId.make(`bot-main:${kai.id}`), model: "grok-4.7" },
+        ]);
+
+        yield* BotRuntime.updateBotSettings(kai, { dailyTokenCap: null }).pipe(
+          Effect.provide(deps),
+        );
+        assert.strictEqual((yield* Ref.get(switched)).length, 1);
+        assert.strictEqual((yield* store.getByHandle("kai"))?.dailyTokenCap, null);
+      }),
+    );
+  });
+});
+
 describe("bot model selection", () => {
   const grok = { instanceId: ProviderInstanceId.make("grok"), model: "grok-4.7" };
 

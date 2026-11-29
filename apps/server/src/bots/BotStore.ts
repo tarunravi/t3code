@@ -81,7 +81,16 @@ export class BotStore extends Context.Service<
     readonly update: (
       id: BotId,
       patch: Partial<
-        Pick<StoredBot, "mainThreadId" | "projectId" | "characterState" | "archivedAt">
+        Pick<
+          StoredBot,
+          | "mainThreadId"
+          | "projectId"
+          | "characterState"
+          | "archivedAt"
+          | "preferredModel"
+          | "dailyTokenCap"
+          | "modelPath"
+        >
       >,
     ) => Effect.Effect<StoredBot | null, BotStoreError>;
     readonly readCursor: (key: string) => Effect.Effect<number, BotStoreError>;
@@ -187,7 +196,18 @@ const make = Effect.gen(function* () {
 
   const update = Effect.fn("BotStore.update")(function* (
     id: BotId,
-    patch: Partial<Pick<StoredBot, "mainThreadId" | "projectId" | "characterState" | "archivedAt">>,
+    patch: Partial<
+      Pick<
+        StoredBot,
+        | "mainThreadId"
+        | "projectId"
+        | "characterState"
+        | "archivedAt"
+        | "preferredModel"
+        | "dailyTokenCap"
+        | "modelPath"
+      >
+    >,
   ) {
     const current = yield* get(id);
     if (current === null) return null;

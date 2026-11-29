@@ -11,6 +11,8 @@ export interface BotCard {
   readonly threadId: string | null;
   readonly characterState: "idle" | "thinking" | "speaking" | "error";
   readonly modelPath: string | null;
+  readonly configuredModelPath?: string | null;
+  readonly preferredModel?: { readonly instanceId: string; readonly model: string } | null;
   readonly coreScriptUrl: string | null;
   readonly sealed: boolean;
   readonly dailyTokenCap: number | null;
@@ -44,6 +46,38 @@ function loadBotRegistry(): Promise<void> {
   return loading;
 }
 
+export interface BotSettingsInput {
+  readonly preferredModel?: { readonly instanceId: string; readonly model: string } | null;
+  readonly dailyTokenCap?: number | null;
+  readonly modelPath?: string | null;
+}
+
+/** `PATCH /api/bots/<handle>`. Resolves to an error message, or null when saved. */
+export async function saveBotSettings(
+  handle: string,
+  settings: BotSettingsInput,
+): Promise<string | null> {
+  try {
+    const response = await fetch(
+      resolvePrimaryEnvironmentHttpUrl(`/api/bots/${encodeURIComponent(handle)}`),
+      {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(settings),
+      },
+    );
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      return body?.error ?? `${response.status} ${response.statusText}`;
+    }
+    await loadBotRegistry();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 export function useBotRegistry(): readonly BotCard[] {
   const snapshot = useSyncExternalStore(
     (listener) => {
@@ -65,8 +99,9 @@ export function botForThread(
   threadId: string,
   managedByBotId: string | undefined,
 ): BotCard | null {
+  // Only a bot's own thread shows its avatar. Other threads show no dock.
   if (managedByBotId !== undefined) {
     return bots.find((bot) => bot.id === managedByBotId) ?? null;
   }
-  return bots.find((bot) => bot.threadId === threadId) ?? bots.find((bot) => bot.main) ?? null;
+  return bots.find((bot) => bot.threadId === threadId) ?? null;
 }

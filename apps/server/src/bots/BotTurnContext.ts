@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 
 import * as BotMemory from "./BotMemory.ts";
 import * as BotStore from "./BotStore.ts";
-import { BotDailyTokenCapError, capSpentKey, usageDay } from "./BotUsage.ts";
+import { BotDailyTokenCapError, capSpentKey, nextUsageDayStart, usageDay } from "./BotUsage.ts";
 
 export interface BotAppContextEntry {
   readonly key: string;
@@ -65,7 +65,8 @@ const make = Effect.gen(function* () {
   ) {
     const bot = yield* botFor(thread);
     if (bot === null || bot.dailyTokenCap === null) return;
-    const day = usageDay(yield* DateTime.now);
+    const now = yield* DateTime.now;
+    const day = usageDay(now);
     const used = yield* store.tokensUsedToday(bot.id, day).pipe(Effect.orElseSucceed(() => 0));
     const spent = yield* store
       .readJsonSetting(capSpentKey(bot.id, day))
@@ -75,6 +76,7 @@ const make = Effect.gen(function* () {
         botName: bot.name,
         used,
         cap: bot.dailyTokenCap,
+        resetAt: nextUsageDayStart(now),
       });
     }
   });
