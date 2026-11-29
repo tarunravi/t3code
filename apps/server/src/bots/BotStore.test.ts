@@ -109,4 +109,26 @@ describe("bot store", () => {
       }),
     );
   });
+
+  it.effect("creates the bots directory before opening sqlite", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bots-db-" });
+      const filename = path.join(root, "nested", "bots.sqlite");
+      const created = yield* Effect.gen(function* () {
+        const store = yield* BotStore.BotStore;
+        return yield* store.create({
+          handle: "lumi",
+          name: "Lumi",
+          rolePrompt: lumiRolePrompt,
+          main: true,
+          character: "lumi",
+          memoryRoot: path.join(root, "lumi"),
+        });
+      }).pipe(Effect.provide(BotStore.layer.pipe(Layer.provide(BotDatabase.layerAt(filename)))));
+      assert.strictEqual(created.handle, "lumi");
+      assert.strictEqual(yield* fs.exists(filename), true);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
