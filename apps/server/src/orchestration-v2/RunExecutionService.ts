@@ -34,12 +34,14 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as BotTurnContext from "../bots/BotTurnContext.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
@@ -2288,6 +2290,12 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
+        const botTurnContext = yield* Effect.serviceOption(BotTurnContext.BotTurnContext);
+        const botContext = Option.isNone(botTurnContext)
+          ? []
+          : yield* botTurnContext.value
+              .entriesFor(input.appThread)
+              .pipe(Effect.orElseSucceed(() => []));
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2308,7 +2316,9 @@ export const layer: Layer.Layer<
           message: input.message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
-          ...(appContext.length === 0 ? {} : { appContext }),
+          ...(appContext.length === 0 && botContext.length === 0
+            ? {}
+            : { appContext: [...appContext, ...botContext] }),
         };
         // Check after the context read: ingestion can settle the run while
         // it awaits. A failed ownership read fails the start below.
@@ -2325,7 +2335,7 @@ export const layer: Layer.Layer<
           input.message.attachments.length === 0 &&
           input.message.text.trim().toLowerCase() === "/compact";
         const { message: _message, ...resumeInput } = turnInput;
-        const startTurn =
+        const providerStart =
           input.resume === true
             ? (input.session.resumeTurn?.({ ...resumeInput, messageId: input.message.messageId }) ??
               Effect.fail(
@@ -2371,6 +2381,9 @@ export const layer: Layer.Layer<
                             ),
                     ),
                   );
+        const startTurn = Option.isNone(botTurnContext)
+          ? providerStart
+          : botTurnContext.value.gate(input.appThread).pipe(Effect.andThen(providerStart));
         yield* Effect.andThen(shouldStart, startTurn).pipe(
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.

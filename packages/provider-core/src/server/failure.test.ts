@@ -406,3 +406,10 @@ it.effect("keys terminal failure items by provider turn across retries and fallb
     assert.equal(firstAttempt.ordinal, 101);
   }).pipe(Effect.provide(IdAllocator.layer)),
 );
+
+it("shows a bot daily token cap as the turn failure", () => {
+  const message = "Lumi's daily token cap is spent (20 of 20). This turn was not started.";
+  const error = { _tag: "BotDailyTokenCapError", message };
+  assert.equal(knownProviderFailureMessage(error), message);
+  assert.equal(makeProviderFailure({ cause: error }).message, message);
+});

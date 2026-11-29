@@ -1,0 +1,55 @@
+{
+  "name": "@t3tools/bots",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./avatar": {
+      "types": "./src/avatar.ts",
+      "import": "./src/avatar.ts"
+    },
+    "./avatarModel": {
+      "types": "./src/avatarModel.ts",
+      "import": "./src/avatarModel.ts"
+    },
+    "./hatch": {
+      "types": "./src/hatch.ts",
+      "import": "./src/hatch.ts"
+    },
+    "./httpPath": {
+      "types": "./src/httpPath.ts",
+      "import": "./src/httpPath.ts"
+    },
+    "./lipSync": {
+      "types": "./src/lipSync.ts",
+      "import": "./src/lipSync.ts"
+    },
+    "./memoryPath": {
+      "types": "./src/memoryPath.ts",
+      "import": "./src/memoryPath.ts"
+    },
+    "./mentions": {
+      "types": "./src/mentions.ts",
+      "import": "./src/mentions.ts"
+    },
+    "./policy": {
+      "types": "./src/policy.ts",
+      "import": "./src/policy.ts"
+    },
+    "./seam": {
+      "types": "./src/seam.ts",
+      "import": "./src/seam.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

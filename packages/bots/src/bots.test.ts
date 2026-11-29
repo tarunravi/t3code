@@ -1,0 +1,206 @@
+import { assert, describe, it } from "@effect/vitest";
+
+import { characterFromActivity, poseForActivity, type ThreadActivity } from "./avatar.ts";
+import { contractDiffViolations, persistenceTouched } from "./seam.ts";
+import { hatchRoutineId, parseHatchRoutineId } from "./hatch.ts";
+import { avatarFileAllowed, parseBotHttpPath } from "./httpPath.ts";
+import { mouthOpenFromSamples } from "./lipSync.ts";
+import { memoryKind, nightlyReviewProposal, tidyMemory } from "./memoryPath.ts";
+import { mentionedHandles } from "./mentions.ts";
+import { avatarModelPath, LUMI_AVATAR_MODEL_PATH } from "./avatarModel.ts";
+import { admitTokens, billableTokens, sealedAllows } from "./policy.ts";
+
+const idle: ThreadActivity = {
+  status: "idle",
+  activityRunStatus: null,
+  pendingRequestKind: null,
+  pendingBackgroundWork: false,
+  lastErrorClass: null,
+  assistantFinishedAtMs: null,
+  lastActivityAtMs: 0,
+};
+
+describe("bot avatar", () => {
+  it("maps orchestrator activity onto character states", () => {
+    const now = 100_000;
+    assert.strictEqual(characterFromActivity(idle, now), "idle");
+    assert.strictEqual(
+      characterFromActivity({ ...idle, status: "running", activityRunStatus: "running" }, now),
+      "thinking",
+    );
+    assert.strictEqual(
+      characterFromActivity({ ...idle, lastErrorClass: "provider_error" }, now),
+      "error",
+    );
+    assert.strictEqual(
+      characterFromActivity({ ...idle, assistantFinishedAtMs: now - 1_000 }, now),
+      "speaking",
+    );
+    assert.strictEqual(
+      poseForActivity(
+        { ...idle, status: "running", activityRunStatus: "running", pendingBackgroundWork: true },
+        now,
+      ).expression,
+      "focused",
+    );
+    assert.strictEqual(
+      poseForActivity({ ...idle, pendingRequestKind: "user_input" }, now).expression,
+      "questioning",
+    );
+    assert.strictEqual(
+      poseForActivity(
+        { ...idle, lastErrorClass: "usage_limit", status: "running", activityRunStatus: "running" },
+        now,
+      ).expression,
+      "apologetic",
+    );
+    assert.strictEqual(
+      poseForActivity({ ...idle, lastActivityAtMs: now - 11 * 60_000 }, now).expression,
+      "sleepy",
+    );
+  });
+
+  it("treats lip sync as a loudness stub", () => {
+    assert.strictEqual(mouthOpenFromSamples(new Float32Array()), 0);
+    assert.strictEqual(mouthOpenFromSamples(new Float32Array([0, 0])), 0);
+    assert.strictEqual(mouthOpenFromSamples(new Float32Array([1, -1])), 1);
+  });
+});
+
+describe("bot memory and hatch", () => {
+  it("accepts R3 memory kinds and AGENTS.md", () => {
+    assert.strictEqual(memoryKind("IDENTITY.md"), "identity");
+    assert.strictEqual(memoryKind("MEMORY.md"), "memory");
+    assert.strictEqual(memoryKind("AGENTS.md"), "persona");
+    assert.strictEqual(memoryKind("topics/recent-activity.md"), "topic");
+    assert.strictEqual(memoryKind("playbooks/friction-scan.md"), "playbook");
+    assert.strictEqual(memoryKind("../MEMORY.md"), null);
+    assert.strictEqual(memoryKind("topics/../MEMORY.md"), null);
+  });
+
+  it("archives overflow and only proposes a nightly review", () => {
+    const bullets = Array.from({ length: 80 }, (_, index) => `- note ${index} ${"x".repeat(80)}`);
+    const tidy = tidyMemory(`${bullets.join("\n")}\n`, "");
+    assert.isTrue(tidy.moved > 0);
+    assert.isTrue(new TextEncoder().encode(tidy.memory).byteLength <= 4_096 + 64);
+    assert.isTrue(tidy.archive.includes("- note"));
+    const small = "- one\n";
+    assert.strictEqual(tidyMemory(small, "").moved, 0);
+    assert.isNull(nightlyReviewProposal(small));
+    assert.isTrue(
+      nightlyReviewProposal(`${bullets.slice(0, 8).join("\n")}\n`)?.includes("not applied"),
+    );
+  });
+
+  it("namespaces hatch routine ids", () => {
+    assert.strictEqual(hatchRoutineId("bot_1", "friction-scan"), "hatch:bot_1:friction-scan");
+    assert.deepStrictEqual(parseHatchRoutineId("hatch:bot_1:friction-scan"), {
+      botId: "bot_1",
+      slug: "friction-scan",
+    });
+    assert.isNull(parseHatchRoutineId("other:bot_1:friction-scan"));
+    assert.throws(() => hatchRoutineId("bot_1", "Not A Slug"));
+  });
+});
+
+describe("bot policy", () => {
+  it("caps tokens per bot and seals tools", () => {
+    assert.deepStrictEqual(admitTokens({ used: 10, cap: null, adding: 100 }), { ok: true });
+    assert.deepStrictEqual(admitTokens({ used: 10, cap: 20, adding: 5 }), { ok: true });
+    assert.deepStrictEqual(admitTokens({ used: 10, cap: 20, adding: 11 }), { ok: false });
+    assert.isTrue(sealedAllows("bash", null));
+    assert.isTrue(sealedAllows("memory_read", ["memory_read"]));
+    assert.isFalse(sealedAllows("bash", ["memory_read"]));
+    assert.isFalse(sealedAllows("bash", []));
+  });
+
+  it("reads @handles and ignores email", () => {
+    assert.deepStrictEqual(mentionedHandles("ask @lumi and @kai, not dev@lumi.dev"), [
+      "lumi",
+      "kai",
+    ]);
+  });
+});
+
+describe("bot token counts", () => {
+  it("adds input and output, and otherwise the usedTokens delta", () => {
+    assert.strictEqual(
+      billableTokens({ usedTokens: 90, inputTokens: 40, outputTokens: 7 }, 80),
+      47,
+    );
+    assert.strictEqual(billableTokens({ usedTokens: 90 }, 80), 10);
+    assert.strictEqual(billableTokens({ usedTokens: 90, inputTokens: 3 }, null), 90);
+    assert.strictEqual(billableTokens({ usedTokens: 10 }, 40), 0);
+  });
+});
+
+describe("bot avatar model", () => {
+  it("defaults Lumi, leaves Kai unset, and lets a setting or env name the file", () => {
+    assert.strictEqual(
+      avatarModelPath({ handle: "lumi", configured: null, env: {} }),
+      LUMI_AVATAR_MODEL_PATH,
+    );
+    assert.strictEqual(avatarModelPath({ handle: "kai", configured: null, env: {} }), null);
+    assert.strictEqual(
+      avatarModelPath({
+        handle: "kai",
+        configured: null,
+        env: { T3_BOT_AVATAR_MODEL_KAI: "avatar/kai/model3.json" },
+      }),
+      "avatar/kai/model3.json",
+    );
+    assert.strictEqual(
+      avatarModelPath({
+        handle: "lumi",
+        configured: "avatar/custom/model3.json",
+        env: { T3_BOT_AVATAR_MODEL_LUMI: "avatar/env/model3.json" },
+      }),
+      "avatar/custom/model3.json",
+    );
+    assert.strictEqual(
+      avatarModelPath({
+        handle: "lumi",
+        configured: LUMI_AVATAR_MODEL_PATH,
+        env: { T3_BOT_AVATAR_MODEL_LUMI: "avatar/env/model3.json" },
+      }),
+      "avatar/env/model3.json",
+    );
+  });
+});
+
+describe("bot seam", () => {
+  it("rejects persistence edits and unrelated contract lines", () => {
+    assert.deepStrictEqual(persistenceTouched(["apps/server/src/bots/BotDatabase.ts"]), []);
+    assert.deepStrictEqual(
+      persistenceTouched(["apps/server/src/persistence/Migrations/099_Bots.ts"]),
+      ["apps/server/src/persistence/Migrations/099_Bots.ts"],
+    );
+    const diff = [
+      "diff --git a/packages/contracts/src/baseSchemas.ts b/packages/contracts/src/baseSchemas.ts",
+      "--- a/packages/contracts/src/baseSchemas.ts",
+      "+++ b/packages/contracts/src/baseSchemas.ts",
+      "+/** A bot id. */",
+      '+export const BotId = makeEntityId("BotId");',
+      "+export type BotId = typeof BotId.Type;",
+      "diff --git a/packages/contracts/src/orchestrationV2.ts b/packages/contracts/src/orchestrationV2.ts",
+      "+  managedByBotId: Schema.optional(BotId),",
+      "+  title: Schema.String,",
+    ].join("\n");
+    assert.deepStrictEqual(contractDiffViolations(diff), [
+      "packages/contracts/src/orchestrationV2.ts: title: Schema.String,",
+    ]);
+  });
+
+  it("serves only avatar files under a handle", () => {
+    assert.deepStrictEqual(parseBotHttpPath("/api/bots"), { kind: "list" });
+    assert.deepStrictEqual(parseBotHttpPath("/api/bots/lumi/avatar/model/model3.json"), {
+      kind: "avatar",
+      handle: "lumi",
+      relativePath: "model/model3.json",
+    });
+    assert.isTrue(avatarFileAllowed("live2dcubismcore.min.js"));
+    assert.isNull(parseBotHttpPath("/api/bots/lumi/avatar/../../bots.sqlite"));
+    assert.isNull(parseBotHttpPath("/api/bots/lumi/avatar/core.html"));
+    assert.deepStrictEqual(parseBotHttpPath("/api/bots/lumi/mcp"), { kind: "mcp", handle: "lumi" });
+  });
+});
