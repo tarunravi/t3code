@@ -21,3 +21,15 @@ export function avatarModelPath(input: {
   if (fromEnv) return fromEnv;
   return configured ?? builtin;
 }
+
+/**
+ * Where the panel fetches a model path from. Paths are relative to the bot's
+ * directory and the server serves only its `avatar/` folder at
+ * `/api/bots/<handle>/avatar/<file>`, so a leading `avatar/` is dropped. An
+ * absolute http(s) URL is used as is.
+ */
+export function avatarModelUrlPath(handle: string, modelPath: string): string {
+  if (/^https?:\/\//iu.test(modelPath)) return modelPath;
+  const relative = modelPath.replace(/^\.?\/+/u, "").replace(/^avatar\//u, "");
+  return `/api/bots/${handle}/avatar/${relative}`;
+}

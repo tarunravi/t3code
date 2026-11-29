@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
+  ProviderInstanceId,
   ThreadId,
   type BotId,
   type ModelSelection,
@@ -102,6 +103,82 @@ describe("Lumi's main thread", () => {
           first,
         );
       }),
+    );
+  });
+});
+
+describe("bot model selection", () => {
+  const grok = { instanceId: ProviderInstanceId.make("grok"), model: "grok-4.7" };
+
+  it.effect("uses the bot's preferredModel, then the server default, then text generation", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* BotRuntime.botModelSelection(
+          { preferredModel: { instanceId: "grok", model: "grok-4.7" } },
+          DEFAULT_SERVER_SETTINGS,
+        ),
+        grok,
+      );
+      assert.deepStrictEqual(
+        yield* BotRuntime.botModelSelection(
+          { preferredModel: null },
+          { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: grok },
+        ),
+        grok,
+      );
+      assert.deepStrictEqual(
+        yield* BotRuntime.botModelSelection({ preferredModel: null }, DEFAULT_SERVER_SETTINGS),
+        DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+      );
+    }),
+  );
+});
+
+describe("bot turn billing", () => {
+  const base = {
+    id: "turn-1",
+    status: "completed",
+  } as unknown as Parameters<typeof BotRuntime.billableTurnUsage>[0];
+
+  it("prefers the provider's per-turn counters", () => {
+    assert.deepStrictEqual(
+      BotRuntime.billableTurnUsage({
+        ...base,
+        turnTokenUsage: {
+          usageScope: "main_agent",
+          usageStatus: "complete",
+          hasSubagents: false,
+          inputTokens: 21703,
+          outputTokens: 1,
+        },
+      }),
+      { usedTokens: 21704, inputTokens: 21703, outputTokens: 1 },
+    );
+  });
+
+  it("falls back to the turn's context snapshot, and bills nothing without either", () => {
+    assert.deepStrictEqual(
+      BotRuntime.billableTurnUsage({
+        ...base,
+        turnTokenUsage: {
+          usageScope: "main_agent",
+          usageStatus: "unavailable",
+          hasSubagents: false,
+        },
+        tokenUsage: { usedTokens: 500, updatedAt: "2026-11-29T00:00:00.000Z" },
+      }),
+      { usedTokens: 500 },
+    );
+    assert.strictEqual(
+      BotRuntime.billableTurnUsage({
+        ...base,
+        turnTokenUsage: {
+          usageScope: "main_agent",
+          usageStatus: "unavailable",
+          hasSubagents: false,
+        },
+      }),
+      null,
     );
   });
 });

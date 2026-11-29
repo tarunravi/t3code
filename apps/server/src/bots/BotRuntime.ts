@@ -1,9 +1,14 @@
 import {
   CommandId,
   ProjectId,
+  ProviderInstanceId,
   ThreadId,
+  type ModelSelection,
   type OrchestrationV2DomainEvent,
+  type ServerSettings as ServerSettingsShape,
 } from "@t3tools/contracts";
+import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import * as DateTime from "effect/DateTime";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,6 +18,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotDatabase from "./BotDatabase.ts";
@@ -20,6 +26,7 @@ import * as BotMemory from "./BotMemory.ts";
 import * as BotStore from "./BotStore.ts";
 import * as BotTurnContext from "./BotTurnContext.ts";
 import { recordCompletedTurn } from "./BotUsage.ts";
+import type { TurnTokenCounts } from "@t3tools/bots/policy";
 import { LUMI_HANDLE, lumiMemory, lumiRolePrompt } from "./mainBot.ts";
 
 const databasePath = (baseDir: string, join: (left: string, ...rest: string[]) => string) =>
@@ -54,6 +61,36 @@ export const ensureMainBot = Effect.fn("BotRuntime.ensureMainBot")(function* () 
     "# Morning\n\nOne useful sentence about yesterday. Do not start coding.\n",
   );
   return bot;
+});
+
+/**
+ * The bot's own `preferredModel` wins. Otherwise the server default, swapped for
+ * the fallback selection when the default provider's usage window is spent, the
+ * same rule the composer uses for a new thread. The text-generation selection
+ * is the last resort. A missing provider registry only skips the fallback check.
+ */
+export const botModelSelection = Effect.fn("BotRuntime.botModelSelection")(function* (
+  bot: Pick<BotStore.StoredBot, "preferredModel">,
+  settings: Pick<
+    ServerSettingsShape,
+    "defaultModelSelection" | "fallbackModelSelection" | "textGenerationModelSelection"
+  >,
+) {
+  if (bot.preferredModel !== null) {
+    return {
+      instanceId: ProviderInstanceId.make(bot.preferredModel.instanceId),
+      model: bot.preferredModel.model,
+    } satisfies ModelSelection;
+  }
+  const registry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+  const providers = registry._tag === "None" ? [] : yield* registry.value.getProviders;
+  const resolved = resolveNewThreadModelSelection({
+    defaultSelection: settings.defaultModelSelection,
+    fallbackSelection: settings.fallbackModelSelection,
+    providers,
+    now: DateTime.toEpochMillis(yield* DateTime.now),
+  }).selection;
+  return resolved ?? settings.textGenerationModelSelection;
 });
 
 const rememberThread = Effect.fn("BotRuntime.rememberThread")(function* (
@@ -97,8 +134,7 @@ export const ensureMainThread = Effect.fn("BotRuntime.ensureMainThread")(functio
     createWorkspaceRootIfMissing: true,
   });
   const settings = yield* settingsService.getSettings;
-  // The server's default, then its text-generation selection. This layer does not name a model.
-  const modelSelection = settings.defaultModelSelection ?? settings.textGenerationModelSelection;
+  const modelSelection = yield* botModelSelection(bot, settings);
   const threadId = ThreadId.make(`bot-main:${bot.id}`);
   const command = {
     type: "thread.create" as const,
@@ -137,26 +173,56 @@ export const ensureMainThread = Effect.fn("BotRuntime.ensureMainThread")(functio
   return createdId;
 });
 
+type ProviderTurnPayload = Extract<
+  OrchestrationV2DomainEvent,
+  { readonly type: "provider-turn.updated" }
+>["payload"];
+
+/**
+ * The provider's per-turn counters win (`turnTokenUsage`, what the turn actually
+ * spent). ACP agents such as Grok report only those. Without them, the
+ * context snapshot on the turn (`tokenUsage`) is used as before.
+ */
+export function billableTurnUsage(turn: ProviderTurnPayload): TurnTokenCounts | null {
+  const perTurn = turn.turnTokenUsage;
+  if (
+    perTurn !== undefined &&
+    perTurn.usageStatus !== "unavailable" &&
+    perTurn.inputTokens !== undefined &&
+    perTurn.outputTokens !== undefined
+  ) {
+    return {
+      usedTokens: turn.tokenUsage?.usedTokens ?? perTurn.inputTokens + perTurn.outputTokens,
+      inputTokens: perTurn.inputTokens,
+      outputTokens: perTurn.outputTokens,
+    };
+  }
+  const usage = turn.tokenUsage;
+  if (usage === undefined) return null;
+  return {
+    usedTokens: usage.usedTokens,
+    ...(usage.inputTokens === undefined ? {} : { inputTokens: usage.inputTokens }),
+    ...(usage.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
+  };
+}
+
 const billTurn = Effect.fn("BotRuntime.billTurn")(function* (
   event: Extract<OrchestrationV2DomainEvent, { readonly type: "provider-turn.updated" }>,
 ) {
   const turn = event.payload;
-  if (turn.status !== "completed" || turn.tokenUsage === undefined) return;
+  if (turn.status !== "completed") return;
+  const tokenUsage = billableTurnUsage(turn);
+  if (tokenUsage === null) return;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const shell = yield* orchestrator.getThreadShell(event.threadId);
   if (shell === null || shell.deletedAt !== null) return;
   const botId = shell.managedByBotId;
   if (botId === undefined) return;
-  const usage = turn.tokenUsage;
   yield* recordCompletedTurn({
     botId,
     threadId: event.threadId,
     turnId: turn.id,
-    tokenUsage: {
-      usedTokens: usage.usedTokens,
-      ...(usage.inputTokens === undefined ? {} : { inputTokens: usage.inputTokens }),
-      ...(usage.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
-    },
+    tokenUsage,
   });
 });
 

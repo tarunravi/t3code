@@ -3,6 +3,7 @@ import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -19,6 +20,8 @@ const XAiPromptCompleteNotification = Schema.Struct({
   promptId: Schema.optional(Schema.String),
   stopReason: Schema.optional(Schema.String),
   agentResult: Schema.optional(Schema.NullOr(Schema.Unknown)),
+  /** Per-turn token counters from Grok's `turn_completed` update, when it settled the prompt. */
+  usage: Schema.optional(Schema.Unknown),
 });
 
 type XAiPromptCompleteNotification = typeof XAiPromptCompleteNotification.Type;
@@ -32,6 +35,7 @@ const XAiSessionUpdateNotification = Schema.Struct({
     stop_reason: Schema.optional(Schema.String),
     stopReason: Schema.optional(Schema.String),
     agent_result: Schema.optional(Schema.NullOr(Schema.Unknown)),
+    usage: Schema.optional(Schema.Unknown),
     child_session_id: Schema.optional(Schema.String),
     status: Schema.optional(Schema.String),
     output: Schema.optional(Schema.NullOr(Schema.String)),
@@ -70,6 +74,7 @@ export function xAiPromptCompleteFromSessionUpdate(
     promptId,
     ...(stopReason === undefined ? {} : { stopReason }),
     ...(update.agent_result === undefined ? {} : { agentResult: update.agent_result }),
+    ...(update.usage === undefined ? {} : { usage: update.usage }),
   };
 }
 
@@ -1315,9 +1320,57 @@ function promptResponseFromXAi(
   if (notification.agentResult !== undefined) {
     meta.agentResult = notification.agentResult as Schema.Json;
   }
-  return {
+  if (notification.usage !== undefined) {
+    meta.usage = notification.usage as Schema.Json;
+  }
+  return withXAiPromptUsage({
     stopReason,
     _meta: meta,
+  });
+}
+
+const XAiPromptUsageMeta = Schema.Struct({
+  inputTokens: Schema.Number,
+  outputTokens: Schema.Number,
+  totalTokens: Schema.optional(Schema.Number),
+  cachedReadTokens: Schema.optional(Schema.Number),
+  cacheCreationTokens: Schema.optional(Schema.Number),
+  reasoningTokens: Schema.optional(Schema.Number),
+});
+const decodeXAiPromptUsageMeta = Schema.decodeUnknownOption(XAiPromptUsageMeta);
+
+const usageCount = (value: number | undefined) =>
+  value !== undefined && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+
+/**
+ * Grok puts the turn's token counters in the prompt result's `_meta.usage`
+ * (input includes cache reads, reasoning is part of output) and leaves the ACP
+ * `usage` field empty. Copy them into `usage` so per-turn usage is recorded.
+ */
+export function withXAiPromptUsage(
+  response: EffectAcpSchema.PromptResponse,
+): EffectAcpSchema.PromptResponse {
+  if (response.usage != null) return response;
+  const meta = response._meta;
+  if (meta == null || typeof meta !== "object") return response;
+  const usage = Option.getOrUndefined(decodeXAiPromptUsageMeta(meta["usage"]));
+  if (usage === undefined) return response;
+  const inputTokens = usageCount(usage.inputTokens);
+  const outputTokens = usageCount(usage.outputTokens);
+  if (inputTokens === undefined || outputTokens === undefined) return response;
+  const cachedReadTokens = usageCount(usage.cachedReadTokens);
+  const cachedWriteTokens = usageCount(usage.cacheCreationTokens);
+  const thoughtTokens = usageCount(usage.reasoningTokens);
+  return {
+    ...response,
+    usage: {
+      inputTokens,
+      outputTokens,
+      totalTokens: usageCount(usage.totalTokens) ?? inputTokens + outputTokens,
+      ...(cachedReadTokens === undefined ? {} : { cachedReadTokens }),
+      ...(cachedWriteTokens === undefined ? {} : { cachedWriteTokens }),
+      ...(thoughtTokens === undefined ? {} : { thoughtTokens }),
+    },
   };
 }
 
@@ -1584,6 +1637,7 @@ export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletion
           ),
           Deferred.await(fallback.deferred),
         ).pipe(
+          Effect.map(withXAiPromptUsage),
           Effect.tap((response) =>
             rememberCompletedXAiPromptId(completedXAiPromptIdsRef, response, fallback.promptId),
           ),
