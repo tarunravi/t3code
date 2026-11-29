@@ -132,6 +132,7 @@ describe("bot seam", () => {
       "diff --git a/packages/contracts/src/baseSchemas.ts b/packages/contracts/src/baseSchemas.ts",
       "--- a/packages/contracts/src/baseSchemas.ts",
       "+++ b/packages/contracts/src/baseSchemas.ts",
+      "+/** A bot id. */",
       '+export const BotId = makeEntityId("BotId");',
       "+export type BotId = typeof BotId.Type;",
       "diff --git a/packages/contracts/src/orchestrationV2.ts b/packages/contracts/src/orchestrationV2.ts",
