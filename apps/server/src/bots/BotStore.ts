@@ -1,0 +1,330 @@
+// @effect-diagnostics nodeBuiltinImport:off - Bot ids are random UUIDs, not a filesystem API.
+import * as NodeCrypto from "node:crypto";
+
+import { admitTokens } from "@t3tools/bots/policy";
+import { BotId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+
+import * as BotDatabase from "./BotDatabase.ts";
+
+export class BotStoreError extends Schema.TaggedError<BotStoreError>()("BotStoreError", {
+  operation: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return `The bot store could not ${this.operation}.`;
+  }
+}
+
+export const BotCharacterKind = Schema.Literals(["lumi", "kai", "custom"]);
+
+export const StoredBot = Schema.Struct({
+  id: BotId,
+  handle: Schema.String,
+  name: Schema.String,
+  rolePrompt: Schema.String,
+  main: Schema.Boolean,
+  character: BotCharacterKind,
+  preferredModel: Schema.NullOr(Schema.Struct({ instanceId: Schema.String, model: Schema.String })),
+  mainThreadId: Schema.NullOr(Schema.String),
+  projectId: Schema.NullOr(Schema.String),
+  memoryRoot: Schema.String,
+  sealed: Schema.Boolean,
+  toolAllowlist: Schema.NullOr(Schema.Array(Schema.String)),
+  dailyTokenCap: Schema.NullOr(Schema.Int),
+  modelPath: Schema.String,
+  coreScriptUrl: Schema.NullOr(Schema.String),
+  characterState: Schema.Literals(["idle", "thinking", "speaking", "error"]),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  archivedAt: Schema.NullOr(Schema.String),
+});
+export type StoredBot = typeof StoredBot.Type;
+
+const decodeBot = Schema.decodeEffect(Schema.fromJsonString(StoredBot));
+const encodeBot = Schema.encodeEffect(Schema.fromJsonString(StoredBot));
+const decodeCount = Schema.decodeEffect(Schema.fromJsonString(Schema.Number));
+const encodeCount = Schema.encodeEffect(Schema.fromJsonString(Schema.Number));
+const HANDOFF_DEPTH_LIMIT = 3;
+
+export interface NewBot {
+  readonly handle: string;
+  readonly name: string;
+  readonly rolePrompt: string;
+  readonly main: boolean;
+  readonly character: StoredBot["character"];
+  readonly memoryRoot: string;
+  readonly preferredModel?: StoredBot["preferredModel"];
+  readonly sealed?: boolean;
+  readonly toolAllowlist?: readonly string[] | null;
+  readonly dailyTokenCap?: number | null;
+  readonly modelPath?: string;
+  readonly coreScriptUrl?: string | null;
+}
+
+const fail = (operation: string) => (cause: unknown) => new BotStoreError({ operation, cause });
+
+export class BotStore extends Context.Service<
+  BotStore,
+  {
+    readonly create: (input: NewBot) => Effect.Effect<StoredBot, BotStoreError>;
+    readonly get: (id: BotId) => Effect.Effect<StoredBot | null, BotStoreError>;
+    readonly getByHandle: (handle: string) => Effect.Effect<StoredBot | null, BotStoreError>;
+    readonly list: () => Effect.Effect<ReadonlyArray<StoredBot>, BotStoreError>;
+    readonly findByThread: (threadId: string) => Effect.Effect<StoredBot | null, BotStoreError>;
+    readonly update: (
+      id: BotId,
+      patch: Partial<
+        Pick<StoredBot, "mainThreadId" | "projectId" | "characterState" | "archivedAt">
+      >,
+    ) => Effect.Effect<StoredBot | null, BotStoreError>;
+    readonly readCursor: (key: string) => Effect.Effect<number, BotStoreError>;
+    readonly advanceCursor: (
+      key: string,
+      sequence: number,
+    ) => Effect.Effect<"applied" | "stale", BotStoreError>;
+    readonly linkRoutine: (botId: BotId, taskId: string) => Effect.Effect<void, BotStoreError>;
+    readonly handoff: (input: {
+      readonly fromBotId: BotId;
+      readonly toBotId: BotId;
+      readonly sourceThreadId: string;
+      readonly prompt: string;
+      readonly depth: number;
+    }) => Effect.Effect<{ readonly id: string }, BotStoreError>;
+    readonly joinRoom: (roomThreadId: string, botId: BotId) => Effect.Effect<void, BotStoreError>;
+    readonly roomBots: (roomThreadId: string) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
+    readonly tokensUsedToday: (botId: BotId, day: string) => Effect.Effect<number, BotStoreError>;
+    readonly addTokens: (
+      botId: BotId,
+      day: string,
+      adding: number,
+    ) => Effect.Effect<{ readonly ok: boolean; readonly used: number }, BotStoreError>;
+  }
+>()("t3/bots/BotStore") {}
+
+const make = Effect.gen(function* () {
+  const sql = yield* BotDatabase.BotDatabase;
+  const nowIso = Effect.fnUntraced(function* () {
+    return DateTime.formatIso(yield* DateTime.now);
+  });
+
+  const readPayload = (payload: string) =>
+    decodeBot(payload).pipe(Effect.mapError(fail("read a bot")));
+
+  const row = Effect.fn("BotStore.row")(function* (
+    where: Effect.Effect<ReadonlyArray<{ readonly payload_json?: string }>, BotStoreError>,
+  ) {
+    const rows = yield* where;
+    const payload = rows[0]?.payload_json;
+    if (payload === undefined) return null;
+    return yield* readPayload(payload);
+  });
+
+  const create = Effect.fn("BotStore.create")(function* (input: NewBot) {
+    const now = yield* nowIso();
+    const id = BotId.make(NodeCrypto.randomUUID());
+    const bot: StoredBot = {
+      id,
+      handle: input.handle,
+      name: input.name,
+      rolePrompt: input.rolePrompt,
+      main: input.main,
+      character: input.character,
+      preferredModel: input.preferredModel ?? null,
+      mainThreadId: null,
+      projectId: null,
+      memoryRoot: input.memoryRoot,
+      sealed: input.sealed ?? false,
+      toolAllowlist: input.toolAllowlist ?? null,
+      dailyTokenCap: input.dailyTokenCap ?? null,
+      modelPath: input.modelPath ?? "avatar/model/model3.json",
+      coreScriptUrl: input.coreScriptUrl ?? null,
+      characterState: "idle",
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+    };
+    yield* sql`
+        INSERT INTO bots (id, handle, payload_json, archived_at, created_at, updated_at)
+        VALUES (${bot.id}, ${bot.handle}, ${yield* encodeBot(bot).pipe(Effect.mapError(fail("create a bot")))}, NULL, ${now}, ${now})
+      `.pipe(Effect.mapError(fail("create a bot")));
+    return bot;
+  });
+
+  const get = Effect.fn("BotStore.get")(function* (id: BotId) {
+    return yield* row(
+      sql`SELECT payload_json FROM bots WHERE id = ${id}`.pipe(Effect.mapError(fail("read a bot"))),
+    );
+  });
+
+  const getByHandle = Effect.fn("BotStore.getByHandle")(function* (handle: string) {
+    return yield* row(
+      sql`SELECT payload_json FROM bots WHERE handle = ${handle} AND archived_at IS NULL`.pipe(
+        Effect.mapError(fail("read a bot")),
+      ),
+    );
+  });
+
+  const list = Effect.fn("BotStore.list")(function* () {
+    const rows = yield* sql<{ readonly payload_json: string }>`
+        SELECT payload_json FROM bots WHERE archived_at IS NULL ORDER BY handle
+      `.pipe(Effect.mapError(fail("list bots")));
+    return yield* Effect.forEach(rows, (entry) => readPayload(entry.payload_json));
+  });
+
+  const findByThread = Effect.fn("BotStore.findByThread")(function* (threadId: string) {
+    const bots = yield* list();
+    return bots.find((bot) => bot.mainThreadId === threadId) ?? null;
+  });
+
+  const update = Effect.fn("BotStore.update")(function* (
+    id: BotId,
+    patch: Partial<Pick<StoredBot, "mainThreadId" | "projectId" | "characterState" | "archivedAt">>,
+  ) {
+    const current = yield* get(id);
+    if (current === null) return null;
+    const now = yield* nowIso();
+    const next: StoredBot = { ...current, ...patch, updatedAt: now };
+    yield* sql`
+        UPDATE bots
+        SET payload_json = ${yield* encodeBot(next).pipe(Effect.mapError(fail("update a bot")))},
+            updated_at = ${now},
+            archived_at = ${next.archivedAt}
+        WHERE id = ${id}
+      `.pipe(Effect.mapError(fail("update a bot")));
+    return next;
+  });
+
+  const readCursor = Effect.fn("BotStore.readCursor")(function* (key: string) {
+    const rows = yield* sql<{ readonly last_sequence: number }>`
+        SELECT last_sequence FROM bot_router_cursor WHERE key = ${key}
+      `.pipe(Effect.mapError(fail("read the router cursor")));
+    return Number(rows[0]?.last_sequence ?? 0);
+  });
+
+  const advanceCursor = Effect.fn("BotStore.advanceCursor")(function* (
+    key: string,
+    sequence: number,
+  ) {
+    const current = yield* readCursor(key);
+    if (sequence <= current) return "stale" as const;
+    const now = yield* nowIso();
+    yield* sql`
+        INSERT INTO bot_router_cursor (key, last_sequence, updated_at)
+        VALUES (${key}, ${sequence}, ${now})
+        ON CONFLICT(key) DO UPDATE SET last_sequence = ${sequence}, updated_at = ${now}
+      `.pipe(Effect.mapError(fail("advance the router cursor")));
+    return "applied" as const;
+  });
+
+  const linkRoutine = Effect.fn("BotStore.linkRoutine")(function* (botId: BotId, taskId: string) {
+    const now = yield* nowIso();
+    yield* sql`
+        INSERT INTO bot_schedule_links (scheduled_task_id, bot_id, updated_at)
+        VALUES (${taskId}, ${botId}, ${now})
+        ON CONFLICT(scheduled_task_id) DO UPDATE SET bot_id = ${botId}, updated_at = ${now}
+      `.pipe(Effect.mapError(fail("link a routine")));
+  });
+
+  const handoff = Effect.fn("BotStore.handoff")(function* (input: {
+    readonly fromBotId: BotId;
+    readonly toBotId: BotId;
+    readonly sourceThreadId: string;
+    readonly prompt: string;
+    readonly depth: number;
+  }) {
+    if (input.depth > HANDOFF_DEPTH_LIMIT) {
+      return yield* new BotStoreError({
+        operation: "hand off",
+        cause: `depth ${input.depth} is above ${HANDOFF_DEPTH_LIMIT}`,
+      });
+    }
+    const id = NodeCrypto.randomUUID();
+    const now = yield* nowIso();
+    yield* sql`
+        INSERT INTO bot_handoffs (
+          id, from_bot_id, to_bot_id, source_thread_id, prompt, status, depth, created_at
+        )
+        VALUES (
+          ${id}, ${input.fromBotId}, ${input.toBotId}, ${input.sourceThreadId},
+          ${input.prompt}, 'pending', ${input.depth}, ${now}
+        )
+      `.pipe(Effect.mapError(fail("hand off")));
+    return { id };
+  });
+
+  const joinRoom = Effect.fn("BotStore.joinRoom")(function* (roomThreadId: string, botId: BotId) {
+    yield* sql`
+        INSERT OR IGNORE INTO bot_rooms (room_thread_id, bot_id) VALUES (${roomThreadId}, ${botId})
+      `.pipe(Effect.mapError(fail("join a room")));
+  });
+
+  const roomBots = Effect.fn("BotStore.roomBots")(function* (roomThreadId: string) {
+    const rows = yield* sql<{ readonly bot_id: string }>`
+        SELECT bot_id FROM bot_rooms WHERE room_thread_id = ${roomThreadId}
+      `.pipe(Effect.mapError(fail("list a room")));
+    return rows.map((entry) => BotId.make(entry.bot_id));
+  });
+
+  const usageKey = (botId: BotId, day: string) => `usage:${botId}:${day}`;
+
+  const tokensUsedToday = Effect.fn("BotStore.tokensUsedToday")(function* (
+    botId: BotId,
+    day: string,
+  ) {
+    const rows = yield* sql<{ readonly value_json: string }>`
+        SELECT value_json FROM bot_settings WHERE key = ${usageKey(botId, day)}
+      `.pipe(Effect.mapError(fail("read token use")));
+    const raw = rows[0]?.value_json;
+    if (raw === undefined) return 0;
+    return yield* decodeCount(raw).pipe(Effect.mapError(fail("decode token use")));
+  });
+
+  const addTokens = Effect.fn("BotStore.addTokens")(function* (
+    botId: BotId,
+    day: string,
+    adding: number,
+  ) {
+    const bot = yield* get(botId);
+    const used = yield* tokensUsedToday(botId, day);
+    const decision = admitTokens({
+      used,
+      cap: bot?.dailyTokenCap ?? null,
+      adding,
+    });
+    if (!decision.ok) return { ok: false, used };
+    const next = used + adding;
+    const now = yield* nowIso();
+    const key = usageKey(botId, day);
+    const encoded = yield* encodeCount(next).pipe(Effect.mapError(fail("record token use")));
+    yield* sql`
+        INSERT INTO bot_settings (key, value_json, updated_at)
+        VALUES (${key}, ${encoded}, ${now})
+        ON CONFLICT(key) DO UPDATE SET value_json = ${encoded}, updated_at = ${now}
+      `.pipe(Effect.mapError(fail("record token use")));
+    return { ok: true, used: next };
+  });
+
+  return BotStore.of({
+    create,
+    get,
+    getByHandle,
+    list,
+    findByThread,
+    update,
+    readCursor,
+    advanceCursor,
+    linkRoutine,
+    handoff,
+    joinRoom,
+    roomBots,
+    tokensUsedToday,
+    addTokens,
+  });
+});
+
+export const layer = Layer.effect(BotStore, make);

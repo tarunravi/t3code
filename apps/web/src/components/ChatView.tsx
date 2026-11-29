@@ -412,6 +412,7 @@ import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { observeResize } from "~/lib/observeResize";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
+import { BotAvatarDock } from "./bots/BotAvatarDock";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
@@ -4282,6 +4283,8 @@ export default function ChatView(props: ChatViewProps) {
           />
         )}
       </div>
+
+      {embedded || serverThread === null ? null : <BotAvatarDock thread={serverThread.source} />}
 
       {rightPanelPresent && activeThreadRef && !embedded ? (
         <ChatRightPanel

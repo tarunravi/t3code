@@ -133,6 +133,8 @@ export interface ThreadLaunchInput {
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
+  /** The bot that owns the new thread, when one does. */
+  readonly managedByBotId?: import("@t3tools/contracts").BotId;
 }
 
 type PreparationInput = Pick<
@@ -1604,6 +1606,9 @@ const make = Effect.gen(function* () {
                   ? {}
                   : { delegatedFrom: input.delegatedFrom }),
                 ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
+                ...(input.managedByBotId === undefined
+                  ? {}
+                  : { managedByBotId: input.managedByBotId }),
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
                 ...(initialMessage === undefined
