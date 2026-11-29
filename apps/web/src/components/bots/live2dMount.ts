@@ -61,6 +61,9 @@ export async function mountLive2D(input: {
       height,
       backgroundAlpha: 0,
       antialias: true,
+      // Draw at the screen's pixel density so the face stays sharp on Retina.
+      resolution: globalThis.devicePixelRatio || 1,
+      autoDensity: true,
     });
     // Live2D has to tick, so cap it. A full-rate ticker pegs high-refresh displays.
     app.ticker.maxFPS = 12;
