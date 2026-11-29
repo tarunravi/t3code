@@ -12,6 +12,8 @@ const TEST_EXCLUDE = [
   "**/dist/**",
   "**/dist-electron/**",
   "**/.{idea,git,cache,output,temp}/**",
+  // node:test file. Vitest collects it and then fails because it has no vitest suite.
+  "**/orchestrator-mac/**",
 ];
 
 // Directories whose tests belong to a package's own test config. desktop also

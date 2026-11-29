@@ -72,25 +72,34 @@ const bootstrap = Effect.fn("BotDatabase.bootstrap")(function* (sql: SqlClient.S
     `;
 });
 
-const open = Effect.fn("BotDatabase.open")(function* (filename: string) {
-  if (filename !== ":memory:") {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    yield* fs.makeDirectory(path.dirname(filename), { recursive: true });
-  }
-  const sql = yield* SqlClient.SqlClient;
-  yield* bootstrap(sql);
-  return sql;
-});
+const bootstrapped = Layer.effect(
+  BotDatabase,
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* bootstrap(sql);
+    return sql;
+  }),
+);
 
+// The sqlite client opens the file while its layer builds. The directory has
+// to exist before that layer is returned, or a fresh home fails server start.
 export const layerAt = (filename: string) =>
-  Layer.effect(BotDatabase, open(filename)).pipe(
-    Layer.provide(
-      NodeSqliteClient.layer({
-        filename,
-        readerWorker: false,
-        writerWorker: false,
-        spanAttributes: { "db.name": "bots.sqlite" },
-      }),
-    ),
+  Layer.unwrap(
+    Effect.gen(function* () {
+      if (filename !== ":memory:") {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.makeDirectory(path.dirname(filename), { recursive: true });
+      }
+      return bootstrapped.pipe(
+        Layer.provide(
+          NodeSqliteClient.layer({
+            filename,
+            readerWorker: false,
+            writerWorker: false,
+            spanAttributes: { "db.name": "bots.sqlite" },
+          }),
+        ),
+      );
+    }),
   );
