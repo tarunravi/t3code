@@ -1,6 +1,7 @@
 import { avatarModelPath } from "@t3tools/bots/avatarModel";
 import { parseBotHttpPath } from "@t3tools/bots/httpPath";
-import { AuthOrchestrationReadScope } from "@t3tools/contracts";
+import { parseBotSettingsPatch } from "@t3tools/bots/settings";
+import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -24,6 +25,8 @@ const presentBot = (bot: BotStore.StoredBot) => ({
     configured: bot.modelPath,
     env: process.env,
   }),
+  configuredModelPath: bot.modelPath,
+  preferredModel: bot.preferredModel,
   coreScriptUrl: bot.coreScriptUrl,
   sealed: bot.sealed,
   dailyTokenCap: bot.dailyTokenCap,
@@ -57,11 +60,13 @@ const handle = Effect.gen(function* () {
   const route = parseBotHttpPath(pathname);
   if (route === null)
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
-  yield* BotRuntime.ensureMainBot();
+  yield* BotRuntime.ensureSeededBots();
   const store = yield* BotStore.BotStore;
   if (route.kind === "list") {
-    yield* BotRuntime.ensureMainThread().pipe(
-      Effect.tapCause((cause) => Effect.logWarning("Lumi's thread was not created.", { cause })),
+    yield* BotRuntime.ensureSeededThreads().pipe(
+      Effect.tapCause((cause) =>
+        Effect.logWarning("The bots' threads were not created.", { cause }),
+      ),
       Effect.ignore,
     );
     const bots = yield* store.list();
@@ -70,6 +75,9 @@ const handle = Effect.gen(function* () {
   const bot = yield* store.getByHandle(route.handle);
   if (bot === null) {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  }
+  if (route.kind === "bot") {
+    return yield* HttpServerResponse.json({ bot: presentBot(bot) }, { headers: NO_STORE });
   }
   if (route.kind === "mcp") {
     return yield* HttpServerResponse.json(
@@ -99,7 +107,43 @@ const handle = Effect.gen(function* () {
   });
 });
 
+/**
+ * `PATCH /api/bots/<handle>` with any of `preferredModel`, `dailyTokenCap` and
+ * `modelPath` (null clears). Needs the settings write scope.
+ */
+const patchSettings = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+  if (session._tag === "None" || !session.value.scopes.includes(AuthSettingsWriteScope)) {
+    return unauthorized;
+  }
+  const url = request.url.startsWith("/") ? request.url : new URL(request.url).pathname;
+  const route = parseBotHttpPath(url.split("?", 1)[0] ?? url);
+  if (route?.kind !== "bot") {
+    return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  }
+  yield* BotRuntime.ensureSeededBots();
+  const store = yield* BotStore.BotStore;
+  const bot = yield* store.getByHandle(route.handle);
+  if (bot === null) return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  const body = yield* request.json.pipe(Effect.orElseSucceed(() => undefined));
+  const parsed = parseBotSettingsPatch(body);
+  if (!parsed.ok) {
+    return yield* HttpServerResponse.json(
+      { error: parsed.error },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+  const updated = yield* BotRuntime.updateBotSettings(bot, parsed.patch);
+  if (updated === null) {
+    return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  }
+  return yield* HttpServerResponse.json({ bot: presentBot(updated) }, { headers: NO_STORE });
+});
+
 export const layer = Layer.mergeAll(
   HttpRouter.add("GET", "/api/bots", handle),
   HttpRouter.add("GET", "/api/bots/*", handle),
+  HttpRouter.add("PATCH", "/api/bots/*", patchSettings),
 );

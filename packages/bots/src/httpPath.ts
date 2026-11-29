@@ -1,5 +1,6 @@
 export type BotHttpRoute =
   | { readonly kind: "list" }
+  | { readonly kind: "bot"; readonly handle: string }
   | { readonly kind: "avatar"; readonly handle: string; readonly relativePath: string }
   | { readonly kind: "mcp"; readonly handle: string };
 
@@ -23,6 +24,8 @@ export function parseBotHttpPath(pathname: string): BotHttpRoute | null {
   }
   if (path.includes("\\") || path.includes("\0")) return null;
   if (path === "/api/bots" || path === "/api/bots/") return { kind: "list" };
+  const one = /^\/api\/bots\/([^/]+)\/?$/u.exec(path);
+  if (one?.[1] !== undefined) return HANDLE.test(one[1]) ? { kind: "bot", handle: one[1] } : null;
   const avatar = /^\/api\/bots\/([^/]+)\/avatar\/(.+)$/u.exec(path);
   if (avatar?.[1] !== undefined && avatar[2] !== undefined) {
     if (!HANDLE.test(avatar[1]) || !avatarFileAllowed(avatar[2])) return null;

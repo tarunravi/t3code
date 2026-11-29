@@ -37,7 +37,12 @@ function loadScript(src: string): Promise<boolean> {
  * caller keeps the placeholder face.
  */
 export async function mountLive2D(input: {
-  readonly canvas: HTMLCanvasElement;
+  /**
+   * Each mount draws into its own new canvas inside this element. Reusing one
+   * canvas failed: destroying the app removed it and lost its WebGL context,
+   * so a remount (a settings save, collapse and expand) drew nothing.
+   */
+  readonly container: HTMLElement;
   readonly modelUrl: string;
   readonly coreScriptUrl: string;
 }): Promise<Live2DHandle | null> {
@@ -51,12 +56,12 @@ export async function mountLive2D(input: {
     runtime.PIXI = pixi;
     const { Live2DModel } = await import("pixi-live2d-display/cubism4");
     Live2DModel.registerTicker(pixi.Ticker);
-    // The canvas is still hidden here, so size it from its container.
-    const box = input.canvas.parentElement ?? input.canvas;
-    const width = Math.max(1, box.clientWidth);
-    const height = Math.max(1, box.clientHeight);
+    const width = Math.max(1, input.container.clientWidth);
+    const height = Math.max(1, input.container.clientHeight);
+    const canvas = document.createElement("canvas");
+    canvas.className = "absolute inset-0 h-full w-full";
     const app = new pixi.Application({
-      view: input.canvas,
+      view: canvas,
       width,
       height,
       backgroundAlpha: 0,
@@ -81,6 +86,7 @@ export async function mountLive2D(input: {
     model.anchor.set(0.5, 0);
     model.position.set(width / 2, height * 0.02);
     app.stage.addChild(model as never);
+    input.container.appendChild(canvas);
     return {
       setExpression: (name) => {
         model.expression?.(name);
@@ -88,7 +94,8 @@ export async function mountLive2D(input: {
       setMouth: (open) => {
         model.internalModel?.coreModel?.setParameterValueById?.(MOUTH_OPEN_PARAM, open);
       },
-      destroy: () => app.destroy(true),
+      // Removes this mount's own canvas. The next mount makes a fresh one.
+      destroy: () => app.destroy(true, { children: true }),
     };
   } catch (error) {
     console.warn("The bot avatar could not load; keeping the placeholder.", error);
