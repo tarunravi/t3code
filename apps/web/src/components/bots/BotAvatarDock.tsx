@@ -14,16 +14,16 @@ import { mountLive2D, type Live2DHandle } from "./live2dMount.ts";
 const COLLAPSED_KEY = "t3code:bot-avatar-collapsed";
 
 const FACE: Record<string, string> = {
-  neutral: "bg-[#FCE6DA]",
-  thinking: "bg-[#FCE6DA]",
-  focused: "bg-[#FCE6DA]",
-  happy: "bg-[#FCE6DA]",
-  worried: "bg-[#FCE6DA]",
-  questioning: "bg-[#FCE6DA]",
-  surprised: "bg-[#FCE6DA]",
-  apologetic: "bg-[#FCE6DA]",
-  sleepy: "bg-[#E7D3C8]",
-  smug: "bg-[#FCE6DA]",
+  neutral: "bg-muted",
+  thinking: "bg-muted",
+  focused: "bg-muted",
+  happy: "bg-muted",
+  worried: "bg-muted",
+  questioning: "bg-muted",
+  surprised: "bg-muted",
+  apologetic: "bg-muted",
+  sleepy: "bg-secondary",
+  smug: "bg-muted",
 };
 
 function readCollapsed(): boolean {
@@ -31,7 +31,7 @@ function readCollapsed(): boolean {
   return localStorage.getItem(COLLAPSED_KEY) === "1";
 }
 
-function activityOf(thread: OrchestrationV2ThreadShell, nowMs: number): ThreadActivity {
+function activityOf(thread: OrchestrationV2ThreadShell): ThreadActivity {
   const assistantAt =
     thread.latestVisibleMessage?.role === "assistant"
       ? DateTime.toEpochMillis(thread.latestVisibleMessage.updatedAt)
@@ -49,10 +49,12 @@ function activityOf(thread: OrchestrationV2ThreadShell, nowMs: number): ThreadAc
 
 export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShell }) {
   const gt = useGT();
+  // The pose is how recent this thread's last activity is.
+  // oxlint-disable-next-line react/purity -- compares those timestamps with the current time
   const nowMs = Date.now();
-  const activity = activityOf(props.thread, nowMs);
+  const activity = activityOf(props.thread);
   const pose = poseForActivity(activity, nowMs);
-  const bots = useBotRegistry(`${props.thread.id}:${pose.character}`);
+  const bots = useBotRegistry();
   const bot = botForThread(bots, props.thread.id, props.thread.managedByBotId);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -61,9 +63,10 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mounts the Cubism canvas against the model URL
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas === null || bot === null || collapsed) return;
+    if (canvas === null || bot === null || bot.modelPath === null || collapsed) return;
+    const modelPath = bot.modelPath;
     const modelUrl = resolvePrimaryEnvironmentHttpUrl(
-      `/api/bots/${bot.handle}/avatar/${bot.modelPath}`,
+      `/api/bots/${bot.handle}/avatar/${modelPath}`,
     );
     const coreScriptUrl =
       bot.coreScriptUrl ??
@@ -77,7 +80,6 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
       }
       canvas.hidden = false;
       handleRef.current = handle;
-      handle.setExpression(pose.expression);
     });
     return () => {
       cancelled = true;
@@ -127,7 +129,7 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
           data-expression={pose.expression}
           data-character={pose.character}
         >
-          <span className="text-xs text-[#1F2440]">{bot.name.slice(0, 1)}</span>
+          <span className="text-xs text-foreground">{bot.name.slice(0, 1)}</span>
         </div>
         <canvas ref={canvasRef} hidden className="absolute inset-0 h-full w-full" />
       </div>

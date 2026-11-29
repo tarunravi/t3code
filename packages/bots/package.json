@@ -7,6 +7,10 @@
       "types": "./src/avatar.ts",
       "import": "./src/avatar.ts"
     },
+    "./avatarModel": {
+      "types": "./src/avatarModel.ts",
+      "import": "./src/avatarModel.ts"
+    },
     "./hatch": {
       "types": "./src/hatch.ts",
       "import": "./src/hatch.ts"
@@ -44,7 +48,6 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"

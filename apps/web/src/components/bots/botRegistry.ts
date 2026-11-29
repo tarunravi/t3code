@@ -10,7 +10,7 @@ export interface BotCard {
   readonly character: "lumi" | "kai" | "custom";
   readonly threadId: string | null;
   readonly characterState: "idle" | "thinking" | "speaking" | "error";
-  readonly modelPath: string;
+  readonly modelPath: string | null;
   readonly coreScriptUrl: string | null;
   readonly sealed: boolean;
   readonly dailyTokenCap: number | null;
@@ -24,7 +24,7 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-export function loadBotRegistry(): Promise<void> {
+function loadBotRegistry(): Promise<void> {
   if (loading !== null) return loading;
   loading = (async () => {
     try {
@@ -44,7 +44,7 @@ export function loadBotRegistry(): Promise<void> {
   return loading;
 }
 
-export function useBotRegistry(reloadKey: string): readonly BotCard[] {
+export function useBotRegistry(): readonly BotCard[] {
   const snapshot = useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
@@ -56,7 +56,7 @@ export function useBotRegistry(reloadKey: string): readonly BotCard[] {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the bot list from the server
   useEffect(() => {
     void loadBotRegistry();
-  }, [reloadKey]);
+  }, []);
   return snapshot;
 }
 

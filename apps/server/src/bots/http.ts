@@ -1,5 +1,6 @@
-import { AuthOrchestrationReadScope } from "@t3tools/contracts";
+import { avatarModelPath } from "@t3tools/bots/avatarModel";
 import { parseBotHttpPath } from "@t3tools/bots/httpPath";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -9,6 +10,24 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as BotRuntime from "./BotRuntime.ts";
 import * as BotStore from "./BotStore.ts";
+
+const presentBot = (bot: BotStore.StoredBot) => ({
+  id: bot.id,
+  handle: bot.handle,
+  name: bot.name,
+  main: bot.main,
+  character: bot.character,
+  threadId: bot.mainThreadId,
+  characterState: bot.characterState,
+  modelPath: avatarModelPath({
+    handle: bot.handle,
+    configured: bot.modelPath,
+    env: process.env,
+  }),
+  coreScriptUrl: bot.coreScriptUrl,
+  sealed: bot.sealed,
+  dailyTokenCap: bot.dailyTokenCap,
+});
 
 const NO_STORE = {
   "cache-control": "private, no-store",
@@ -41,25 +60,12 @@ const handle = Effect.gen(function* () {
   yield* BotRuntime.ensureMainBot();
   const store = yield* BotStore.BotStore;
   if (route.kind === "list") {
-    const bots = yield* store.list();
-    return yield* HttpServerResponse.json(
-      {
-        bots: bots.map((bot) => ({
-          id: bot.id,
-          handle: bot.handle,
-          name: bot.name,
-          main: bot.main,
-          character: bot.character,
-          threadId: bot.mainThreadId,
-          characterState: bot.characterState,
-          modelPath: bot.modelPath,
-          coreScriptUrl: bot.coreScriptUrl,
-          sealed: bot.sealed,
-          dailyTokenCap: bot.dailyTokenCap,
-        })),
-      },
-      { headers: NO_STORE },
+    yield* BotRuntime.ensureMainThread().pipe(
+      Effect.tapCause((cause) => Effect.logWarning("Lumi's thread was not created.", { cause })),
+      Effect.ignore,
     );
+    const bots = yield* store.list();
+    return yield* HttpServerResponse.json({ bots: bots.map(presentBot) }, { headers: NO_STORE });
   }
   const bot = yield* store.getByHandle(route.handle);
   if (bot === null) {
