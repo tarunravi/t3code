@@ -42,6 +42,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as BotTurnContext from "../bots/BotTurnContext.ts";
+import { capRefusalFailureFields } from "../bots/BotUsage.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
@@ -2420,6 +2421,7 @@ export const layer: Layer.Layer<
                             makeProviderFailure({
                               cause: Cause.squash(cause),
                               class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
+                              ...capRefusalFailureFields(Cause.squash(cause)),
                             }),
                             latestItemOrdinal + 1,
                           ),

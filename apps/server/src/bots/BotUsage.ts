@@ -12,6 +12,8 @@ export class BotDailyTokenCapError extends Schema.TaggedError<BotDailyTokenCapEr
     botName: Schema.String,
     used: Schema.Number,
     cap: Schema.Number,
+    /** Start of the next UTC usage day, when the cap resets. */
+    resetAt: Schema.String,
   },
 ) {
   override get message(): string {
@@ -20,6 +22,23 @@ export class BotDailyTokenCapError extends Schema.TaggedError<BotDailyTokenCapEr
 }
 
 export const usageDay = (now: DateTime.Utc) => DateTime.formatIso(now).slice(0, 10);
+
+/** The next UTC midnight after `now`, when a daily cap resets. */
+export const nextUsageDayStart = (now: DateTime.Utc) =>
+  DateTime.formatIso(DateTime.add(DateTime.startOf(now, "day"), { days: 1 }));
+
+/**
+ * A spent cap is a usage limit with a reset time, not a provider fault, so the
+ * thread shows "Usage limit reached" and the avatar looks apologetic.
+ */
+const isCapError = Schema.is(BotDailyTokenCapError);
+
+export function capRefusalFailureFields(
+  cause: unknown,
+): { readonly class: "usage_limit"; readonly retryable: false; readonly resetAt: string } | null {
+  if (!isCapError(cause)) return null;
+  return { class: "usage_limit", retryable: false, resetAt: cause.resetAt };
+}
 
 export const capSpentKey = (botId: BotId, day: string) => `cap-spent:${botId}:${day}`;
 

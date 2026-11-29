@@ -27,40 +27,51 @@ import * as BotStore from "./BotStore.ts";
 import * as BotTurnContext from "./BotTurnContext.ts";
 import { recordCompletedTurn } from "./BotUsage.ts";
 import type { TurnTokenCounts } from "@t3tools/bots/policy";
-import { LUMI_HANDLE, lumiMemory, lumiRolePrompt } from "./mainBot.ts";
+import type { BotSettingsPatch } from "@t3tools/bots/settings";
+import { botMemory, SEEDED_BOTS, type SeededBot } from "./mainBot.ts";
 
 const databasePath = (baseDir: string, join: (left: string, ...rest: string[]) => string) =>
   join(baseDir, "bots", "bots.sqlite");
 
 export const mainThreadSettingKey = (botId: string) => `main-thread:${botId}`;
 
-export const ensureMainBot = Effect.fn("BotRuntime.ensureMainBot")(function* () {
+const ensureSeededBot = Effect.fn("BotRuntime.ensureSeededBot")(function* (seed: SeededBot) {
   const store = yield* BotStore.BotStore;
   const memory = yield* BotMemory.BotMemory;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
-  const existing = yield* store.getByHandle(LUMI_HANDLE);
+  const existing = yield* store.getByHandle(seed.handle);
   if (existing !== null) return existing;
-  const root = path.join(config.baseDir, "bots", LUMI_HANDLE);
+  const root = path.join(config.baseDir, "bots", seed.handle);
   const bot = yield* store.create({
-    handle: LUMI_HANDLE,
-    name: "Lumi",
-    rolePrompt: lumiRolePrompt,
-    main: true,
-    character: "lumi",
+    handle: seed.handle,
+    name: seed.name,
+    rolePrompt: seed.rolePrompt,
+    main: seed.main,
+    character: seed.character,
     memoryRoot: root,
     dailyTokenCap: null,
     sealed: false,
   });
-  yield* memory.write(bot, "IDENTITY.md", lumiRolePrompt);
-  yield* memory.write(bot, "AGENTS.md", lumiRolePrompt);
-  yield* memory.write(bot, "MEMORY.md", lumiMemory);
+  yield* memory.write(bot, "IDENTITY.md", seed.rolePrompt);
+  yield* memory.write(bot, "AGENTS.md", seed.rolePrompt);
+  yield* memory.write(bot, "MEMORY.md", botMemory);
   yield* memory.write(
     bot,
     "playbooks/morning.md",
     "# Morning\n\nOne useful sentence about yesterday. Do not start coding.\n",
   );
   return bot;
+});
+
+/** Lumi, the main bot. */
+const ensureMainBot = () => ensureSeededBot(SEEDED_BOTS[0]);
+
+/** Every seeded bot (Lumi, then Kai). */
+export const ensureSeededBots = Effect.fn("BotRuntime.ensureSeededBots")(function* () {
+  const bots: BotStore.StoredBot[] = [];
+  for (const seed of SEEDED_BOTS) bots.push(yield* ensureSeededBot(seed));
+  return bots;
 });
 
 /**
@@ -109,12 +120,13 @@ const rememberThread = Effect.fn("BotRuntime.rememberThread")(function* (
 });
 
 /**
- * Creates Lumi's thread when none is tagged with her id. The command id is
+ * Creates a bot's own thread when none is tagged with its id. The command id is
  * stable, so a second start replays the same `thread.create` instead of
  * adding another thread.
  */
-export const ensureMainThread = Effect.fn("BotRuntime.ensureMainThread")(function* () {
-  const bot = yield* ensureMainBot();
+const ensureBotThread = Effect.fn("BotRuntime.ensureBotThread")(function* (
+  bot: BotStore.StoredBot,
+) {
   const store = yield* BotStore.BotStore;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projects = yield* ProjectService.ProjectService;
@@ -171,6 +183,56 @@ export const ensureMainThread = Effect.fn("BotRuntime.ensureMainThread")(functio
   const current = (yield* store.get(bot.id)) ?? bot;
   yield* rememberThread(current, createdId, bootstrapped.project.id);
   return createdId;
+});
+
+/** Lumi's thread. */
+export const ensureMainThread = Effect.fn("BotRuntime.ensureMainThread")(function* () {
+  return yield* ensureBotThread(yield* ensureMainBot());
+});
+
+/** Seeds every bot and gives each its own thread. One bot failing does not stop the rest. */
+export const ensureSeededThreads = Effect.fn("BotRuntime.ensureSeededThreads")(function* () {
+  const bots = yield* ensureSeededBots();
+  for (const bot of bots) {
+    yield* ensureBotThread(bot).pipe(
+      Effect.tapCause((cause) =>
+        Effect.logWarning(`${bot.name}'s thread was not created.`, { cause }),
+      ),
+      Effect.ignore,
+    );
+  }
+});
+
+/**
+ * Applies a settings patch. A new preferred model also switches the bot's own
+ * thread, so the next turn there runs on it; clearing it leaves the thread on
+ * its current model.
+ */
+export const updateBotSettings = Effect.fn("BotRuntime.updateBotSettings")(function* (
+  bot: BotStore.StoredBot,
+  patch: BotSettingsPatch,
+) {
+  const store = yield* BotStore.BotStore;
+  const updated = yield* store.update(bot.id, patch);
+  if (updated === null) return null;
+  const preferred = patch.preferredModel;
+  if (preferred !== undefined && preferred !== null) {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = yield* orchestrator.findManagedBotThreadId(bot.id);
+    if (threadId !== null) {
+      const stamp = yield* Clock.currentTimeMillis;
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`bot-model:${bot.id}:${stamp}`),
+        threadId,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make(preferred.instanceId),
+          model: preferred.model,
+        },
+      });
+    }
+  }
+  return updated;
 });
 
 type ProviderTurnPayload = Extract<
@@ -245,11 +307,13 @@ const observeCompletedTurns = Effect.fn("BotRuntime.observeCompletedTurns")(func
   );
 });
 
-/** Seeds Lumi and her thread when the process starts. A failure here does not stop the server. */
+/** Seeds the bots and their threads when the process starts. A failure here does not stop the server. */
 export const startupLayer = Layer.effectDiscard(
   Effect.gen(function* () {
-    yield* ensureMainThread().pipe(
-      Effect.tapCause((cause) => Effect.logWarning("Lumi's thread was not created.", { cause })),
+    yield* ensureSeededThreads().pipe(
+      Effect.tapCause((cause) =>
+        Effect.logWarning("The bots' threads were not created.", { cause }),
+      ),
       Effect.ignore,
     );
     yield* observeCompletedTurns();

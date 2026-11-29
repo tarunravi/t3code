@@ -1,14 +1,15 @@
-import { poseForActivity, type ThreadActivity } from "@t3tools/bots/avatar";
+import { poseForActivity, type AvatarPose, type ThreadActivity } from "@t3tools/bots/avatar";
 import { avatarModelUrlPath } from "@t3tools/bots/avatarModel";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useGT } from "gt-react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
+import { BotSettingsForm } from "./BotSettingsForm.tsx";
 import { botForThread, useBotRegistry } from "./botRegistry.ts";
 import { mountLive2D, type Live2DHandle } from "./live2dMount.ts";
 
@@ -48,6 +49,23 @@ function activityOf(thread: OrchestrationV2ThreadShell): ThreadActivity {
   };
 }
 
+/**
+ * Plain words for the pose. "error" means the thread's latest turn failed; it
+ * stays until the next turn succeeds, so it says so rather than a bare state.
+ */
+function statusText(
+  gt: ReturnType<typeof useGT>,
+  pose: AvatarPose,
+  activity: ThreadActivity,
+): string {
+  if (activity.lastErrorClass === "usage_limit") return gt("Resting: usage limit reached");
+  if (pose.character === "error") return gt("Last turn failed");
+  if (pose.character === "thinking") return gt("Thinking");
+  if (pose.character === "speaking") return gt("Replied");
+  if (pose.expression === "sleepy") return gt("Resting");
+  return gt("Idle");
+}
+
 export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShell }) {
   const gt = useGT();
   // The pose is how recent this thread's last activity is.
@@ -58,30 +76,32 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
   const bots = useBotRegistry();
   const bot = botForThread(bots, props.thread.id, props.thread.managedByBotId);
   const [collapsed, setCollapsed] = useState(readCollapsed);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<Live2DHandle | null>(null);
   const [live, setLive] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // Remount only when the model itself changes, not on every registry reload.
+  const botHandle = bot?.handle ?? null;
+  const modelPath = bot?.modelPath ?? null;
+  const configuredCoreUrl = bot?.coreScriptUrl ?? null;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mounts the Cubism canvas against the model URL
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (canvas === null || bot === null || bot.modelPath === null || collapsed) return;
-    const modelPath = bot.modelPath;
-    const modelUrlPath = avatarModelUrlPath(bot.handle, modelPath);
+    const container = stageRef.current;
+    if (container === null || botHandle === null || modelPath === null || collapsed) return;
+    const modelUrlPath = avatarModelUrlPath(botHandle, modelPath);
     const modelUrl = modelUrlPath.startsWith("/")
       ? resolvePrimaryEnvironmentHttpUrl(modelUrlPath)
       : modelUrlPath;
     const coreScriptUrl =
-      bot.coreScriptUrl ??
-      resolvePrimaryEnvironmentHttpUrl(`/api/bots/${bot.handle}/avatar/live2dcubismcore.min.js`);
+      configuredCoreUrl ??
+      resolvePrimaryEnvironmentHttpUrl(`/api/bots/${botHandle}/avatar/live2dcubismcore.min.js`);
     let cancelled = false;
-    void mountLive2D({ canvas, modelUrl, coreScriptUrl }).then((handle) => {
+    void mountLive2D({ container, modelUrl, coreScriptUrl }).then((handle) => {
       if (cancelled || handle === null) {
         handle?.destroy();
-        canvas.hidden = handle === null;
         return;
       }
-      canvas.hidden = false;
       handleRef.current = handle;
       setLive(true);
     });
@@ -91,13 +111,13 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
       handleRef.current = null;
       setLive(false);
     };
-  }, [bot, collapsed]);
+  }, [botHandle, modelPath, configuredCoreUrl, collapsed, stageRef, handleRef]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the current expression onto the mounted model
   useEffect(() => {
     handleRef.current?.setExpression(pose.expression);
     handleRef.current?.setMouth(pose.mouthOpen);
-  }, [pose.expression, pose.mouthOpen]);
+  }, [pose.expression, pose.mouthOpen, handleRef]);
 
   if (bot === null) return null;
 
@@ -105,16 +125,28 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
     ? gt("Show {name}", { name: bot.name })
     : gt("Hide {name}", { name: bot.name });
 
+  // The window's panel controls sit fixed over the top-right corner, so the dock starts below them.
   return (
     <aside
       className={
         collapsed
-          ? "flex h-full w-16 shrink-0 flex-col border-l border-border bg-background"
-          : "flex h-full w-60 shrink-0 flex-col border-l border-border bg-background"
+          ? "flex h-full w-16 shrink-0 flex-col border-l border-border bg-background pt-(--workspace-topbar-height)"
+          : "flex h-full w-60 shrink-0 flex-col border-l border-border bg-background pt-(--workspace-topbar-height)"
       }
       aria-label={bot.name}
     >
-      <div className="flex items-center justify-end p-1">
+      <div className="flex items-center justify-end gap-0.5 p-1">
+        {collapsed ? null : (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={gt("{name} settings", { name: bot.name })}
+            aria-pressed={editing}
+            onClick={() => setEditing(!editing)}
+          >
+            <Settings2 />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"
@@ -138,10 +170,17 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
             <span className="text-xs text-foreground">{bot.name.slice(0, 1)}</span>
           </div>
         )}
-        <canvas ref={canvasRef} hidden className="absolute inset-0 h-full w-full" />
+        <div ref={stageRef} className="absolute inset-0" />
       </div>
-      {collapsed ? null : (
-        <p className="px-3 pb-3 text-center text-xs text-muted-foreground">{pose.character}</p>
+      {collapsed ? null : editing ? (
+        <BotSettingsForm bot={bot} onDone={() => setEditing(false)} />
+      ) : (
+        <p
+          className="px-3 pb-3 text-center text-xs text-muted-foreground"
+          data-character={pose.character}
+        >
+          {statusText(gt, pose, activity)}
+        </p>
       )}
     </aside>
   );

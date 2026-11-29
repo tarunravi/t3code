@@ -1,0 +1,106 @@
+import { useGT } from "gt-react";
+import { useState } from "react";
+
+import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
+
+import { saveBotSettings, type BotCard } from "./botRegistry.ts";
+
+/**
+ * Preferred model, daily token cap and Cubism model path for one bot. Empty
+ * fields clear the setting. Saved with `PATCH /api/bots/<handle>`.
+ */
+export function BotSettingsForm(props: { readonly bot: BotCard; readonly onDone: () => void }) {
+  const gt = useGT();
+  const { bot } = props;
+  const [instanceId, setInstanceId] = useState(bot.preferredModel?.instanceId ?? "");
+  const [model, setModel] = useState(bot.preferredModel?.model ?? "");
+  const [cap, setCap] = useState(bot.dailyTokenCap === null ? "" : String(bot.dailyTokenCap));
+  const [modelPath, setModelPath] = useState(bot.configuredModelPath ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    const trimmedCap = cap.trim();
+    const parsedCap = trimmedCap === "" ? null : Number(trimmedCap);
+    if (parsedCap !== null && (!Number.isInteger(parsedCap) || parsedCap < 0)) {
+      setError(gt("The daily cap is a whole number of tokens."));
+      return;
+    }
+    const hasModel = instanceId.trim() !== "" || model.trim() !== "";
+    if (hasModel && (instanceId.trim() === "" || model.trim() === "")) {
+      setError(gt("Fill in both provider instance and model, or neither."));
+      return;
+    }
+    setSaving(true);
+    const failure = await saveBotSettings(bot.handle, {
+      preferredModel: hasModel ? { instanceId: instanceId.trim(), model: model.trim() } : null,
+      dailyTokenCap: parsedCap,
+      modelPath: modelPath.trim() === "" ? null : modelPath.trim(),
+    });
+    setSaving(false);
+    if (failure !== null) {
+      setError(failure);
+      return;
+    }
+    props.onDone();
+  };
+
+  return (
+    <form
+      className="flex flex-col gap-1.5 px-3 pb-3 text-xs"
+      aria-label={gt("{name} settings", { name: bot.name })}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <label className="flex flex-col gap-0.5">
+        <span className="text-muted-foreground">{gt("Provider instance")}</span>
+        <Input
+          size="compact"
+          value={instanceId}
+          placeholder="grok"
+          onChange={(event) => setInstanceId(event.currentTarget.value)}
+        />
+      </label>
+      <label className="flex flex-col gap-0.5">
+        <span className="text-muted-foreground">{gt("Model")}</span>
+        <Input
+          size="compact"
+          value={model}
+          placeholder="grok-4.7"
+          onChange={(event) => setModel(event.currentTarget.value)}
+        />
+      </label>
+      <label className="flex flex-col gap-0.5">
+        <span className="text-muted-foreground">{gt("Daily token cap")}</span>
+        <Input
+          size="compact"
+          inputMode="numeric"
+          value={cap}
+          placeholder={gt("No cap")}
+          onChange={(event) => setCap(event.currentTarget.value)}
+        />
+      </label>
+      <label className="flex flex-col gap-0.5">
+        <span className="text-muted-foreground">{gt("Avatar model path")}</span>
+        <Input
+          size="compact"
+          value={modelPath}
+          placeholder={bot.modelPath ?? "avatar/model/model3.json"}
+          onChange={(event) => setModelPath(event.currentTarget.value)}
+        />
+      </label>
+      {error === null ? null : <p className="text-destructive">{error}</p>}
+      <div className="flex justify-end gap-1 pt-1">
+        <Button type="button" variant="ghost" size="compact" onClick={props.onDone}>
+          {gt("Cancel")}
+        </Button>
+        <Button type="submit" size="compact" disabled={saving}>
+          {gt("Save")}
+        </Button>
+      </div>
+    </form>
+  );
+}
