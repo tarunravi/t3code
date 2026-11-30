@@ -6,6 +6,7 @@ import {
   type VowelViseme,
 } from "@t3tools/bots/voice";
 
+import { fetchPrimaryEnvironment } from "~/environments/primary/primaryFetch";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
 import type { MouthFrame } from "./live2dMount.ts";
@@ -36,11 +37,10 @@ export function unlockAudio(): AudioContext | null {
 /** `POST /api/bots/<handle>/speech`. Null when the server has no voice. */
 export async function fetchSpeech(handle: string, text: string): Promise<SpeechClip | null> {
   try {
-    const response = await fetch(
+    const response = await fetchPrimaryEnvironment(
       resolvePrimaryEnvironmentHttpUrl(`/api/bots/${encodeURIComponent(handle)}/speech`),
       {
         method: "POST",
-        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text }),
       },

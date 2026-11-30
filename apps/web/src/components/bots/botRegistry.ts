@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
+import { fetchPrimaryEnvironment } from "~/environments/primary/primaryFetch";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
 export interface BotCard {
@@ -36,9 +37,10 @@ function loadBotRegistry(): Promise<void> {
   if (loading !== null) return loading;
   loading = (async () => {
     try {
-      const response = await fetch(resolvePrimaryEnvironmentHttpUrl("/api/bots"), {
-        credentials: "include",
-      });
+      const response = await fetchPrimaryEnvironment(
+        resolvePrimaryEnvironmentHttpUrl("/api/bots"),
+        {},
+      );
       if (!response.ok) return;
       const body = (await response.json()) as { bots?: BotCard[] };
       cards = body.bots ?? [];
@@ -68,11 +70,10 @@ export async function saveBotSettings(
   settings: BotSettingsInput,
 ): Promise<string | null> {
   try {
-    const response = await fetch(
+    const response = await fetchPrimaryEnvironment(
       resolvePrimaryEnvironmentHttpUrl(`/api/bots/${encodeURIComponent(handle)}`),
       {
         method: "PATCH",
-        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(settings),
       },
@@ -95,9 +96,8 @@ export async function createBot(input: {
   readonly color: string;
 }): Promise<{ readonly bot: BotCard } | { readonly error: string }> {
   try {
-    const response = await fetch(resolvePrimaryEnvironmentHttpUrl("/api/bots"), {
+    const response = await fetchPrimaryEnvironment(resolvePrimaryEnvironmentHttpUrl("/api/bots"), {
       method: "POST",
-      credentials: "include",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
     });
@@ -118,9 +118,9 @@ export async function createBot(input: {
 /** `POST /api/bots/<handle>/threads`. Resolves to the new thread id, or null on failure. */
 export async function startBotThread(handle: string): Promise<string | null> {
   try {
-    const response = await fetch(
+    const response = await fetchPrimaryEnvironment(
       resolvePrimaryEnvironmentHttpUrl(`/api/bots/${encodeURIComponent(handle)}/threads`),
-      { method: "POST", credentials: "include" },
+      { method: "POST" },
     );
     if (!response.ok) return null;
     const body = (await response.json()) as { threadId?: string };

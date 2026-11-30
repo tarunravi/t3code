@@ -92,9 +92,28 @@ function faceCentreX(model: Live2DModelLike): number | null {
   return Number.isFinite(left) && Number.isFinite(right) ? (left + right) / 2 : null;
 }
 
-function loadScript(src: string): Promise<boolean> {
+/** Fetches a protected asset, e.g. with the desktop bearer token that tags cannot send. */
+export type AssetFetch = (url: string) => Promise<Response>;
+
+function loadScript(src: string, fetchAsset: AssetFetch | undefined): Promise<boolean> {
   const runtime = globalThis as { Live2DCubismCore?: unknown };
   if (runtime.Live2DCubismCore !== undefined) return Promise.resolve(true);
+  if (fetchAsset !== undefined) {
+    return (async () => {
+      try {
+        const response = await fetchAsset(src);
+        if (!response.ok) return false;
+        // The fetched source runs inline: the desktop CSP allows inline scripts, not blob: ones.
+        const script = document.createElement("script");
+        script.textContent = await response.text();
+        script.dataset.t3CubismCore = "1";
+        document.head.appendChild(script);
+        return runtime.Live2DCubismCore !== undefined;
+      } catch {
+        return false;
+      }
+    })();
+  }
   return new Promise((resolve) => {
     const script = document.createElement("script");
     script.src = src;
@@ -104,6 +123,38 @@ function loadScript(src: string): Promise<boolean> {
     script.onerror = () => resolve(false);
     document.head.appendChild(script);
   });
+}
+
+async function fetchBlobUrl(fetchAsset: AssetFetch, url: string): Promise<string> {
+  const response = await fetchAsset(url);
+  if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
+  return URL.createObjectURL(await response.blob());
+}
+
+/**
+ * Model settings whose every file points at a blob of its authenticated fetch. The Live2D loader
+ * fetches files with XHR and textures with `<img>`, and neither can send a bearer token.
+ */
+async function loadAuthenticatedModelSettings(
+  modelUrl: string,
+  fetchAsset: AssetFetch,
+  objectUrls: string[],
+) {
+  const { Cubism4ModelSettings } = await import("pixi-live2d-display/cubism4");
+  const response = await fetchAsset(modelUrl);
+  if (!response.ok) throw new Error(`${modelUrl}: ${response.status} ${response.statusText}`);
+  const json = (await response.json()) as Record<string, unknown>;
+  const settings = new Cubism4ModelSettings({ ...json, url: modelUrl } as never);
+  const blobUrls = new Map<string, string>();
+  await Promise.all(
+    [...new Set(settings.getDefinedFiles())].map(async (file) => {
+      const blobUrl = await fetchBlobUrl(fetchAsset, settings.resolveURL(file));
+      objectUrls.push(blobUrl);
+      blobUrls.set(file, blobUrl);
+    }),
+  );
+  settings.replaceFiles((file) => blobUrls.get(file) ?? file);
+  return settings;
 }
 
 /**
@@ -122,9 +173,17 @@ export async function mountLive2D(input: {
   readonly coreScriptUrl: string;
   /** The voice stage draws faster so the mouth keeps up with speech. */
   readonly maxFps?: number;
+  /** Set when the Cubism Core script needs an authenticated fetch. */
+  readonly fetchCoreScript?: AssetFetch | undefined;
+  /** Set when the model and its files need an authenticated fetch. */
+  readonly fetchModelFile?: AssetFetch | undefined;
 }): Promise<Live2DHandle | null> {
-  const coreReady = await loadScript(input.coreScriptUrl);
+  const coreReady = await loadScript(input.coreScriptUrl, input.fetchCoreScript);
   if (!coreReady) return null;
+  const objectUrls: string[] = [];
+  const revokeObjectUrls = () => {
+    for (const objectUrl of objectUrls.splice(0)) URL.revokeObjectURL(objectUrl);
+  };
   try {
     // Real imports so Vite bundles them. A bare specifier hidden behind
     // `@vite-ignore` never resolves in the browser, so the model never loaded.
@@ -149,7 +208,11 @@ export async function mountLive2D(input: {
     });
     // Live2D has to tick, so cap it. A full-rate ticker pegs high-refresh displays.
     app.ticker.maxFPS = input.maxFps ?? 12;
-    const model = (await Live2DModel.from(input.modelUrl)) as unknown as Live2DModelLike & {
+    const source =
+      input.fetchModelFile === undefined
+        ? input.modelUrl
+        : await loadAuthenticatedModelSettings(input.modelUrl, input.fetchModelFile, objectUrls);
+    const model = (await Live2DModel.from(source)) as unknown as Live2DModelLike & {
       width: number;
       height: number;
       scale: { set: (value: number) => void };
@@ -193,9 +256,13 @@ export async function mountLive2D(input: {
         model.internalModel?.coreModel?.setParameterValueById?.(MOUTH_OPEN_PARAM, open);
       },
       // Removes this mount's own canvas. The next mount makes a fresh one.
-      destroy: () => app.destroy(true, { children: true }),
+      destroy: () => {
+        app.destroy(true, { children: true });
+        revokeObjectUrls();
+      },
     };
   } catch (error) {
+    revokeObjectUrls();
     console.warn("The bot avatar could not load; keeping the placeholder.", error);
     return null;
   }

@@ -2,6 +2,10 @@ import type { AvatarPose } from "@t3tools/bots/avatar";
 import { avatarModelUrlPath } from "@t3tools/bots/avatarModel";
 import { useEffect, useRef, useState } from "react";
 
+import {
+  fetchPrimaryEnvironment,
+  primaryUrlNeedsBearer,
+} from "~/environments/primary/primaryFetch";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
 import type { BotCard } from "./botRegistry.ts";
@@ -42,7 +46,16 @@ export function BotAvatar(props: {
       configuredCoreUrl ??
       resolvePrimaryEnvironmentHttpUrl(`/api/bots/${botHandle}/avatar/live2dcubismcore.min.js`);
     let cancelled = false;
-    void mountLive2D({ container, modelUrl, coreScriptUrl, maxFps }).then((handle) => {
+    const authenticatedFetch = (url: string) =>
+      primaryUrlNeedsBearer(url) ? fetchPrimaryEnvironment : undefined;
+    void mountLive2D({
+      container,
+      modelUrl,
+      coreScriptUrl,
+      maxFps,
+      fetchCoreScript: authenticatedFetch(coreScriptUrl),
+      fetchModelFile: authenticatedFetch(modelUrl),
+    }).then((handle) => {
       if (cancelled || handle === null) {
         handle?.destroy();
         return;

@@ -1,5 +1,6 @@
 import { MAX_VOICE_INPUT_BYTES } from "@t3tools/bots/voice";
 
+import { fetchPrimaryEnvironment } from "~/environments/primary/primaryFetch";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
 import { unlockAudio } from "./botSpeech.ts";
@@ -8,11 +9,10 @@ import { unlockAudio } from "./botSpeech.ts";
 export async function transcribeClip(handle: string, clip: Blob): Promise<string | null> {
   if (clip.size === 0 || clip.size > MAX_VOICE_INPUT_BYTES) return null;
   try {
-    const response = await fetch(
+    const response = await fetchPrimaryEnvironment(
       resolvePrimaryEnvironmentHttpUrl(`/api/bots/${encodeURIComponent(handle)}/transcribe`),
       {
         method: "POST",
-        credentials: "include",
         headers: { "content-type": clip.type || "audio/webm" },
         body: clip,
       },
