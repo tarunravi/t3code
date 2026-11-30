@@ -723,6 +723,7 @@ export const make = Effect.gen(function* () {
   interface ScannedDir {
     readonly provider: UsageProviderKind;
     readonly dir: string;
+    readonly instanceId?: ProviderInstanceId;
     readonly volumeId: string;
     readonly physicalSourceId?: string;
     readonly hostId?: string;
@@ -1122,6 +1123,7 @@ export const make = Effect.gen(function* () {
         message,
         refreshing,
         hostId: sourceHostId,
+        instanceId,
       },
     ] of scannedDirs.entries()) {
       let scannedFiles = 0;
@@ -1196,6 +1198,7 @@ export const make = Effect.gen(function* () {
             : sourceMessage,
         // A saved answer misses what changed since its scan, so the client must ask again. An
         // empty source stays unmarked: it would only flash a loading row.
+        ...(instanceId === undefined ? {} : { instanceId }),
         ...(refreshing || (fromMemory && counted && transcriptFormats.has(provider))
           ? { refreshing: true }
           : {}),

@@ -103,6 +103,8 @@ export const UsageSource = Schema.Struct({
   message: Schema.NullOr(TrimmedNonEmptyString),
   /** Cached response during refresh; repeat with awaitRefresh for fresh data. */
   refreshing: Schema.optionalKey(Schema.Literal(true)),
+  /** The provider instance whose account this source reads, for drivers with one per account. */
+  instanceId: Schema.optionalKey(ProviderInstanceId),
 });
 export type UsageSource = typeof UsageSource.Type;
 

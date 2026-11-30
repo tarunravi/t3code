@@ -276,7 +276,14 @@ const make = Effect.gen(function* () {
               Effect.orElseSucceed(() => undefined),
             ),
       );
-      const uniqueApiKeys = [...new Set(apiKeys.filter((apiKey) => apiKey !== undefined))];
+      // The first instance with a key names the account it reads.
+      const keyInstances = new Map<string, ProviderInstanceId>();
+      apiKeys.forEach((apiKey, index) => {
+        if (apiKey !== undefined && !keyInstances.has(apiKey)) {
+          keyInstances.set(apiKey, instances[index]!.instanceId);
+        }
+      });
+      const uniqueApiKeys = [...keyInstances.keys()];
       if (uniqueApiKeys.length > 0) {
         const sources: ReadonlyArray<ProviderUsageScan | null> = yield* Effect.forEach(
           uniqueApiKeys,
@@ -286,6 +293,10 @@ const make = Effect.gen(function* () {
               windowStartMs,
               retentionCutoffMs,
               awaitRefresh,
+            ).pipe(
+              Effect.map((source) =>
+                source === null ? null : { ...source, instanceId: keyInstances.get(apiKey)! },
+              ),
             ),
           { concurrency: 2 },
         );
