@@ -1,4 +1,5 @@
 import {
+  BotId,
   CommandId,
   DEFAULT_SERVER_SETTINGS,
   NodeId,
@@ -366,6 +367,27 @@ describe("routeCommandModelAccount", () => {
         pool: pool([account(cursorA, 90), account(cursorB, 10), account(accountA, 0)]),
       });
       expect(selectionOf(routed.command)?.instanceId).toBe(cursorB);
+    }),
+  );
+
+  it.effect("keeps a bot thread on its single-account preferred model", () =>
+    Effect.gen(function* () {
+      const grok = { instanceId: ProviderInstanceId.make("grok"), model: "grok-4.7" };
+      const providers = pool([account(accountA, 0), account(accountB, 0)]);
+      const botCreate = {
+        ...create(grok),
+        managedByBotId: BotId.make("bot-kai"),
+      } as OrchestrationV2ServerCommand;
+      const created = yield* route({ command: botCreate, pool: providers });
+      expect(selectionOf(created.command)).toEqual(grok);
+      // A bot thread that ran on an Antigravity account keeps the preferred model it switches to.
+      const switched = yield* route({
+        command: turn(grok),
+        threads: { [threadId]: thread(accountA) },
+        pool: providers,
+      });
+      expect(selectionOf(switched.command)).toEqual(grok);
+      expect(switched.switched).toBeNull();
     }),
   );
 
