@@ -4,6 +4,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
+  type ServerProviderUsageWindow,
   type UsageLimitSourceAccount,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
@@ -22,6 +23,7 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  modelUsagePercent,
   paceOf,
   paceRemainingPercent,
   usesChatGptSharing,
@@ -56,6 +58,53 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
     ...overrides,
   };
 }
+
+describe("modelUsagePercent", () => {
+  const limits = (
+    windows: ReadonlyArray<
+      Partial<ServerProviderUsageWindow> & Pick<ServerProviderUsageWindow, "id" | "usedPercent">
+    >,
+  ) => ({
+    checkedAt: "2026-09-03T11:00:00.000Z",
+    windows: windows.map((entry) => ({ ...window, ...entry })),
+  });
+
+  it("reads the window that gates the model, ignoring spent windows that have reset", () => {
+    const codex = provider({
+      usageLimits: limits([
+        { id: "primary", usedPercent: 30 },
+        { id: "secondary", usedPercent: 65 },
+        { id: "old", usedPercent: 100, resetsAt: "2026-09-03T11:30:00.000Z" },
+      ]),
+    });
+    expect(modelUsagePercent(codex, now, "gpt-6.1-sol")).toBe(65);
+    expect(modelUsagePercent(provider({}), now, "gpt-6.1-sol")).toBe(0);
+  });
+
+  it("scopes Antigravity windows to the model family", () => {
+    const antigravity = provider({
+      driver: ProviderDriverKind.make("antigravity"),
+      usageLimits: limits([
+        { id: "gemini-weekly", usedPercent: 20 },
+        { id: "3p-weekly", usedPercent: 90 },
+      ]),
+    });
+    expect(modelUsagePercent(antigravity, now, "gemini-4-neon")).toBe(20);
+    expect(modelUsagePercent(antigravity, now, "claude-fable-5-1")).toBe(90);
+  });
+
+  it("lets Cursor auto models spill over to the API allowance", () => {
+    const cursor = provider({
+      driver: ProviderDriverKind.make("cursor"),
+      usageLimits: limits([
+        { id: "autoPercentUsed", usedPercent: 100 },
+        { id: "apiPercentUsed", usedPercent: 40 },
+      ]),
+    });
+    expect(modelUsagePercent(cursor, now, "composer-2")).toBe(40);
+    expect(modelUsagePercent(cursor, now, "gpt-6.1-sol")).toBe(40);
+  });
+});
 
 describe("new thread model fallback", () => {
   const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
@@ -2112,22 +2161,51 @@ describe("Antigravity limits per Google account", () => {
       now,
     );
 
-  it("shows one labeled block per account instead of pooling them", () => {
+  it("totals the accounts, then shows one labeled block per account", () => {
     const result = pools([
       antigravity("antigravity", "me@gmail.com", 10),
       antigravity("antigravity_work", "me@work.example", 70),
     ]);
     expect(
       result.map((pool) => [
+        pool.summary,
         pool.account?.email,
         pool.account?.displayName,
         pool.windows[0]?.remainingPercent,
       ]),
     ).toEqual([
-      ["me@gmail.com", "Antigravity", 90],
-      ["me@work.example", "Antigravity work", 30],
+      [true, undefined, undefined, 60],
+      [false, "me@gmail.com", "Antigravity", 90],
+      [false, "me@work.example", "Antigravity work", 30],
     ]);
-    expect(new Set(result.map((pool) => pool.key)).size).toBe(2);
+    expect(result[0]?.accounts).toHaveLength(2);
+    expect(new Set(result.map((pool) => pool.key)).size).toBe(3);
+  });
+
+  it("gives each Cursor account its own block too, and no total for a single account", () => {
+    const cursor = (instanceId: string, email: string, usedPercent: number) =>
+      provider({
+        instanceId: ProviderInstanceId.make(instanceId),
+        driver: ProviderDriverKind.make("cursor"),
+        auth: { status: "authenticated", email },
+        usageLimits: {
+          checkedAt: "2026-09-03T11:00:00.000Z",
+          windows: [{ ...window, id: "apiPercentUsed", kind: "monthly", usedPercent }],
+        },
+      });
+    const both = pools([
+      cursor("cursor", "a@example.com", 20),
+      cursor("cursor_b", "b@example.com", 60),
+    ]);
+    expect(both.map((pool) => [pool.summary, pool.account?.email])).toEqual([
+      [true, undefined],
+      [false, "a@example.com"],
+      [false, "b@example.com"],
+    ]);
+    const one = pools([cursor("cursor", "a@example.com", 20)]);
+    expect(one.map((pool) => [pool.summary, pool.account?.email])).toEqual([
+      [false, "a@example.com"],
+    ]);
   });
 
   it("merges instances signed in to the same account", () => {
@@ -2180,7 +2258,9 @@ describe("Antigravity limits per Google account", () => {
       ),
       now,
     );
-    expect(result.map((pool) => pool.windows[0]?.remainingPercent)).toEqual([60, 80, 50]);
+    expect(
+      result.filter((pool) => !pool.summary).map((pool) => pool.windows[0]?.remainingPercent),
+    ).toEqual([60, 80, 50]);
   });
 
   it("still pools interchangeable Codex accounts", () => {
@@ -2192,7 +2272,7 @@ describe("Antigravity limits per Google account", () => {
       });
     const result = pools([codex("codex", "a@example.com"), codex("codex_b", "b@example.com")]);
     expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ key: "codex", account: null });
+    expect(result[0]).toMatchObject({ key: "codex", account: null, summary: false });
     expect(result[0]?.accounts).toHaveLength(2);
   });
 });

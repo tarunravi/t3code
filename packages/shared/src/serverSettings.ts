@@ -252,6 +252,23 @@ function mergeSettingsEntries<Value>(
   return Object.fromEntries(next);
 }
 
+const ANTIGRAVITY_DRIVER = ProviderDriverKind.make("antigravity");
+
+function mergeModelAccounts(
+  current: ServerSettings["modelAccounts"],
+  patch: NonNullable<ServerSettingsPatch["modelAccounts"]>,
+): ServerSettings["modelAccounts"] {
+  const next: Record<string, ServerSettings["modelAccounts"][ProviderDriverKind]> = {
+    ...current,
+  };
+  for (const [driver, routes] of Object.entries(patch)) {
+    const merged = mergeSettingsEntries(next[driver] ?? {}, routes);
+    if (Object.keys(merged).length === 0) delete next[driver];
+    else next[driver] = merged;
+  }
+  return next;
+}
+
 // Secret persistence keys tokens by trimmed, lowercased host, so merge on the same key.
 const byHost = (tokens: unknown) =>
   Object.fromEntries(
@@ -405,6 +422,7 @@ export function applyServerSettingsPatch(
     // Merged per entry below; its `null` removals must not reach deepMerge.
     usageLimitSources: usageLimitSourcesPatch,
     textGenerators: textGeneratorsPatch,
+    modelAccounts: modelAccountsPatch,
     antigravityModelAccounts: antigravityModelAccountsPatch,
     secretProviders: secretProvidersPatch,
     sourceControlHosts: sourceControlHostsPatch,
@@ -627,12 +645,14 @@ export function applyServerSettingsPatch(
     ...(textGeneratorsPatch !== undefined
       ? { textGenerators: mergeSettingsEntries(current.textGenerators, textGeneratorsPatch) }
       : {}),
-    ...(antigravityModelAccountsPatch !== undefined
+    ...(modelAccountsPatch !== undefined || antigravityModelAccountsPatch !== undefined
       ? {
-          antigravityModelAccounts: mergeSettingsEntries(
-            current.antigravityModelAccounts,
-            antigravityModelAccountsPatch,
-          ),
+          modelAccounts: mergeModelAccounts(current.modelAccounts, {
+            ...(antigravityModelAccountsPatch === undefined
+              ? {}
+              : { [ANTIGRAVITY_DRIVER]: antigravityModelAccountsPatch }),
+            ...modelAccountsPatch,
+          }),
         }
       : {}),
     ...(secretProvidersPatch !== undefined

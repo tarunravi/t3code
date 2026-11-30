@@ -1,18 +1,22 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { ModelAccountPool } from "./ModelAccountPool.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -47,7 +51,9 @@ const layerTest = Layer.mergeAll(
         projectSettingsOverrides: {
           [personalProject]: { providerInstances: { [accountB]: { enabled: false } } },
         },
-        antigravityModelAccounts: { "gemini-4-neon": accountA, "gemini-4-hydrogen": accountB },
+        modelAccounts: {
+          [antigravity]: { "gemini-4-neon": accountA, "gemini-4-hydrogen": accountB },
+        },
       },
     },
   ),
@@ -124,3 +130,97 @@ it.effect("keeps the picked account when the route's account is disabled for the
     });
   }).pipe(Effect.provide(layerTest)),
 );
+
+const unpinned = "gemini-4-flash";
+const snapshot = (instanceId: ProviderInstanceId, usedPercent: number): ServerProvider => ({
+  instanceId,
+  driver: antigravity,
+  enabled: true,
+  installed: true,
+  version: null,
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-11-30T11:00:00.000Z",
+  models: [{ slug: unpinned, name: "Flash", isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+  usageLimits: {
+    checkedAt: "2026-11-30T11:00:00.000Z",
+    windows: [
+      {
+        id: "gemini-weekly",
+        kind: "weekly",
+        label: "Weekly",
+        usedPercent,
+        resetsAt: "2099-01-01T00:00:00.000Z",
+      },
+    ],
+  },
+});
+
+it.effect("moves a thread off a spent account and leaves a notice in the thread", () => {
+  const providers = Ref.makeUnsafe<ReadonlyArray<ServerProvider>>([
+    snapshot(accountA, 0),
+    snapshot(accountB, 0),
+  ]);
+  const layerPool = Layer.succeed(
+    ModelAccountPool,
+    ModelAccountPool.of({
+      providers: Ref.get(providers),
+      coolDown: () => Effect.void,
+      cooldowns: Effect.succeed(new Map()),
+    }),
+  );
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:model-accounts-failover");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-model-accounts-failover"),
+      threadId,
+      projectId: ProjectId.make("project:model-accounts"),
+      title: "Failover",
+      modelSelection: { instanceId: accountA, model: unpinned },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("send-model-accounts-failover"),
+      threadId,
+      messageId: MessageId.make("message:model-accounts-failover"),
+      text: "Hello",
+      attachments: [],
+      modelSelection: { instanceId: accountA, model: unpinned },
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    // The turn ends; the switch applies to the next one.
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop-model-accounts-failover"),
+      threadId,
+    });
+    yield* Ref.set(providers, [snapshot(accountA, 100), snapshot(accountB, 30)]);
+    yield* orchestrator.dispatch({
+      type: "thread.model-selection.set",
+      commandId: CommandId.make("switch-model-accounts-failover"),
+      threadId,
+      modelSelection: { instanceId: accountA, model: unpinned },
+    });
+    const projection = yield* projections.getThreadProjection(threadId);
+    assert.deepEqual(projection.thread.modelSelection, { instanceId: accountB, model: unpinned });
+    const notice = projection.turnItems.find((item) => item.type === "system_notice");
+    assert.equal(notice?.type === "system_notice" ? notice.title : undefined, "Switched account");
+    assert.include(
+      notice?.type === "system_notice" ? notice.message : "",
+      "hit its usage limit, so this thread continues on antigravity_work",
+    );
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerPool))));
+});

@@ -263,6 +263,7 @@ export const make = Effect.gen(function* () {
       usagePriceOverrides: true,
       usageModelAliases: true,
       antigravityModelAccounts: true,
+      modelAccounts: true,
       threadPinning: true,
       threadPinReorder: true,
       threadActiveReorder: true,
