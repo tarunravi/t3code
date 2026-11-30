@@ -18,19 +18,19 @@
     },
     "PhysicsDictionary": [
       {
-        "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334383a4331",
+        "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334353a4331",
         "Name": "Hair Front hair 2 C"
       },
       {
-        "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334383a4c31",
+        "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334353a4c31",
         "Name": "Hair Front hair 2 L"
       },
       {
-        "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334383a5231",
+        "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334353a5231",
         "Name": "Hair Front hair 2 R"
       },
       {
-        "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334383a59",
+        "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334353a59",
         "Name": "Hair bounce Front hair 2"
       },
       {
@@ -153,7 +153,7 @@
   },
   "PhysicsSettings": [
     {
-      "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334383a4331",
+      "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334353a4331",
       "Input": [
         {
           "Source": {
@@ -289,7 +289,7 @@
       }
     },
     {
-      "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334383a4c31",
+      "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334353a4c31",
       "Input": [
         {
           "Source": {
@@ -425,7 +425,7 @@
       }
     },
     {
-      "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334383a5231",
+      "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334353a5231",
       "Input": [
         {
           "Source": {
@@ -561,7 +561,7 @@
       }
     },
     {
-      "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334383a59",
+      "Id": "modifier:m6:706879736963733a636861696e3a46726f6e743a31333a66726f6e7420686169722334353a59",
       "Input": [
         {
           "Source": {
@@ -1763,7 +1763,7 @@
             "Target": "Parameter",
             "Id": "ParamBodyAngleZ"
           },
-          "Weight": 61.525454999999994,
+          "Weight": 61.2518,
           "Type": "X",
           "Reflect": true
         },
@@ -1772,7 +1772,7 @@
             "Target": "Parameter",
             "Id": "ParamBodyAngleX"
           },
-          "Weight": 38.4745475,
+          "Weight": 38.7482025,
           "Type": "X",
           "Reflect": true
         }
@@ -1784,7 +1784,7 @@
             "Id": "ParamClothNeck"
           },
           "VertexIndex": 1,
-          "Scale": 134.17082499999998,
+          "Scale": 134.1707875,
           "Weight": 100.0,
           "Type": "Angle",
           "Reflect": true
@@ -1808,7 +1808,7 @@
           },
           "Mobility": 0.99997956,
           "Delay": 1.0,
-          "Acceleration": 1.8796767,
+          "Acceleration": 1.8796762,
           "Radius": 10.0
         }
       ],
@@ -1833,7 +1833,7 @@
             "Target": "Parameter",
             "Id": "ParamBodyAngleZ"
           },
-          "Weight": 61.525454999999994,
+          "Weight": 61.2518,
           "Type": "X",
           "Reflect": true
         },
@@ -1842,7 +1842,7 @@
             "Target": "Parameter",
             "Id": "ParamBodyAngleX"
           },
-          "Weight": 38.4745475,
+          "Weight": 38.7482025,
           "Type": "X",
           "Reflect": true
         }
@@ -1854,7 +1854,7 @@
             "Id": "ParamClothNeck2"
           },
           "VertexIndex": 1,
-          "Scale": 70.9486125,
+          "Scale": 70.94859625,
           "Weight": 100.0,
           "Type": "Angle",
           "Reflect": true
@@ -1878,7 +1878,7 @@
           },
           "Mobility": 0.99997973,
           "Delay": 1.0,
-          "Acceleration": 0.99805146,
+          "Acceleration": 0.99805117,
           "Radius": 10.0
         }
       ],
@@ -1915,7 +1915,7 @@
             "Id": "ParamClothNeck3"
           },
           "VertexIndex": 1,
-          "Scale": 236.559925,
+          "Scale": 236.5598125,
           "Weight": 100.0,
           "Type": "Angle",
           "Reflect": true
@@ -1939,7 +1939,7 @@
           },
           "Mobility": 0.9999793,
           "Delay": 1.0,
-          "Acceleration": 2.8355277,
+          "Acceleration": 2.8355265,
           "Radius": 10.0
         }
       ],
@@ -2000,7 +2000,7 @@
           },
           "Mobility": 0.98620766,
           "Delay": 1.0,
-          "Acceleration": 0.4469448,
+          "Acceleration": 0.44694504,
           "Radius": 10.0
         }
       ],
@@ -2037,7 +2037,7 @@
             "Id": "ParamClothTop2"
           },
           "VertexIndex": 1,
-          "Scale": 30.802006249999998,
+          "Scale": 30.662319999999998,
           "Weight": 100.0,
           "Type": "Angle",
           "Reflect": true
@@ -2061,7 +2061,7 @@
           },
           "Mobility": 0.9892439,
           "Delay": 1.0,
-          "Acceleration": 0.5836441,
+          "Acceleration": 0.58364433,
           "Radius": 10.0
         }
       ],
@@ -2098,7 +2098,7 @@
             "Id": "ParamClothTop3"
           },
           "VertexIndex": 1,
-          "Scale": 66.893725,
+          "Scale": 66.89372125,
           "Weight": 100.0,
           "Type": "Angle",
           "Reflect": true
@@ -2122,7 +2122,7 @@
           },
           "Mobility": 0.99193615,
           "Delay": 1.0,
-          "Acceleration": 0.25414172,
+          "Acceleration": 0.25414184,
           "Radius": 10.0
         }
       ],
@@ -2159,7 +2159,7 @@
             "Id": "ParamClothTop4"
           },
           "VertexIndex": 1,
-          "Scale": 137.4020125,
+          "Scale": 137.40202,
           "Weight": 100.0,
           "Type": "Angle",
           "Reflect": true
@@ -2183,7 +2183,7 @@
           },
           "Mobility": 0.9888474,
           "Delay": 1.0,
-          "Acceleration": 0.7108298,
+          "Acceleration": 0.7108302,
           "Radius": 10.0
         }
       ],
