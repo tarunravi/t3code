@@ -30,17 +30,31 @@ import * as BotStore from "./BotStore.ts";
 import * as BotTurnContext from "./BotTurnContext.ts";
 import { recordCompletedTurn } from "./BotUsage.ts";
 import type { TurnTokenCounts } from "@t3tools/bots/policy";
-import type { BotSettingsPatch } from "@t3tools/bots/settings";
-import { botMemory, SEEDED_BOTS, type SeededBot } from "./mainBot.ts";
+import { normalizeColor, normalizeShape } from "@t3tools/bots/look";
+import { handleFromName, type BotSettingsPatch, type NewBotInput } from "@t3tools/bots/settings";
+import { botMemory, customRolePrompt, SEEDED_BOTS, type SeededBot } from "./mainBot.ts";
 
 const databasePath = (baseDir: string, join: (left: string, ...rest: string[]) => string) =>
   join(baseDir, "bots", "bots.sqlite");
 
 export const mainThreadSettingKey = (botId: string) => `main-thread:${botId}`;
 
+const writeStarterMemory = Effect.fn("BotRuntime.writeStarterMemory")(function* (
+  bot: BotStore.StoredBot,
+) {
+  const memory = yield* BotMemory.BotMemory;
+  yield* memory.write(bot, "IDENTITY.md", bot.rolePrompt);
+  yield* memory.write(bot, "AGENTS.md", bot.rolePrompt);
+  yield* memory.write(bot, "MEMORY.md", botMemory);
+  yield* memory.write(
+    bot,
+    "playbooks/morning.md",
+    "# Morning\n\nOne useful sentence about yesterday. Do not start coding.\n",
+  );
+});
+
 const ensureSeededBot = Effect.fn("BotRuntime.ensureSeededBot")(function* (seed: SeededBot) {
   const store = yield* BotStore.BotStore;
-  const memory = yield* BotMemory.BotMemory;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const existing = yield* store.getByHandle(seed.handle);
@@ -57,14 +71,7 @@ const ensureSeededBot = Effect.fn("BotRuntime.ensureSeededBot")(function* (seed:
     sealed: false,
     preferredModel: { ...seed.preferredModel },
   });
-  yield* memory.write(bot, "IDENTITY.md", seed.rolePrompt);
-  yield* memory.write(bot, "AGENTS.md", seed.rolePrompt);
-  yield* memory.write(bot, "MEMORY.md", botMemory);
-  yield* memory.write(
-    bot,
-    "playbooks/morning.md",
-    "# Morning\n\nOne useful sentence about yesterday. Do not start coding.\n",
-  );
+  yield* writeStarterMemory(bot);
   return bot;
 });
 
@@ -312,6 +319,47 @@ export const createBotThread = Effect.fn("BotRuntime.createBotThread")(function*
   return threadId;
 });
 
+/** Handles a new bot may take before giving up: `name`, then `name-2` and on. */
+const MAX_HANDLE_SUFFIX = 99;
+
+/**
+ * Creates a bot from the sidebar: a custom character on the server's default
+ * model, with its own memory directory and thread. The look is normalised like
+ * a patch; a missing one stays unset so the bot keeps its seeded fallback.
+ */
+export const createCustomBot = Effect.fn("BotRuntime.createCustomBot")(function* (
+  input: NewBotInput,
+) {
+  const store = yield* BotStore.BotStore;
+  const path = yield* Path.Path;
+  const config = yield* ServerConfig.ServerConfig;
+  const base = handleFromName(input.name);
+  let handle = base;
+  for (let suffix = 2; yield* store.handleTaken(handle); suffix += 1) {
+    if (suffix > MAX_HANDLE_SUFFIX) return null;
+    handle = `${base}-${suffix}`;
+  }
+  const rolePrompt = customRolePrompt(input.name);
+  const bot = yield* store.create({
+    handle,
+    name: input.name,
+    rolePrompt,
+    main: false,
+    character: "custom",
+    memoryRoot: path.join(config.baseDir, "bots", handle),
+    ...(input.shape === undefined ? {} : { shape: normalizeShape(input.shape, handle) }),
+    ...(input.color === undefined ? {} : { color: normalizeColor(input.color, handle).id }),
+  });
+  yield* writeStarterMemory(bot);
+  yield* ensureBotThread(bot).pipe(
+    Effect.tapCause((cause) =>
+      Effect.logWarning(`${bot.name}'s thread was not created.`, { cause }),
+    ),
+    Effect.ignore,
+  );
+  return (yield* store.get(bot.id)) ?? bot;
+});
+
 /** Seeds every bot and gives each its own thread. One bot failing does not stop the rest. */
 export const ensureSeededThreads = Effect.fn("BotRuntime.ensureSeededThreads")(function* () {
   const bots = yield* ensureSeededBots();
@@ -335,7 +383,12 @@ export const updateBotSettings = Effect.fn("BotRuntime.updateBotSettings")(funct
   patch: BotSettingsPatch,
 ) {
   const store = yield* BotStore.BotStore;
-  const updated = yield* store.update(bot.id, patch);
+  const { shape, color, ...rest } = patch;
+  const updated = yield* store.update(bot.id, {
+    ...rest,
+    ...(shape === undefined ? {} : { shape: shape && normalizeShape(shape, bot.handle) }),
+    ...(color === undefined ? {} : { color: color && normalizeColor(color, bot.handle).id }),
+  });
   if (updated === null) return null;
   if (patch.main === true) {
     for (const other of yield* store.list()) {

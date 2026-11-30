@@ -13,14 +13,28 @@ export interface BotSettingsPatch {
   readonly main?: true;
   /** xAI voice id the bot speaks with (for example `ara`, `rex`); null goes back to the default. */
   readonly voice?: string | null;
+  /** A Rakazo shape id; anything else falls back to the bot's own shape. Null goes back to it. */
+  readonly shape?: string | null;
+  /** A palette id or a hex, which snaps to the nearest palette colour. Null goes back to the bot's own. */
+  readonly color?: string | null;
 }
 
 export type BotSettingsPatchResult =
   | { readonly ok: true; readonly patch: BotSettingsPatch }
   | { readonly ok: false; readonly error: string };
 
-const FIELDS = new Set(["preferredModel", "dailyTokenCap", "modelPath", "main", "voice"]);
+const FIELDS = new Set([
+  "preferredModel",
+  "dailyTokenCap",
+  "modelPath",
+  "main",
+  "voice",
+  "shape",
+  "color",
+]);
 const MAX_TEXT = 512;
+const MAX_LOOK = 32;
+export const MAX_BOT_NAME = 40;
 const MAX_CAP = 1_000_000_000;
 
 function text(value: unknown): string | null {
@@ -49,6 +63,8 @@ export function parseBotSettingsPatch(body: unknown): BotSettingsPatchResult {
     modelPath?: string | null;
     main?: true;
     voice?: string | null;
+    shape?: string | null;
+    color?: string | null;
   } = {};
 
   if ("preferredModel" in input) {
@@ -109,5 +125,69 @@ export function parseBotSettingsPatch(body: unknown): BotSettingsPatchResult {
     else return { ok: false, error: "voice is an xAI voice id such as ara or rex, or null." };
   }
 
+  for (const field of ["shape", "color"] as const) {
+    if (!(field in input)) continue;
+    if (input[field] === null) {
+      patch[field] = null;
+      continue;
+    }
+    const value = lookText(input[field]);
+    if (value === null) return { ok: false, error: `${field} is a short id or hex, or null.` };
+    patch[field] = value;
+  }
+
   return { ok: true, patch };
+}
+
+function lookText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 || trimmed.length > MAX_LOOK ? null : trimmed;
+}
+
+export interface NewBotInput {
+  readonly name: string;
+  readonly shape?: string;
+  readonly color?: string;
+}
+
+export type NewBotInputResult =
+  | { readonly ok: true; readonly input: NewBotInput }
+  | { readonly ok: false; readonly error: string };
+
+/** `POST /api/bots`: a name, and optionally a shape and colour normalised like a patch. */
+export function parseNewBotInput(body: unknown): NewBotInputResult {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { ok: false, error: "Send a JSON object." };
+  }
+  const input = body as Record<string, unknown>;
+  const unknown = Object.keys(input).filter((key) => !["name", "shape", "color"].includes(key));
+  if (unknown.length > 0) return { ok: false, error: `Unknown field: ${unknown.join(", ")}.` };
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  if (name.length === 0 || name.length > MAX_BOT_NAME || /[\u0000-\u001f\u007f]/u.test(name)) {
+    return { ok: false, error: `name is 1 to ${MAX_BOT_NAME} characters on one line.` };
+  }
+  const look: { shape?: string; color?: string } = {};
+  for (const field of ["shape", "color"] as const) {
+    if (input[field] === undefined) continue;
+    const value = lookText(input[field]);
+    if (value === null) return { ok: false, error: `${field} is a short id or hex.` };
+    look[field] = value;
+  }
+  return { ok: true, input: { name, ...look } };
+}
+
+/**
+ * The handle a new bot gets from its name: lowercase letters, digits, `-` and
+ * `_`, starting with a letter or digit. A name with none of those becomes `bot`.
+ */
+export function handleFromName(name: string): string {
+  const slug = name
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/gu, "-")
+    .replace(/^[-_]+|-+$/gu, "")
+    .slice(0, 28)
+    .replace(/[-_]+$/u, "");
+  return slug.length === 0 ? "bot" : slug;
 }

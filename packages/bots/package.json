@@ -23,6 +23,10 @@
       "types": "./src/lipSync.ts",
       "import": "./src/lipSync.ts"
     },
+    "./look": {
+      "types": "./src/look.ts",
+      "import": "./src/look.ts"
+    },
     "./memoryPath": {
       "types": "./src/memoryPath.ts",
       "import": "./src/memoryPath.ts"

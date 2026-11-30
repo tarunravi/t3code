@@ -264,7 +264,7 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
-import { BotBar } from "./bots/BotBar";
+import { BotsSidebarSection } from "./bots/BotsSidebarSection";
 import { useBotView } from "./bots/botViewStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1159,7 +1159,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
   const threads = useQuietThreadShells();
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
-  // The bot bar narrows the list to one bot's threads.
+  // Picking a bot narrows the list to that bot's threads.
   const botThreads =
     selectedBotId === null
       ? threads
@@ -3155,7 +3155,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
-            <BotBar threads={threads} onOpenThread={(ref) => void navigateToThread(ref)} />
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               projectScope={
@@ -3421,6 +3420,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
+            />
+            <BotsSidebarSection
+              threads={threads}
+              onOpenThread={(ref) => void navigateToThread(ref)}
             />
           </SidebarGroup>
         }

@@ -4,11 +4,13 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 
+import { BotLookPicker } from "./BotLookPicker.tsx";
+import { BotMascot } from "./BotMascot.tsx";
 import { saveBotSettings, type BotCard } from "./botRegistry.ts";
 
 /**
- * Preferred model, daily token cap, Cubism model path and voice for one bot. Empty
- * fields clear the setting. Saved with `PATCH /api/bots/<handle>`.
+ * Mascot look, preferred model, daily token cap, Cubism model path and voice for
+ * one bot. Empty fields clear the setting. Saved with `PATCH /api/bots/<handle>`.
  */
 export function BotSettingsForm(props: { readonly bot: BotCard; readonly onDone: () => void }) {
   const gt = useGT();
@@ -18,6 +20,8 @@ export function BotSettingsForm(props: { readonly bot: BotCard; readonly onDone:
   const [cap, setCap] = useState(bot.dailyTokenCap === null ? "" : String(bot.dailyTokenCap));
   const [modelPath, setModelPath] = useState(bot.configuredModelPath ?? "");
   const [voice, setVoice] = useState(bot.configuredVoice ?? "");
+  const [shape, setShape] = useState(bot.shape);
+  const [color, setColor] = useState(bot.color);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -39,6 +43,8 @@ export function BotSettingsForm(props: { readonly bot: BotCard; readonly onDone:
       dailyTokenCap: parsedCap,
       modelPath: modelPath.trim() === "" ? null : modelPath.trim(),
       voice: voice.trim() === "" ? null : voice.trim().toLowerCase(),
+      ...(shape === bot.shape ? {} : { shape }),
+      ...(color === bot.color ? {} : { color }),
     });
     setSaving(false);
     if (failure !== null) {
@@ -57,6 +63,15 @@ export function BotSettingsForm(props: { readonly bot: BotCard; readonly onDone:
         void save();
       }}
     >
+      <div className="flex items-start gap-2">
+        <BotMascot shape={shape} color={color} size={32} />
+        <BotLookPicker
+          shape={shape}
+          color={color}
+          onShapeChange={setShape}
+          onColorChange={setColor}
+        />
+      </div>
       <label className="flex flex-col gap-0.5">
         <span className="text-muted-foreground">{gt("Provider instance")}</span>
         <Input
