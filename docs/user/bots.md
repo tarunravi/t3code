@@ -16,16 +16,26 @@ The top of the sidebar is a row of bots. The star marks the parent bot, the main
 - The plus button starts another thread for the picked bot (`POST /api/bots/<handle>/threads`, scope `orchestration:operate`).
 - On a bot's thread, the microphone button in the avatar dock switches to voice mode. The avatar fills the conversation area with the bot's latest line as a caption, and the composer stays below, so its microphone or the keyboard talks to the bot. "Show chat" brings back the chat with the avatar beside it. The choice is remembered.
 
-Voice mode does not speak replies aloud yet; lip sync is still a stub.
+### Talking to a bot
+
+In voice mode the bot reads each new reply aloud, and its Live2D mouth follows the audio.
+
+- **Hold to talk**: hold the button, speak, release. What you said shows under the bot's name and goes to its thread as your next message.
+- **Hands-free**: press it once and just talk. A clip ends after about a second of quiet. It stops listening while the bot thinks or speaks, so it never hears itself. Press it again to stop.
+- The speaker button mutes or unmutes replies. Replies older than 15 seconds when voice mode sees them are not read.
+
+Speech uses xAI, the provider behind Forge's realtime voice: text to speech (`POST /api/bots/<handle>/speech`, body `{ "text": ... }`) and speech to text (`POST /api/bots/<handle>/transcribe`, body is the recorded clip). Both need the `orchestration:operate` scope and an xAI key on the server in `XAI_API_KEY`, or in a file named by `XAI_KEY_FILE`. The key never reaches the browser. Markdown, code blocks and links are not read, and a reply is capped at 600 characters, so one spoken reply costs at most about $0.009 (TTS is $15 per million characters; STT is $0.10 per hour).
+
+The mouth opens with the clip's loudness and takes its shape (round, wide, closed) from the letter being spoken, using the TTS letter timings. That is visemes from text timings, not from phonemes in the audio.
 
 ## Bot settings
 
-Three settings can change without touching `bots.sqlite`: `preferredModel`, `dailyTokenCap` and `modelPath`.
+Four settings can change without touching `bots.sqlite`: `preferredModel`, `dailyTokenCap`, `modelPath` and `voice`.
 
 - In the app, open the bot's thread and press the settings button at the top of the avatar dock. Empty fields clear the setting.
-- Over HTTP, `PATCH /api/bots/<handle>` with a JSON body holding any of the three, for example `{"preferredModel":{"instanceId":"grok","model":"grok-4.7"},"dailyTokenCap":200000}`. `null` clears a field, and unknown fields are refused. The session needs the `settings:write` scope. `GET /api/bots/<handle>` reads one bot back.
+- Over HTTP, `PATCH /api/bots/<handle>` with a JSON body holding any of them, for example `{"preferredModel":{"instanceId":"grok","model":"grok-4.7"},"dailyTokenCap":200000}`. `null` clears a field, and unknown fields are refused. The session needs the `settings:write` scope. `GET /api/bots/<handle>` reads one bot back.
 
-A new `preferredModel` also switches the bot's own thread to that model, so its next turn uses it. Clearing it leaves the thread on its current model. `modelPath` is a path inside the bot's directory or an http(s) URL.
+A new `preferredModel` also switches the bot's own thread to that model, so its next turn uses it. Clearing it leaves the thread on its current model. `modelPath` is a path inside the bot's directory or an http(s) URL. `voice` is an xAI voice id (`GET https://api.x.ai/v1/tts/voices` lists them); without one, Lumi speaks as `ara` and Kai as `rex`, Forge's female and male picks, and other bots as `eve`.
 
 ## Which model a bot runs
 

@@ -90,3 +90,11 @@ Still open: sealed-bot tool allowlists are prompt text only, with no enforcement
 Tarun asked for a bot-centric UI. A bot row sits at the top of the sidebar with a star on the parent bot; picking a bot opens its thread and filters the thread list to that bot; a plus starts another thread for it. On a bot's thread, voice mode hides the chat and puts the avatar in the middle with the latest reply as a caption, and "Show chat" returns to the chat with the docked avatar. New routes: `POST /api/bots/<handle>/threads`, and `main: true` in the settings patch moves the parent star.
 
 Found on the way: the server never fills `latestVisibleMessage` on the thread shell, so the avatar's "speaking" pose never fired from the shell. Voice mode reads the latest assistant item from the thread instead.
+
+## 2026-11-30T00:40:00Z - bots talk
+
+Voice mode now speaks and listens. Forge's app talks to xAI's realtime speech-to-speech model directly, which would bypass the bot's own agent turn, and its own TTS runs on the Spark GPUs, so T3 uses the same provider's plain endpoints instead: xAI TTS reads each new reply (with letter timings) and xAI STT transcribes hold-to-talk or hands-free clips, which go to the bot's thread as messages. The mouth follows a loudness envelope read from the decoded clip, shaped by the letter being spoken.
+
+Bot thread shells now carry `latestVisibleMessage` (280 characters, bot thread ids only), read in SQL for the shell snapshot and the single-thread shell, so the avatar's speaking pose fires. Other threads keep message bodies out of shells as before.
+
+Voice mode also hides the thread details card and the timeline minimap, and the avatar is framed on the face drawables (psd2live's PartFace and PartHead), which centres Kai.

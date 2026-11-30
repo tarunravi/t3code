@@ -13126,6 +13126,15 @@
   "a737bf00b83219f7": "{name} ist der Haupt-Bot",
   "4b4714345eda052a": "{name} zum Haupt-Bot machen",
   "f2ff336e6fc89c8d": "Sprachmodus von {name}",
-  "bc05ea4b9fb5332b": "Drücke das Mikrofon im Eingabefeld und sprich, oder tippe unten.",
-  "37b84080ae64546b": "Chat anzeigen"
+  "37b84080ae64546b": "Chat anzeigen",
+  "f09eef7d73da2dca": "Spricht",
+  "5e44c7d8ebe5db83": "Hört dir zu",
+  "162090ad2816b144": "Hört dich",
+  "f9ff402478475da5": "Du: {text}",
+  "326f992a2f8c691f": "Halte das Mikrofon gedrückt und sprich, schalte Freihand ein oder tippe unten.",
+  "caf8b33e109b2515": "Loslassen zum Senden",
+  "105e35580ac823a7": "Gedrückt halten zum Sprechen",
+  "14818d2fc29aa0d3": "Freihand",
+  "daee787cd1d60752": "{name} stummschalten",
+  "06624c66400c6f0f": "Ton für {name} an"
 }

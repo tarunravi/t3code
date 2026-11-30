@@ -13134,6 +13134,15 @@
   "a737bf00b83219f7": "{name} to bot nadrzędny",
   "4b4714345eda052a": "Ustaw {name} jako bota nadrzędnego",
   "f2ff336e6fc89c8d": "Tryb głosowy: {name}",
-  "bc05ea4b9fb5332b": "Naciśnij mikrofon w polu wiadomości i mów albo pisz poniżej.",
-  "37b84080ae64546b": "Pokaż czat"
+  "37b84080ae64546b": "Pokaż czat",
+  "f09eef7d73da2dca": "Mówi",
+  "5e44c7d8ebe5db83": "Słucha cię",
+  "162090ad2816b144": "Słyszy cię",
+  "f9ff402478475da5": "Ty: {text}",
+  "326f992a2f8c691f": "Przytrzymaj mikrofon i mów, włącz tryb bez rąk albo pisz poniżej.",
+  "caf8b33e109b2515": "Puść, aby wysłać",
+  "105e35580ac823a7": "Przytrzymaj, aby mówić",
+  "14818d2fc29aa0d3": "Bez rąk",
+  "daee787cd1d60752": "Wycisz {name}",
+  "06624c66400c6f0f": "Włącz dźwięk {name}"
 }
