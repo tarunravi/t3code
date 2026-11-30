@@ -82,6 +82,18 @@ export function providerAccounts(
   return { accounts, billable, models };
 }
 
+/** A modelAccounts patch that returns every model pinned to a removed account to all accounts. */
+export function routesClearedFor(
+  routes: Readonly<Record<string, ProviderInstanceId>>,
+  instanceId: ProviderInstanceId,
+): Record<string, null> {
+  return Object.fromEntries(
+    Object.entries(routes)
+      .filter(([, target]) => target === instanceId)
+      .map(([model]) => [model, null]),
+  );
+}
+
 /** The id and label of another account of a driver, named "<Driver> - <name>". */
 export function newProviderAccount(
   driver: ProviderDriverKind,

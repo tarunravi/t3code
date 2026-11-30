@@ -1776,22 +1776,32 @@ export const multiAccountDriverOf = (
   return driver !== undefined && MULTI_ACCOUNT_DRIVERS.has(driver) ? driver : undefined;
 };
 
-/** The account a model is pinned to, or undefined when it bills from all accounts. */
+/**
+ * The account a model is pinned to, or undefined when it bills from all accounts. A pin counts
+ * only while its target is a configured instance of the driver that is enabled (for the project,
+ * when given); a pin to a removed or disabled account falls back to all accounts.
+ */
 export const modelAccountRoute = (
-  settings: Pick<ServerSettings, "modelAccounts">,
+  settings: Pick<
+    ServerSettings,
+    "providerInstances" | "projectSettingsOverrides" | "modelAccounts"
+  >,
   driver: ProviderDriverKind,
   model: string,
+  projectId: ProjectId | null = null,
 ): ProviderInstanceId | undefined => {
   const routes = Object.hasOwn(settings.modelAccounts, driver)
     ? settings.modelAccounts[driver]
     : undefined;
-  return routes !== undefined && Object.hasOwn(routes, model) ? routes[model] : undefined;
+  const targetId = routes !== undefined && Object.hasOwn(routes, model) ? routes[model] : undefined;
+  return targetId !== undefined &&
+    configuredInstance(settings, targetId)?.driver === driver &&
+    resolveProjectProviderInstanceEnabled(settings, projectId, targetId)
+    ? targetId
+    : undefined;
 };
 
-/**
- * Moves a selection to the account its model is pinned to. A pin to a missing instance, one of
- * another driver, or one disabled for the project is ignored, so the selected instance runs it.
- */
+/** Moves a selection to the account its model is pinned to; a stale pin leaves it as is. */
 export const routePinnedModelAccount = (
   settings: Pick<
     ServerSettings,
@@ -1802,14 +1812,12 @@ export const routePinnedModelAccount = (
 ): ModelSelection => {
   const driver = multiAccountDriverOf(settings, selection.instanceId);
   const targetId =
-    driver === undefined ? undefined : modelAccountRoute(settings, driver, selection.model);
-  if (driver === undefined || targetId === undefined || targetId === selection.instanceId) {
-    return selection;
-  }
-  return configuredInstance(settings, targetId)?.driver === driver &&
-    resolveProjectProviderInstanceEnabled(settings, projectId, targetId)
-    ? { ...selection, instanceId: targetId }
-    : selection;
+    driver === undefined
+      ? undefined
+      : modelAccountRoute(settings, driver, selection.model, projectId);
+  return targetId === undefined || targetId === selection.instanceId
+    ? selection
+    : { ...selection, instanceId: targetId };
 };
 
 /**

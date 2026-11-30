@@ -258,7 +258,7 @@ export const routeCommandModelAccount = Effect.fn("modelAccountRouting.route")(f
       ? unchanged
       : { command: { ...command, modelSelection }, switched };
   if (driver === undefined) return unchanged;
-  if (modelAccountRoute(settings, driver, requested.model) !== undefined) {
+  if (modelAccountRoute(settings, driver, requested.model, projectId) !== undefined) {
     return routed(routePinnedModelAccount(settings, projectId, requested), null);
   }
   const ownBinding = sameDriverInstance(settings, driver, own?.modelSelection);

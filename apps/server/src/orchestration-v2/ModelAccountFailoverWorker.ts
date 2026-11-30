@@ -62,7 +62,7 @@ export function modelAccountFailoverCommand(input: {
     shell.archivedAt !== null ||
     shell.settledOverride === "settled" ||
     shell.pendingRuntimeRequest !== null ||
-    modelAccountRoute(settings, driver, shell.modelSelection.model) !== undefined
+    modelAccountRoute(settings, driver, shell.modelSelection.model, shell.projectId) !== undefined
   ) {
     return null;
   }

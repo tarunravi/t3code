@@ -331,6 +331,34 @@ describe("routeCommandModelAccount", () => {
     }),
   );
 
+  it.effect("routes a model pinned to a removed or disabled account by headroom", () =>
+    Effect.gen(function* () {
+      for (const stale of [
+        {
+          ...pinned,
+          modelAccounts: {
+            [antigravity]: { [model]: ProviderInstanceId.make("antigravity_gone") },
+          },
+        },
+        {
+          ...pinned,
+          providerInstances: {
+            ...settings.providerInstances,
+            [accountB]: { driver: antigravity, enabled: false },
+          },
+        },
+      ]) {
+        const routed = yield* route({
+          settings: stale,
+          command: turn({ instanceId: accountA, model }),
+          threads: { [threadId]: thread(accountA, { limitedInstanceId: accountA }) },
+          pool: pool([account(accountA, 10), account(accountB, 50), account(accountC, 30)]),
+        });
+        expect(routed.switched).toMatchObject({ from: accountA, to: accountC });
+      }
+    }),
+  );
+
   it.effect("pools Cursor accounts the same way", () =>
     Effect.gen(function* () {
       const routed = yield* route({

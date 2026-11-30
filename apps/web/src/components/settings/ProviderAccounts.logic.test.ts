@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { newProviderAccount, providerAccounts } from "./ProviderAccounts.logic";
+import { newProviderAccount, providerAccounts, routesClearedFor } from "./ProviderAccounts.logic";
 
 const model = (slug: string, name: string): ServerProviderModel => ({
   slug,
@@ -129,5 +129,21 @@ describe("newProviderAccount", () => {
     expect(newProviderAccount(antigravity, "Antigravity", "日本", new Set()).instanceId).toBe(
       "antigravity_account",
     );
+  });
+});
+
+describe("routesClearedFor", () => {
+  it("returns only the models pinned to the removed account to all accounts", () => {
+    const work = ProviderInstanceId.make("antigravity_work");
+    const routes = {
+      "gemini-4-neon": work,
+      "gemini-4-hydrogen": ProviderInstanceId.make("antigravity"),
+      "gemini-4-flash": work,
+    };
+    expect(routesClearedFor(routes, work)).toEqual({
+      "gemini-4-neon": null,
+      "gemini-4-flash": null,
+    });
+    expect(routesClearedFor(routes, ProviderInstanceId.make("antigravity_side"))).toEqual({});
   });
 });

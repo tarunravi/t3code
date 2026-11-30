@@ -105,6 +105,7 @@ import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
+import { routesClearedFor } from "./ProviderAccounts.logic";
 import { ProviderAccountsSection } from "./ProviderAccountsSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
@@ -1039,6 +1040,13 @@ export function EnvironmentProviderSettings({
               supportsBilling={supportsModelAccounts}
               onSelect={setSelectedInstanceId}
               onRemove={(account) => {
+                const cleared = routesClearedFor(
+                  settings.modelAccounts[row.driver] ?? {},
+                  account.instanceId,
+                );
+                if (Object.keys(cleared).length > 0) {
+                  updateSettings({ modelAccounts: { [row.driver]: cleared } });
+                }
                 const instance = settings.providerInstances?.[account.instanceId];
                 if (account.isDefault || instance === undefined) {
                   void resetDefaultInstance(row.driver);

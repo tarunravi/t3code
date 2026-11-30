@@ -276,6 +276,23 @@ describe("Model accounts", () => {
     expect(modelAccountRoute(settings, cursor, "gpt-5")).toBeUndefined();
   });
 
+  it("counts a pin only while its target is a configured, enabled account of the driver", () => {
+    expect(modelAccountRoute(settings, antigravity, "gemini-4-hydrogen")).toBe(accountB);
+    for (const stale of ["gemini-4-argon", "gpt-5", "gemini-4-carbon"]) {
+      expect(modelAccountRoute(settings, antigravity, stale)).toBeUndefined();
+    }
+    const project = ProjectId.make("project-personal");
+    const withOverride = {
+      ...settings,
+      projectSettingsOverrides: {
+        [project]: { providerInstances: { [accountB]: { enabled: false } } },
+      },
+    };
+    expect(modelAccountRoute(withOverride, antigravity, "gemini-4-hydrogen", project)).toBe(
+      undefined,
+    );
+  });
+
   it("ignores a pin to an account the project disables", () => {
     const project = ProjectId.make("project-personal");
     const withOverride = {

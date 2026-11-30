@@ -67,6 +67,29 @@ describe("modelAccountFailoverCommand", () => {
     });
   });
 
+  it("fails over a model pinned to a removed or disabled account", () => {
+    for (const target of [ProviderInstanceId.make("antigravity_gone"), accountB]) {
+      const stale = {
+        ...settings,
+        providerInstances: {
+          ...settings.providerInstances,
+          [accountB]: { driver: antigravity, enabled: false },
+          [ProviderInstanceId.make("antigravity_spare")]: { driver: antigravity, enabled: true },
+        },
+        modelAccounts: { [antigravity]: { [model]: target } },
+      };
+      const spare = account(ProviderInstanceId.make("antigravity_spare"));
+      expect(
+        modelAccountFailoverCommand({
+          shell,
+          settings: stale,
+          pool: { providers: [account(accountA), spare], cooldowns: new Map() },
+          nowMs,
+        }),
+      ).toMatchObject({ type: "message.dispatch", threadId });
+    }
+  });
+
   it("leaves pinned models, other failures, and lone accounts to the normal limit flow", () => {
     const pinned = { ...settings, modelAccounts: { [antigravity]: { [model]: accountA } } };
     expect(modelAccountFailoverCommand({ shell, settings: pinned, pool, nowMs })).toBeNull();
