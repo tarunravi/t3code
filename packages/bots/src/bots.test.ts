@@ -352,8 +352,12 @@ describe("bot voice", () => {
   it("strips markdown for captions", () => {
     assert.strictEqual(
       plainText("A good name is `fix/login-bug`. **Bold** and _soft_ [docs](https://x.y)\n- item"),
-      "A good name is fix/login-bug. Bold and soft docs item",
+      "A good name is fix/login-bug. Bold and soft docs. item",
     );
     assert.strictEqual(plainText("keep snake_case_names"), "keep snake_case_names");
+    assert.strictEqual(
+      plainText("`fix-login-bug`\n\nThat's the conventional name."),
+      "fix-login-bug. That's the conventional name.",
+    );
   });
 });

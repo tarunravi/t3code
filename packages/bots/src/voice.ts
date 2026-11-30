@@ -43,6 +43,7 @@ export function plainText(reply: string): string {
     .replace(/(\*\*|__|~~)(.+?)\1/gu, "$2")
     .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,!?:;]|$)/gmu, "$1$2")
     .replace(/[*~>#|]/gu, "")
+    .replace(/([^\s.!?:;,])[ \t]*\n\s*/gu, "$1. ")
     .replace(/\s+/gu, " ")
     .trim();
 }
