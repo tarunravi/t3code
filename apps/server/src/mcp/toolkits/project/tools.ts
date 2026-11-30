@@ -35,6 +35,7 @@ import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchServ
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
@@ -43,6 +44,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { BotsFilter, McpBotRef } from "../bots/ownership.ts";
 
 const shared = {
   success: Project,
@@ -56,6 +58,9 @@ const shared = {
     SecureRandom.SecureRandom,
   ],
 };
+/** A bot's own project is marked with its bot. */
+const ListedProject = Project.mapFields(Struct.assign({ bot: Schema.optional(McpBotRef) }));
+
 const ProjectListTool = Tool.make("t3_project_list", {
   ...shared,
   description: "List projects. Pages can shift.",
@@ -63,9 +68,10 @@ const ProjectListTool = Tool.make("t3_project_list", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     cursor: Schema.optional(NonNegativeInt),
     limit: Schema.optional(clampedPositiveInt(100)),
+    bots: BotsFilter,
   }),
   success: Schema.Struct({
-    projects: Schema.Array(Project),
+    projects: Schema.Array(ListedProject),
     nextCursor: Schema.NullOr(NonNegativeInt),
   }),
 })
@@ -78,6 +84,7 @@ const ProjectReadTool = Tool.make("t3_project_read", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
   }),
+  success: ListedProject,
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);

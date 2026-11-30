@@ -10,6 +10,7 @@ import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import { readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as BotOwnership from "../bots/ownership.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
@@ -152,18 +153,42 @@ const handlers = {
       return yield* service.createThreads(scope, input);
     }),
   ),
-  t3_thread_list: McpToolAccess.reads((input) =>
+  t3_thread_list: McpToolAccess.reads(({ bots, ...input }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.listThreads(scope, input);
+      const listed = yield* service.listThreads(scope, input, (thread) =>
+        BotOwnership.keeps(bots, BotOwnership.botIdOfThread(thread)),
+      );
+      const refs = yield* BotOwnership.botRefs(
+        listed.threads.map((thread) =>
+          BotOwnership.botIdOfThread({ id: thread.threadId, projectId: thread.projectId }),
+        ),
+      );
+      return {
+        ...listed,
+        threads: listed.threads.map((thread) => {
+          const botId = BotOwnership.botIdOfThread({
+            id: thread.threadId,
+            projectId: thread.projectId,
+          });
+          const bot = botId === null ? undefined : refs.get(botId);
+          return bot === undefined ? thread : { ...thread, bot };
+        }),
+      };
     }),
   ),
   t3_thread_read: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.readThread(scope, input);
+      const read = yield* service.readThread(scope, input);
+      const botId = BotOwnership.botIdOfThread({
+        id: read.thread.threadId,
+        projectId: read.thread.projectId,
+      });
+      const bot = (yield* BotOwnership.botRefs([botId])).get(botId ?? "");
+      return bot === undefined ? read : { ...read, thread: { ...read.thread, bot } };
     }),
   ),
   t3_thread_update: McpToolAccess.writesThreads(

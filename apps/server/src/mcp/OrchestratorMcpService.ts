@@ -225,6 +225,8 @@ export interface OrchestratorMcpServiceShape {
   readonly listThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadListInput,
+    /** Narrows the list before it is paged, as the bots filter does. */
+    keep?: (thread: { readonly id: ThreadId; readonly projectId: ProjectId }) => boolean,
   ) => Effect.Effect<OrchestratorMcpThreadListResult, OrchestratorMcpFailure>;
   readonly readThread: (
     scope: McpInvocationScope,
@@ -1016,7 +1018,7 @@ const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<OrchestratorMcpThreadListItem["st
   "waiting",
 ]);
 
-function listedThreadStatus(shell: OrchestrationV2ThreadShell) {
+export function listedThreadStatus(shell: OrchestrationV2ThreadShell) {
   return threadStatus(shell.activityRunStatus, shell.status, shell.pendingBackgroundTasks);
 }
 
@@ -3628,7 +3630,7 @@ const make = Effect.gen(function* () {
         return { threads: created };
       },
     ),
-    listThreads: Effect.fn("OrchestratorMcpService.listThreads")(function* (scope, input) {
+    listThreads: Effect.fn("OrchestratorMcpService.listThreads")(function* (scope, input, keep) {
       const { parent } = yield* loadCaller(scope, []);
       const projectId = input.allProjects
         ? null
@@ -3669,6 +3671,7 @@ const make = Effect.gen(function* () {
             )
           : null;
       const candidates = projectThreads
+        .filter((thread) => keep === undefined || keep(thread))
         .filter((thread) => mayBeLiveIds === null || mayBeLiveIds.has(thread.id))
         .filter(
           (thread) =>

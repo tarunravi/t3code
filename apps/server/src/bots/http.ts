@@ -23,7 +23,7 @@ import * as BotStore from "./BotStore.ts";
 import * as BotVoice from "./BotVoice.ts";
 
 /** The bot card, with the model its threads run on now and the one the bot defaults give it. */
-const presentBot = Effect.fn("BotHttp.presentBot")(function* (bot: BotStore.StoredBot) {
+export const presentBot = Effect.fn("BotHttp.presentBot")(function* (bot: BotStore.StoredBot) {
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
   const effective = yield* BotRuntime.botModelSelection(bot, settings);
   const fallback =

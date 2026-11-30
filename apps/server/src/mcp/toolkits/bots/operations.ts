@@ -1,6 +1,5 @@
-// Bot tools stay off the default /mcp list. That list is measured by the agent
-// context budget, and official T3 bots are landing upstream. Callers use these
-// operations from the bot runtime instead of growing that budget.
+// Memory and @mention handoff stay bot-runtime operations, off /mcp. Agents drive
+// bots through the `t3_bot_*` tools in tools.ts instead.
 import { mentionedHandles } from "@t3tools/bots/mentions";
 import type { BotId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
