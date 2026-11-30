@@ -87,15 +87,15 @@ describe("Lumi's main thread", () => {
         assert.strictEqual(first, second);
         assert.strictEqual(yield* Ref.get(creates), 1);
         const row = yield* Ref.get(created);
-        assert.deepStrictEqual(
-          row?.modelSelection,
-          DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
-        );
+        assert.deepStrictEqual(row?.modelSelection, {
+          instanceId: ProviderInstanceId.make("grok"),
+          model: "grok-4.7",
+        });
         const store = yield* BotStore.BotStore;
         const lumi = yield* store.getByHandle("lumi");
         assert.ok(lumi);
         assert.strictEqual(lumi.modelPath, null);
-        assert.strictEqual(lumi.preferredModel, null);
+        assert.deepStrictEqual(lumi.preferredModel, { instanceId: "grok", model: "grok-4.7" });
         assert.strictEqual(lumi.mainThreadId, first);
         assert.strictEqual(lumi.projectId, projectId);
         assert.strictEqual(

@@ -55,6 +55,7 @@ const ensureSeededBot = Effect.fn("BotRuntime.ensureSeededBot")(function* (seed:
     memoryRoot: root,
     dailyTokenCap: null,
     sealed: false,
+    preferredModel: { ...seed.preferredModel },
   });
   yield* memory.write(bot, "IDENTITY.md", seed.rolePrompt);
   yield* memory.write(bot, "AGENTS.md", seed.rolePrompt);
