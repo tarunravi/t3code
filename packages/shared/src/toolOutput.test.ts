@@ -4,6 +4,7 @@ import {
   compactDynamicToolOutput,
   compactT3McpToolOutput,
   MAX_TOOL_OUTPUT_IMAGES,
+  MESSAGE_BOT_REPLY_MAX_BYTES,
   mcpToolResultOutput,
   SEND_TO_USER_MAX_LENGTH,
   sentMessageFromToolItem,
@@ -24,6 +25,49 @@ describe("compactDynamicToolOutput", () => {
     ]) {
       expect(compactDynamicToolOutput(value)).toEqual(metadata);
     }
+  });
+
+  it("keeps a message_bot result's status, bot and bounded reply for clients", () => {
+    const bot = { id: "bot-kai", handle: "kai", name: "Kai" };
+    const result = (reply: string) => [
+      {
+        type: "text",
+        text: JSON.stringify({
+          status: "replied",
+          bot,
+          from: { id: "bot-lumi", handle: "lumi", name: "Lumi" },
+          threadId: "bot-main:kai",
+          runId: "run-1",
+          handoffId: "handoff-1",
+          reply,
+        }),
+      },
+    ];
+    expect(compactDynamicToolOutput(result("Green."), "mcp__t3-code__message_bot")).toEqual({
+      threadId: "bot-main:kai",
+      botMessage: { status: "replied", bot, reply: "Green." },
+    });
+    // A long reply, even past the generic parse budget, keeps a prefix that fits the wire item.
+    const long = compactDynamicToolOutput(result("界".repeat(20_000)), "t3-code.message_bot");
+    expect(long?.botMessage?.replyTruncated).toBe(true);
+    expect(new TextEncoder().encode(long?.botMessage?.reply).byteLength).toBeLessThanOrEqual(
+      MESSAGE_BOT_REPLY_MAX_BYTES,
+    );
+    // A refusal arrives as the failure JSON, with or without the error flag.
+    const refusal = JSON.stringify({
+      code: "invalid_request",
+      message: "A bot can't message itself.",
+    });
+    for (const output of [[{ type: "text", text: refusal }], { isError: true, content: refusal }]) {
+      expect(compactDynamicToolOutput(output, "mcp__t3-code__message_bot")?.botMessage).toEqual({
+        status: "failed",
+        note: "A bot can't message itself.",
+      });
+    }
+    // Other tools never carry it.
+    expect(compactDynamicToolOutput(result("Green."), "mcp__t3-code__t3_thread_send")).toEqual({
+      threadId: "bot-main:kai",
+    });
   });
 
   it("keeps a send_to_user message up to its limit, even in 3-byte characters", () => {

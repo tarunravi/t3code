@@ -276,9 +276,18 @@ const record = (value: unknown): Record<string, unknown> | null =>
 const text = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value : null;
 
-/** The tool's result: structured content, or the JSON text MCP sends beside it. */
+/**
+ * The tool's result. The server sends clients only its summary (`botMessage`);
+ * the full result is structured content, or the JSON text MCP sends beside it.
+ */
 function messageBotResult(output: unknown): Record<string, unknown> | null {
   const direct = record(output);
+  const summary = record(direct?.botMessage);
+  if (summary !== null) {
+    return summary.replyTruncated === true && typeof summary.reply === "string"
+      ? { ...summary, reply: `${summary.reply.trimEnd()}…` }
+      : summary;
+  }
   if (direct !== null && ("status" in direct || "code" in direct)) return direct;
   const structured = record(direct?.structuredContent);
   if (structured !== null) return structured;

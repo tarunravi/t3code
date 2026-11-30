@@ -513,6 +513,11 @@ function parseT3McpToolName(value: string): string | null {
   return longest;
 }
 
+/** Whether `toolName` is T3's own MCP tool `tool`, listed in the presentation table or not. */
+export function isT3McpTool(toolName: string | null | undefined, tool: string): boolean {
+  return toolName != null && resolveT3McpToolName(toolName) === tool;
+}
+
 export function resolveT3McpToolId(toolName: string | null | undefined): string | null {
   const name = toolName == null ? null : resolveT3McpToolName(toolName);
   return name !== null && Object.hasOwn(T3_MCP_TOOLS, name) ? name : null;

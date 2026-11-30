@@ -1,5 +1,6 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildBotChatEntries, helperNames, sameBot, workedSeconds } from "./botChat.logic.ts";
@@ -207,6 +208,40 @@ describe("buildBotChatEntries", () => {
     expect(refused).toMatchObject({ state: "failed", note: "A bot can't message itself." });
     expect(sameBot(sent!, running!)).toBe(true);
     expect(sameBot(sent!, refused!)).toBe(false);
+  });
+
+  it("reads the summary the server sends clients instead of the full result", () => {
+    const wire = (output: unknown) =>
+      compactDynamicToolOutput(output, "mcp__t3-code__message_bot") ?? null;
+    const reply = JSON.stringify({
+      status: "replied",
+      bot: { id: "bot-kai", handle: "kai", name: "Kai" },
+      threadId: "bot-main:kai",
+      reply: `Green. ${"x".repeat(7_000)}`,
+    });
+    const refusal = JSON.stringify({ code: "invalid_request", message: "Kai is waiting on you." });
+    const entries = entriesOf([
+      {
+        ...base("w1"),
+        type: "dynamic_tool",
+        toolName: "mcp__t3-code__message_bot",
+        input: { bot: "Kai", message: "Is the build green?" },
+        output: wire([{ type: "text", text: reply }]),
+      },
+      {
+        ...base("w2"),
+        type: "dynamic_tool",
+        toolName: "mcp__t3-code__message_bot",
+        input: { bot: "Kai", message: "Again?" },
+        output: wire([{ type: "text", text: refusal }]),
+      },
+    ]);
+    const [sent, refused] = entries.map((entry) =>
+      entry.kind === "messaged" ? entry.exchange : null,
+    );
+    expect(sent).toMatchObject({ targetId: "bot-kai", targetName: "Kai", state: "done" });
+    expect(sent!.reply).toMatch(/^Green\. x+…$/u);
+    expect(refused).toMatchObject({ state: "failed", note: "Kai is waiting on you." });
   });
 
   it("marks a message another thread's agent sent as inbound, never as the user's", () => {

@@ -15,13 +15,16 @@ import {
   readMcpAppReference,
   type McpAppReference,
 } from "./mcpApp.ts";
-import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import { isT3McpTool, resolveT3McpToolId } from "./t3McpToolPresentation.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
 export const SEND_TO_USER_MAX_LENGTH = 4_000;
 
 const MAX_PARSED_BYTES = 16_384;
+/** A bot's reply can be long; the side conversation shows this much and links the full chat. */
+export const MESSAGE_BOT_REPLY_MAX_BYTES = 6_000;
+const MESSAGE_BOT_STATUSES = new Set(["replied", "timed_out", "waiting", "failed"]);
 const MAX_METADATA_BYTES = 8_192;
 const MAX_ID_LENGTH = 256;
 const MAX_THREADS = 100;
@@ -62,6 +65,66 @@ interface CompactToolOutput {
   guides?: Array<{ outcome: "started" | "running" | "failed" }>;
   checks?: Array<{ rerun: boolean }>;
   sentMessage?: string;
+  /** `message_bot`: who answered, how, and the start of the reply. */
+  botMessage?: CompactBotMessage;
+}
+
+export interface CompactBotMessage {
+  status: "replied" | "timed_out" | "waiting" | "failed";
+  bot?: { id: string; handle: string; name: string };
+  reply?: string;
+  replyTruncated?: true;
+  note?: string;
+}
+
+/** Cuts `value` to at most `maxBytes` of UTF-8 without splitting a character. */
+function truncateUtf8(value: string, maxBytes: number): { text: string; truncated: boolean } {
+  if (value.length <= maxBytes / 3 || encoder.encode(value).byteLength <= maxBytes) {
+    return { text: value, truncated: false };
+  }
+  let text = "";
+  let bytes = 0;
+  for (const character of value) {
+    const size = encoder.encode(character).byteLength;
+    if (bytes + size > maxBytes) break;
+    text += character;
+    bytes += size;
+  }
+  return { text, truncated: true };
+}
+
+const shortText = (value: unknown, max: number): string | undefined =>
+  typeof value === "string" && value.trim() !== "" && value.length <= max ? value : undefined;
+
+/** The part of a `message_bot` result clients show: kept small enough for every wire item. */
+function readBotMessage(
+  data: Record<PropertyKey, unknown> | undefined,
+  failed: boolean,
+): CompactBotMessage | undefined {
+  if (data === undefined) return failed ? { status: "failed" } : undefined;
+  const note = shortText(data.note, 1_000) ?? shortText(data.message, 1_000);
+  // A refusal comes back as the tool's failure, `{ code, message }`, flagged or not.
+  const refused = failed || typeof data.code === "string";
+  if (refused || typeof data.status !== "string" || !MESSAGE_BOT_STATUSES.has(data.status)) {
+    return refused ? { status: "failed", ...(note === undefined ? {} : { note }) } : undefined;
+  }
+  const bot = Predicate.isObject(data.bot) ? data.bot : undefined;
+  const id = boundedId(bot?.id);
+  const handle = shortText(bot?.handle, 80);
+  const name = shortText(bot?.name, 80);
+  const reply =
+    typeof data.reply === "string" && data.reply.trim() !== ""
+      ? truncateUtf8(data.reply, MESSAGE_BOT_REPLY_MAX_BYTES)
+      : undefined;
+  return {
+    status: data.status as CompactBotMessage["status"],
+    ...(id === undefined || handle === undefined || name === undefined
+      ? {}
+      : { bot: { id, handle, name } }),
+    ...(reply === undefined ? {} : { reply: reply.text }),
+    ...(reply?.truncated === true ? { replyTruncated: true as const } : {}),
+    ...(note === undefined ? {} : { note }),
+  };
 }
 
 function readResult(value: unknown, budget: ResultReadBudget, depth = 0): ResultEnvelope {
@@ -152,15 +215,20 @@ export function compactDynamicToolOutput(
   toolName?: string | null,
 ): CompactToolOutput | undefined {
   const readsThread = resolveT3McpToolId(toolName) === "t3_thread_read";
+  const messagesBot = isT3McpTool(toolName, "message_bot");
   const budget: ResultReadBudget = {
-    // Thread-read pages can exceed the generic envelope budget before JSON escaping.
-    remainingBytes: readsThread ? 128 * 1024 : MAX_PARSED_BYTES,
+    // Thread-read pages and bot replies can exceed the generic envelope budget before JSON escaping.
+    remainingBytes: readsThread || messagesBot ? 128 * 1024 : MAX_PARSED_BYTES,
     remainingNodes: MAX_ENVELOPE_NODES,
     exceeded: false,
   };
   const result = readResult(value, budget);
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
+  if (messagesBot) {
+    const botMessage = readBotMessage(data, result.failed);
+    if (botMessage !== undefined) output.botMessage = botMessage;
+  }
   if (data !== undefined) {
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);
