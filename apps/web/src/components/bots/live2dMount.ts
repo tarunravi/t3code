@@ -1,21 +1,93 @@
-import { MOUTH_OPEN_PARAM } from "@t3tools/bots/lipSync";
+import { MOUTH_FORM_PARAM, MOUTH_OPEN_PARAM } from "@t3tools/bots/lipSync";
+
+/** Mouth for the current frame: `open` 0..1, `form` -1 (round) to 1 (wide). */
+export interface MouthFrame {
+  readonly open: number;
+  readonly form: number;
+}
 
 export interface Live2DHandle {
   readonly setExpression: (name: string) => void;
   readonly setMouth: (open: number) => void;
+  /**
+   * Read every frame after motions run, so speech wins over the idle motion's
+   * mouth. Null hands the mouth back to the rig.
+   */
+  readonly setMouthSource: (source: (() => MouthFrame | null) | null) => void;
   readonly destroy: () => void;
+}
+
+interface CoreModelLike {
+  setParameterValueById?: (id: string, value: number) => void;
+  getModel?: () => {
+    readonly drawables?: { readonly parentPartIndices?: ArrayLike<number> };
+    readonly parts?: { readonly ids?: ArrayLike<string> };
+  };
 }
 
 interface Live2DModelLike {
   expression?: (name: string) => unknown;
   motion?: (group: string) => unknown;
   internalModel?: {
-    coreModel?: { setParameterValueById?: (id: string, value: number) => void };
+    coreModel?: CoreModelLike;
+    originalWidth?: number;
+    getDrawableIDs?: () => string[];
+    getDrawableBounds?: (index: number) => { x: number; y: number; width: number; height: number };
+    on?: (event: string, listener: () => void) => void;
   };
 }
 
 /** How much of the figure's height fits the dock: 1.7 shows about the top 59%. */
 const UPPER_BODY_ZOOM = 1.7;
+
+const HEAD_PART = /Part(?:Face|Head)$/u;
+const HEAD_DRAWABLE = /face|head|eye|brow|nose|mouth/iu;
+
+/** psd2live part ids are `modifier:m1:<hex of "shared/part:PartFace">`. */
+function partName(id: string): string {
+  const hex = /^modifier:m1:([0-9a-f]+)$/iu.exec(id)?.[1];
+  if (hex === undefined) return id;
+  let text = "";
+  for (let index = 0; index + 1 < hex.length; index += 2) {
+    text += String.fromCharCode(Number.parseInt(hex.slice(index, index + 2), 16));
+  }
+  return text;
+}
+
+/**
+ * Horizontal centre of the face in model canvas units, or null. Framing on the
+ * canvas centre put a rig whose coat or hair is wider on one side (Kai) off
+ * centre; framing on the face keeps every bot's head in the middle.
+ */
+function faceCentreX(model: Live2DModelLike): number | null {
+  const internal = model.internalModel;
+  const ids = internal?.getDrawableIDs?.() ?? [];
+  const bounds = internal?.getDrawableBounds;
+  if (bounds === undefined || ids.length === 0) return null;
+  const raw = internal?.coreModel?.getModel?.();
+  const parents = raw?.drawables?.parentPartIndices;
+  const partIds = raw?.parts?.ids;
+  const picked: number[] = [];
+  for (let index = 0; index < ids.length; index += 1) {
+    const parent = parents?.[index];
+    const part = parent === undefined || partIds === undefined ? undefined : partIds[parent];
+    if (part !== undefined && HEAD_PART.test(partName(part))) picked.push(index);
+  }
+  if (picked.length === 0) {
+    ids.forEach((id, index) => {
+      if (HEAD_DRAWABLE.test(id)) picked.push(index);
+    });
+  }
+  let left = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  for (const index of picked) {
+    const box = bounds.call(internal, index);
+    if (!Number.isFinite(box.x) || box.width <= 0) continue;
+    left = Math.min(left, box.x);
+    right = Math.max(right, box.x + box.width);
+  }
+  return Number.isFinite(left) && Number.isFinite(right) ? (left + right) / 2 : null;
+}
 
 function loadScript(src: string): Promise<boolean> {
   const runtime = globalThis as { Live2DCubismCore?: unknown };
@@ -45,6 +117,8 @@ export async function mountLive2D(input: {
   readonly container: HTMLElement;
   readonly modelUrl: string;
   readonly coreScriptUrl: string;
+  /** The voice stage draws faster so the mouth keeps up with speech. */
+  readonly maxFps?: number;
 }): Promise<Live2DHandle | null> {
   const coreReady = await loadScript(input.coreScriptUrl);
   if (!coreReady) return null;
@@ -71,7 +145,7 @@ export async function mountLive2D(input: {
       autoDensity: true,
     });
     // Live2D has to tick, so cap it. A full-rate ticker pegs high-refresh displays.
-    app.ticker.maxFPS = 12;
+    app.ticker.maxFPS = input.maxFps ?? 12;
     const model = (await Live2DModel.from(input.modelUrl)) as unknown as Live2DModelLike & {
       width: number;
       height: number;
@@ -84,10 +158,27 @@ export async function mountLive2D(input: {
     const fit = (height * UPPER_BODY_ZOOM) / model.height;
     model.scale.set(fit);
     model.anchor.set(0.5, 0);
-    model.position.set(width / 2, height * 0.02);
+    const internalWidth = model.internalModel?.originalWidth ?? 0;
+    const face = faceCentreX(model);
+    const shift =
+      face === null || internalWidth <= 0
+        ? 0
+        : (face - internalWidth / 2) * (model.width / internalWidth);
+    model.position.set(width / 2 - shift, height * 0.02);
     app.stage.addChild(model as never);
     input.container.appendChild(canvas);
+    let mouthSource: (() => MouthFrame | null) | null = null;
+    model.internalModel?.on?.("beforeModelUpdate", () => {
+      const frame = mouthSource?.();
+      if (frame === null || frame === undefined) return;
+      const core = model.internalModel?.coreModel;
+      core?.setParameterValueById?.(MOUTH_OPEN_PARAM, frame.open);
+      core?.setParameterValueById?.(MOUTH_FORM_PARAM, frame.form);
+    });
     return {
+      setMouthSource: (source) => {
+        mouthSource = source;
+      },
       setExpression: (name) => {
         model.expression?.(name);
       },
