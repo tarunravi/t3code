@@ -1,6 +1,6 @@
 import type { OrchestrationV2ThreadShell, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { CheckIcon, ChevronRightIcon, LoaderCircleIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, LoaderCircleIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { observeResize } from "~/lib/observeResize";
@@ -16,6 +16,7 @@ import {
   type BotChatHelper,
   type BotChatStepState,
   type BotChatTool,
+  workedSeconds,
 } from "./botChat.logic.ts";
 import { activityOf } from "./botPose.ts";
 import { botForThread, useBotRegistry, type BotCard } from "./botRegistry.ts";
@@ -143,18 +144,62 @@ function ToolLine(props: { readonly tool: BotChatTool }) {
   );
 }
 
-function ToolsBlock(props: { readonly tools: readonly BotChatTool[] }) {
+/**
+ * A run of tool calls as one quiet line in the chat: what the bot is doing
+ * while it runs, how long it worked once done. It opens to the steps.
+ */
+function ToolsBlock(props: { readonly entry: Extract<BotChatEntry, { kind: "tools" }> }) {
   const gt = useGT();
+  const label = useToolLabel();
+  const [open, setOpen] = useState(false);
+  const { tools } = props.entry;
+  const current = tools.findLast((tool) => tool.state === "running") ?? null;
+  const failed = tools.some((tool) => tool.state === "failed");
+  const seconds = workedSeconds(props.entry);
+  const summary =
+    current !== null
+      ? [label(current), current.result].filter((part) => part !== "").join(" · ")
+      : seconds === null
+        ? gt("Worked")
+        : gt("Worked for {seconds}s", { seconds });
   return (
-    <ul
-      aria-label={gt("Tool activity")}
-      className="flex w-fit max-w-full min-w-0 flex-col rounded-xl bg-muted/60 px-2 py-1.5 text-xs"
-      data-bot-chat-tools
-    >
-      {props.tools.map((tool) => (
-        <ToolLine key={tool.id} tool={tool} />
-      ))}
-    </ul>
+    <div className="flex w-full min-w-0 flex-col items-start" data-bot-chat-tools>
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+        onClick={() => setOpen(!open)}
+      >
+        {current !== null ? (
+          <StepIcon state="running" />
+        ) : failed ? (
+          <StepIcon state="failed" />
+        ) : (
+          <WrenchIcon aria-hidden className="size-3.5 shrink-0" />
+        )}
+        <span className="min-w-0 truncate">{summary}</span>
+        <span aria-hidden className="shrink-0">
+          ·
+        </span>
+        <span className="shrink-0 tabular-nums">
+          {gt("{count, plural, one {# step} other {# steps}}", { count: tools.length })}
+        </span>
+        <ChevronRightIcon
+          aria-hidden
+          className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")}
+        />
+      </button>
+      {open ? (
+        <ul
+          aria-label={gt("Tool activity")}
+          className="ms-3 mt-1 flex w-fit max-w-full min-w-0 flex-col border-s border-border ps-2 text-xs"
+        >
+          {tools.map((tool) => (
+            <ToolLine key={tool.id} tool={tool} />
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -192,7 +237,7 @@ function HelpersBlock(props: {
           {props.helpers.map((helper) => (
             <div
               key={helper.id}
-              className="w-fit max-w-[85%] rounded-xl bg-muted/60 px-3 py-2 text-sm"
+              className="w-fit max-w-[85%] rounded-2xl rounded-bl-md bg-message px-3.5 py-2 text-sm text-message-foreground"
               data-bot-chat-helper
             >
               <p className="flex items-center gap-1.5 pb-0.5 text-xs font-medium text-info">
@@ -237,7 +282,7 @@ function EntryView(props: {
       return (
         <Row side="end">
           <div
-            className="max-w-[80%] rounded-2xl rounded-br-md bg-message px-3.5 py-2 text-sm whitespace-pre-wrap text-message-foreground"
+            className="max-w-[80%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm whitespace-pre-wrap text-primary-foreground"
             data-bot-chat-user
           >
             {entry.text}
@@ -247,7 +292,10 @@ function EntryView(props: {
     case "bot":
       return (
         <Row side="start">
-          <div className="max-w-[90%] min-w-0 text-sm text-foreground" data-bot-chat-reply>
+          <div
+            className="max-w-[85%] min-w-0 rounded-2xl rounded-bl-md bg-message px-3.5 py-2 text-sm text-message-foreground [&_pre]:max-w-full"
+            data-bot-chat-reply
+          >
             <ChatMarkdown
               text={entry.text}
               cwd={props.cwd}
@@ -261,7 +309,7 @@ function EntryView(props: {
     case "tools":
       return (
         <Row side="start">
-          <ToolsBlock tools={entry.tools} />
+          <ToolsBlock entry={entry} />
         </Row>
       );
     case "helpers":
@@ -315,47 +363,55 @@ export function BotChatTimeline(props: {
   };
 
   return (
-    <div
-      ref={scrollRef}
-      role="region"
-      className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both"
-      aria-label={gt("Conversation with {name}", { name: props.bot.name })}
-      data-bot-chat
-      onScroll={(event) => {
-        const element = event.currentTarget;
-        followRef.current =
-          element.scrollHeight - element.scrollTop - element.clientHeight < FOLLOW_SLACK_PX;
-      }}
-    >
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <div
-        ref={followContent}
-        className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-3 px-4 pt-4"
-        style={{ paddingBottom: props.bottomInset + 16 }}
+        ref={scrollRef}
+        role="region"
+        className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both"
+        aria-label={gt("Conversation with {name}", { name: props.bot.name })}
+        data-bot-chat
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          followRef.current =
+            element.scrollHeight - element.scrollTop - element.clientHeight < FOLLOW_SLACK_PX;
+        }}
       >
-        {entries.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 pt-16 text-center">
-            <BotMascot shape={props.bot.shape} color={props.bot.color} size={56} />
-            <p className="text-sm text-muted-foreground">
-              {gt("Say hi to {name}.", { name: props.bot.name })}
-            </p>
-          </div>
-        ) : (
-          entries.map((entry) => (
-            <EntryView key={entry.id} entry={entry} cwd={props.cwd} threadRef={props.threadRef} />
-          ))
-        )}
-        {working && last?.kind !== "bot" ? (
-          <Row side="start">
-            <span
-              className="flex items-center gap-1.5 text-xs text-muted-foreground"
-              data-bot-chat-typing
-            >
-              <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
-              {gt("{name} is working…", { name: props.bot.name })}
-            </span>
-          </Row>
-        ) : null}
+        <div
+          ref={followContent}
+          className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-3 px-4 pt-4"
+          style={{ paddingBottom: props.bottomInset + 16 }}
+        >
+          {entries.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 pt-16 text-center">
+              <BotMascot shape={props.bot.shape} color={props.bot.color} size={56} />
+              <p className="text-sm text-muted-foreground">
+                {gt("Say hi to {name}.", { name: props.bot.name })}
+              </p>
+            </div>
+          ) : (
+            entries.map((entry) => (
+              <EntryView key={entry.id} entry={entry} cwd={props.cwd} threadRef={props.threadRef} />
+            ))
+          )}
+          {working && last?.kind !== "bot" ? (
+            <Row side="start">
+              <span
+                className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                data-bot-chat-typing
+              >
+                <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
+                {gt("{name} is working…", { name: props.bot.name })}
+              </span>
+            </Row>
+          ) : null}
+        </div>
       </div>
+      {/* The composer floats over the chat; the fade keeps messages from showing around it. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-background from-60% to-transparent"
+        style={{ height: props.bottomInset }}
+      />
     </div>
   );
 }

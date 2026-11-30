@@ -69,7 +69,7 @@ import {
   type EnvironmentPresentation,
 } from "../../state/environments";
 import {
-  useProjects,
+  useListedProjects,
   useQuietThreadShell,
   useThreadShell,
   useVisibleThreadShells,
@@ -1522,7 +1522,7 @@ function ScheduledTaskEditorForm({
     connected ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} }) : null,
     messages,
   );
-  const allProjects = useProjects();
+  const allProjects = useListedProjects();
   const projectsOn = (id: EnvironmentId) =>
     allProjects.filter(
       (project) => project.environmentId === id && matchesScheduledTaskScope(scope, id, project.id),

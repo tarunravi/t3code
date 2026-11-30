@@ -40,7 +40,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
-it("shows a bot's thread as a chat, and a normal thread as the normal timeline", async () => {
+it("shows a bot's thread as a chat beside its character, and a normal thread as the normal timeline", async () => {
   const seeded = threadWithHistory("lumi-chat", 1);
   const runId = RunId.make("lumi-chat-run-0");
   const at = (id: string, ordinal: number) => turnItemBase(seeded.id, runId, id, ordinal);
@@ -83,7 +83,7 @@ it("shows a bot's thread as a chat, and a normal thread as the normal timeline",
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  await page.viewport(1400, 900);
+  await page.viewport(1728, 994);
   const router = getRouter(
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${lumi.id}`] }),
   );
@@ -94,6 +94,26 @@ it("shows a bot's thread as a chat, and a normal thread as the normal timeline",
   await expect.element(chat).toBeVisible();
   await expect.element(chat.getByText("lumi-chat: question 0")).toBeVisible();
   await expect.element(chat.getByText("All set, the drafts are queued.")).toBeVisible();
+  // The user's messages sit on the right in bubbles, the bot's replies on the left.
+  const userBubble = chat
+    .getByText("lumi-chat: question 0")
+    .element()
+    .closest("[data-bot-chat-user]");
+  const replyBubble = chat
+    .getByText("All set, the drafts are queued.")
+    .element()
+    .closest("[data-bot-chat-reply]");
+  expect(userBubble).not.toBeNull();
+  expect(replyBubble).not.toBeNull();
+  const userBox = userBubble!.getBoundingClientRect();
+  const replyBox = replyBubble!.getBoundingClientRect();
+  const chatBox = chat.element().getBoundingClientRect();
+  expect(userBox.right).toBeGreaterThan(chatBox.left + chatBox.width / 2);
+  expect(replyBox.left).toBeLessThan(chatBox.left + chatBox.width / 2);
+  expect(userBox.left).toBeGreaterThan(replyBox.left);
+  // A run of tool calls is one quiet line until opened.
+  expect(chat.getByRole("list", { name: "Tool activity" }).query()).toBeNull();
+  await chat.getByRole("button", { name: /2 steps/ }).click();
   const tools = chat.getByRole("list", { name: "Tool activity" });
   await expect.element(tools.getByText("62 accounts")).toBeVisible();
   await expect.element(tools.getByText("salesforce list accounts")).toBeVisible();
@@ -106,8 +126,15 @@ it("shows a bot's thread as a chat, and a normal thread as the normal timeline",
   await helpers.click();
   await expect.element(chat.getByText("Sent over the Acme threads.")).toBeVisible();
   await expect.element(page.getByText("Message Lumi")).toBeVisible();
+  // The workspace details card and its toggle belong to normal threads.
+  expect(page.getByText("Add project script").query()).toBeNull();
+  expect(page.getByRole("button", { name: "Toggle thread details panel" }).query()).toBeNull();
+  // The character opens as a right-panel tab beside the chat.
+  await expect.element(page.getByRole("region", { name: "Lumi's character" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Character", exact: true })).toBeVisible();
 
   await router.navigate({ to: `/${ENVIRONMENT_ID}/${normal.id}` as never });
   await expect.element(page.getByText("Answer 0 for plain-thread.")).toBeVisible();
   expect(page.getByRole("region", { name: /Conversation with/ }).query()).toBeNull();
+  await expect.element(page.getByText("Add project script")).toBeVisible();
 });

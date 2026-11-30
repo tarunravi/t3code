@@ -13305,8 +13305,6 @@
   "1be1a57dfe38e6b1": "Con Todas las cuentas, un hilo nuevo empieza en la cuenta con más margen y se queda allí; solo pasa a otra cuenta cuando la suya alcanza un límite de uso. Una cuenta concreta siempre ejecuta el modelo.",
   "59feec633f966362": "Todas las cuentas · {count}",
   "b9faa5f1210ab3f1": "Aún no hay modelos",
-  "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}",
   "6987b61406638446": "Ajustes de {name}",
   "27a1c39fbf87b731": "En pausa: límite de uso alcanzado",
   "026326a2bb63e5db": "El último turno falló",
@@ -13357,5 +13355,10 @@
   "02af338d7b3c0808": "Mensaje a {name}",
   "7ae36ab0326417b1": "{count, plural, one {# resultado} other {# resultados}}",
   "698cfe3475b344f7": "Shell",
-  "8b4eabdfc58b5fa0": "Editar"
+  "8b4eabdfc58b5fa0": "Editar",
+  "bb0c0f0bf5d58e6e": "Personaje",
+  "03be9fa722cec385": "Personaje de {name}",
+  "462a25bf03be86f3": "{name} está en modo de voz.",
+  "83e2b5d2cbb53ad7": "Trabajó {seconds} s",
+  "0b80f8bd3c21badb": "{count, plural, one {# paso} other {# pasos}}"
 }

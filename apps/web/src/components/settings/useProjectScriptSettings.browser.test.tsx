@@ -25,6 +25,7 @@ vi.mock(import("../../state/session"), async (original) => ({
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useProjects: () => [],
+  useListedProjects: () => [],
 }));
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();

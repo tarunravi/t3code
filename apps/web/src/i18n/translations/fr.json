@@ -13310,8 +13310,6 @@
   "1be1a57dfe38e6b1": "Avec Tous les comptes, un nouveau fil démarre sur le compte qui a le plus de marge et y reste ; il ne passe à un autre compte que lorsque le sien atteint une limite d’utilisation. Un compte précis exécute toujours le modèle.",
   "59feec633f966362": "Tous les comptes · {count}",
   "b9faa5f1210ab3f1": "Aucun modèle pour l’instant",
-  "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}",
   "6987b61406638446": "Réglages de {name}",
   "27a1c39fbf87b731": "En pause : limite d’utilisation atteinte",
   "026326a2bb63e5db": "Le dernier tour a échoué",
@@ -13362,5 +13360,10 @@
   "02af338d7b3c0808": "Message à {name}",
   "7ae36ab0326417b1": "{count, plural, one {# résultat} other {# résultats}}",
   "698cfe3475b344f7": "Shell",
-  "8b4eabdfc58b5fa0": "Modifier"
+  "8b4eabdfc58b5fa0": "Modifier",
+  "bb0c0f0bf5d58e6e": "Personnage",
+  "03be9fa722cec385": "Personnage de {name}",
+  "462a25bf03be86f3": "{name} est en mode vocal.",
+  "83e2b5d2cbb53ad7": "A travaillé {seconds} s",
+  "0b80f8bd3c21badb": "{count, plural, one {# étape} other {# étapes}}"
 }

@@ -32,7 +32,7 @@ import {
   readProjects,
   readThreadShell,
   readThreadShells,
-  useProjects,
+  useListedProjects,
   useQuietThreadShell,
 } from "../state/entities";
 import {
@@ -485,7 +485,7 @@ export function useHandleNewThread() {
         : useComposerDraftStore.getState().getDraftSession(routeTarget.draftId)
       : null,
   );
-  const projects = useProjects();
+  const projects = useListedProjects();
   const handleNewThread = useNewThreadHandler();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const defaultProjectRef = resolveDefaultProjectRef(

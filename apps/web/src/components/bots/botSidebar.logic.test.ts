@@ -3,7 +3,7 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { BotCard } from "./botRegistry.ts";
-import { botIsWorking, botPreview, mainFirst, withoutBotThreads } from "./botSidebar.logic.ts";
+import { botIsWorking, botPreview, mainFirst } from "./botSidebar.logic.ts";
 
 const thread = (input: {
   readonly botId?: string;
@@ -71,23 +71,5 @@ describe("mainFirst", () => {
       { id: "c", main: true },
     ] as BotCard[];
     expect(mainFirst(bots).map((bot) => bot.id)).toEqual(["c", "a", "b"]);
-  });
-});
-
-describe("withoutBotThreads", () => {
-  const shell = (id: string, managedByBotId?: string) => ({ id, source: { managedByBotId } });
-
-  it("drops threads a bot manages and keeps the rest", () => {
-    const threads = [shell("plain"), shell("kai-thread", "kai"), shell("other")];
-    expect(withoutBotThreads(threads, []).map((thread) => thread.id)).toEqual(["plain", "other"]);
-  });
-
-  it("drops a bot's main thread even when it predates managedByBotId", () => {
-    const threads = [shell("plain"), shell("lumi-main")];
-    expect(
-      withoutBotThreads(threads, [{ threadId: "lumi-main" }, { threadId: null }]).map(
-        (thread) => thread.id,
-      ),
-    ).toEqual(["plain"]);
   });
 });

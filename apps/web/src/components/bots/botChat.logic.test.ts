@@ -1,7 +1,8 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildBotChatEntries, helperNames } from "./botChat.logic.ts";
+import { buildBotChatEntries, helperNames, workedSeconds } from "./botChat.logic.ts";
 
 const base = (id: string, status: OrchestrationV2TurnItem["status"] = "completed") => ({
   id,
@@ -109,5 +110,49 @@ describe("buildBotChatEntries", () => {
       reply("a1", "", true),
     ]);
     expect(entries).toEqual([{ kind: "bot", id: "a1", itemId: "a1", text: "", streaming: true }]);
+  });
+
+  it("times a run of tool calls from the first start to the last finish", () => {
+    const timed = (id: string, start: string, end: string) => ({
+      ...shell(id, "ls", "ok"),
+      startedAt: DateTime.makeUnsafe(start),
+      completedAt: DateTime.makeUnsafe(end),
+    });
+    const entries = entriesOf([
+      timed("t1", "2026-11-30T00:00:00.000Z", "2026-11-30T00:00:04.000Z"),
+      timed("t2", "2026-11-30T00:00:05.000Z", "2026-11-30T00:00:12.400Z"),
+    ]);
+    const tools = entries[0]!;
+    expect(tools.kind === "tools" ? workedSeconds(tools) : "not tools").toBe(12);
+  });
+
+  it("has no worked time while a step runs", () => {
+    const entries = entriesOf(
+      [shell("t1", "sleep 5", "")].map((item) => ({ ...item, status: "running" })),
+    );
+    const tools = entries[0]!;
+    expect(tools.kind === "tools" ? workedSeconds(tools) : "not tools").toBeNull();
+  });
+
+  it("names a tool's target by file name, and an edit by its file's name", () => {
+    const entries = entriesOf([
+      {
+        ...base("r1"),
+        type: "dynamic_tool",
+        toolName: "Read",
+        input: { path: "/Users/someone/project/src/module0.ts" },
+        output: [{ type: "content", content: { type: "text", text: "export const a = 1;" } }],
+      },
+      {
+        ...base("e1"),
+        type: "file_change",
+        fileName: "/Users/someone/project/src/module0.ts",
+        additions: 2,
+        deletions: 1,
+      },
+    ]);
+    const tools = entries[0]!.kind === "tools" ? entries[0]!.tools : [];
+    expect(tools.map((tool) => tool.result)).toEqual(["module0.ts", "module0.ts +2 −1"]);
+    expect(tools[0]!.detail).toContain("export const a = 1;");
   });
 });

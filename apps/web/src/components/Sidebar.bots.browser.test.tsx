@@ -31,13 +31,14 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-it("lists bot threads only as bot rows, and opening a bot leaves the thread list alone", async () => {
+it("lists bot threads only as bot rows, hides bot projects, and opening a bot leaves the thread list alone", async () => {
   const alpha = threadWithHistory("alpha", 1);
   const beta = threadWithHistory("beta", 1);
   const lumi = { ...threadWithHistory("lumi-main", 1), managedByBotId: "bot-lumi" };
-  // A bot's main thread from before `managedByBotId`.
-  const kai = threadWithHistory("kai-main", 1);
+  // A bot's main thread from before `managedByBotId`, named the way the server names it.
+  const kai = threadWithHistory("bot-main:bot-kai", 1);
   using _environment = installFakeEnvironment([alpha, lumi, beta, kai], {
+    extraProjects: [{ id: "bot-project:bot-lumi" as never, title: "Lumi Home" }],
     bots: [
       fakeBot({ id: "bot-lumi", name: "Lumi", threadId: lumi.id, main: true }),
       fakeBot({ id: "bot-kai", name: "Kai", threadId: kai.id, shape: "squircle", color: "orange" }),
@@ -64,6 +65,8 @@ it("lists bot threads only as bot rows, and opening a bot leaves the thread list
   await expect.element(screen.getByText(beta.title)).toBeVisible();
   expect(screen.getByText(lumi.title).query()).toBeNull();
   expect(screen.getByText(kai.title).query()).toBeNull();
+  // A bot's own project is never listed.
+  expect(screen.getByText("Lumi Home").query()).toBeNull();
   // The bot section has no thread filter and no extra thread per bot.
   expect(screen.getByRole("button", { name: "All threads" }).query()).toBeNull();
   expect(screen.getByRole("button", { name: /New thread with/ }).query()).toBeNull();
@@ -73,7 +76,7 @@ it("lists bot threads only as bot rows, and opening a bot leaves the thread list
   await userEvent.fill(search, "Thread");
   const results = screen.getByRole("listbox", { name: "Thread search results" });
   await expect.element(results.getByRole("option")).toHaveLength(2);
-  expect(results.getByRole("option", { name: /lumi-main|kai-main/ }).query()).toBeNull();
+  expect(results.getByRole("option", { name: /lumi-main|bot-main/ }).query()).toBeNull();
   await userEvent.fill(search, "lumi-main");
   await vi.waitFor(() => {
     expect(results.getByRole("option").query()).toBeNull();

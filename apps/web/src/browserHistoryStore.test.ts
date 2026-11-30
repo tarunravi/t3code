@@ -32,6 +32,7 @@ vi.mock("~/state/entities", () => ({
     ) ?? null,
   readProjects: () => entities.projects,
   useProjects: () => entities.projects,
+  useListedProjects: () => entities.projects,
   useQuietThreadShell: () => null,
 }));
 vi.mock("./hooks/useSettings", async () => {

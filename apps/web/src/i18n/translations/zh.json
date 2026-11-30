@@ -13324,8 +13324,6 @@
   "1be1a57dfe38e6b1": "选择“所有账号”时，新会话会从余量最多的账号开始并一直使用它，只有在该账号达到用量上限时才切换到另一个账号。选择特定账号时，模型始终在该账号上运行。",
   "59feec633f966362": "所有账号 · {count}",
   "b9faa5f1210ab3f1": "暂无模型",
-  "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}",
   "6987b61406638446": "{name} 设置",
   "27a1c39fbf87b731": "休息中：已达到使用上限",
   "026326a2bb63e5db": "上一轮失败了",
@@ -13376,5 +13374,10 @@
   "02af338d7b3c0808": "发消息给 {name}",
   "7ae36ab0326417b1": "{count, plural, other {# 个结果}}",
   "698cfe3475b344f7": "Shell",
-  "8b4eabdfc58b5fa0": "编辑"
+  "8b4eabdfc58b5fa0": "编辑",
+  "bb0c0f0bf5d58e6e": "角色",
+  "03be9fa722cec385": "{name} 的角色",
+  "462a25bf03be86f3": "{name} 处于语音模式。",
+  "83e2b5d2cbb53ad7": "工作了 {seconds} 秒",
+  "0b80f8bd3c21badb": "{count, plural, other {# 个步骤}}"
 }

@@ -1,6 +1,5 @@
 import { BOT_COLORS } from "@t3tools/bots/look";
 import { MAX_BOT_NAME } from "@t3tools/bots/settings";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
@@ -11,6 +10,7 @@ import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-he
 import { Input } from "~/components/ui/input";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
+import { useQuietBotThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { BotLookPicker } from "./BotLookPicker.tsx";
@@ -105,13 +105,12 @@ function NewBotForm(props: { readonly onDone: (bot: BotCard | null) => void }) {
  * row's hover star moves it there.
  */
 export function BotsSidebarSection(props: {
-  /** Every thread shell, bot threads included; the thread list below leaves them out. */
-  readonly threads: readonly EnvironmentThreadShell[];
   readonly activeThreadId: string | null;
   readonly onOpenThread: (ref: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
   const bots = useBotRegistry();
+  const threads = useQuietBotThreadShells();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [open, setOpen] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -119,7 +118,7 @@ export function BotsSidebarSection(props: {
 
   // Bot threads live on the primary environment; a bot's own shell says so once it has one.
   const environmentFor = (bot: BotCard): EnvironmentId | null =>
-    props.threads.find((thread) => thread.source.managedByBotId === bot.id)?.environmentId ??
+    threads.find((thread) => thread.source.managedByBotId === bot.id)?.environmentId ??
     primaryEnvironmentId;
 
   const openBot = (bot: BotCard) => {
@@ -197,14 +196,14 @@ export function BotsSidebarSection(props: {
                       shape={bot.shape}
                       color={bot.color}
                       size={30}
-                      working={botIsWorking(props.threads, bot.id)}
+                      working={botIsWorking(threads, bot.id)}
                     />
                     {bot.main ? <MainBotStar /> : null}
                   </span>
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-sm font-medium">{bot.name}</span>
                     <span className="truncate text-xs text-sidebar-muted-foreground">
-                      {botPreview(props.threads, bot.id) ?? gt("Say hi")}
+                      {botPreview(threads, bot.id) ?? gt("Say hi")}
                     </span>
                   </span>
                 </button>

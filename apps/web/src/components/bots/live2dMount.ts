@@ -15,6 +15,12 @@ export interface MouthFrame {
   readonly vowels?: Readonly<Record<VowelViseme, number>>;
 }
 
+/** Where the character looks: x and y from -1 (left, down) to 1 (right, up); 0, 0 is ahead. */
+export interface GazePoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface Live2DHandle {
   readonly setExpression: (name: string) => void;
   readonly setMouth: (open: number) => void;
@@ -23,6 +29,10 @@ export interface Live2DHandle {
    * mouth. Null hands the mouth back to the rig.
    */
   readonly setMouthSource: (source: (() => MouthFrame | null) | null) => void;
+  /** Read every frame; the rig eases its head and eyes toward the point. Null leaves them be. */
+  readonly setGazeSource: (source: (() => GazePoint | null) | null) => void;
+  /** Refits the figure after its container changes size. */
+  readonly resize: () => void;
   readonly destroy: () => void;
 }
 
@@ -43,6 +53,7 @@ interface Live2DModelLike {
     getDrawableIDs?: () => string[];
     getDrawableBounds?: (index: number) => { x: number; y: number; width: number; height: number };
     on?: (event: string, listener: () => void) => void;
+    focusController?: { focus: (x: number, y: number, instant?: boolean) => void };
   };
 }
 
@@ -269,14 +280,12 @@ export async function mountLive2D(input: {
     runtime.PIXI = pixi;
     const { Live2DModel } = await import("pixi-live2d-display/cubism4");
     Live2DModel.registerTicker(pixi.Ticker);
-    const width = Math.max(1, input.container.clientWidth);
-    const height = Math.max(1, input.container.clientHeight);
     const canvas = document.createElement("canvas");
     canvas.className = "absolute inset-0 h-full w-full";
     const app = new pixi.Application({
       view: canvas,
-      width,
-      height,
+      width: Math.max(1, input.container.clientWidth),
+      height: Math.max(1, input.container.clientHeight),
       backgroundAlpha: 0,
       antialias: true,
       // Draw at the screen's pixel density so the face stays sharp on Retina.
@@ -289,29 +298,43 @@ export async function mountLive2D(input: {
       input.fetchModelFile === undefined
         ? input.modelUrl
         : await loadAuthenticatedModelSettings(input.modelUrl, input.fetchModelFile, objectUrls);
-    const model = (await Live2DModel.from(source)) as unknown as Live2DModelLike & {
+    // The gaze source steers the head; the library's own pointer tracking would fight it.
+    const model = (await Live2DModel.from(source, {
+      autoInteract: false,
+    })) as unknown as Live2DModelLike & {
       width: number;
       height: number;
       scale: { set: (value: number) => void };
       anchor: { set: (x: number, y: number) => void };
       position: { set: (x: number, y: number) => void };
     };
-    // VTuber framing: head to hips fills the dock height, centred, top-aligned.
-    // The rest of the figure is clipped by the dock.
-    const fit = (height * UPPER_BODY_ZOOM) / model.height;
-    model.scale.set(fit);
     model.anchor.set(0.5, 0);
     const internalWidth = model.internalModel?.originalWidth ?? 0;
     const face = faceCentreX(model);
-    const shift =
-      face === null || internalWidth <= 0
-        ? 0
-        : (face - internalWidth / 2) * (model.width / internalWidth);
-    model.position.set(width / 2 - shift, height * 0.02);
+    const naturalHeight = model.height;
+    // VTuber framing: head to hips fills the height, centred on the face, top-aligned.
+    // The rest of the figure is clipped by the container.
+    const fitFigure = () => {
+      const width = Math.max(1, input.container.clientWidth);
+      const height = Math.max(1, input.container.clientHeight);
+      app.renderer.resize(width, height);
+      model.scale.set((height * UPPER_BODY_ZOOM) / naturalHeight);
+      const shift =
+        face === null || internalWidth <= 0
+          ? 0
+          : (face - internalWidth / 2) * (model.width / internalWidth);
+      model.position.set(width / 2 - shift, height * 0.02);
+    };
+    fitFigure();
     app.stage.addChild(model as never);
     input.container.appendChild(canvas);
+    let gazeSource: (() => GazePoint | null) | null = null;
     let mouthSource: (() => MouthFrame | null) | null = null;
     model.internalModel?.on?.("beforeModelUpdate", () => {
+      const gaze = gazeSource?.();
+      if (gaze !== null && gaze !== undefined) {
+        model.internalModel?.focusController?.focus(gaze.x, gaze.y);
+      }
       const frame = mouthSource?.();
       if (frame === null || frame === undefined) return;
       const core = model.internalModel?.coreModel;
@@ -326,6 +349,10 @@ export async function mountLive2D(input: {
       setMouthSource: (source) => {
         mouthSource = source;
       },
+      setGazeSource: (source) => {
+        gazeSource = source;
+      },
+      resize: fitFigure,
       setExpression: (name) => {
         model.expression?.(name);
       },

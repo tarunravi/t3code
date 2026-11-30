@@ -13318,8 +13318,6 @@
   "1be1a57dfe38e6b1": "With All accounts, a new thread starts on the account with the most headroom and stays there, moving to another account only when its account hits a usage limit. A specific account always runs the model.",
   "59feec633f966362": "All accounts · {count}",
   "b9faa5f1210ab3f1": "No models yet",
-  "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}",
   "6987b61406638446": "{name} settings",
   "27a1c39fbf87b731": "Resting: usage limit reached",
   "026326a2bb63e5db": "Last turn failed",
@@ -13370,5 +13368,10 @@
   "02af338d7b3c0808": "Message {name}",
   "7ae36ab0326417b1": "{count, plural, one {# result} other {# results}}",
   "698cfe3475b344f7": "Shell",
-  "8b4eabdfc58b5fa0": "Edit"
+  "8b4eabdfc58b5fa0": "Edit",
+  "bb0c0f0bf5d58e6e": "Character",
+  "03be9fa722cec385": "{name}'s character",
+  "462a25bf03be86f3": "{name} is in voice mode.",
+  "83e2b5d2cbb53ad7": "Worked for {seconds}s",
+  "0b80f8bd3c21badb": "{count, plural, one {# step} other {# steps}}"
 }

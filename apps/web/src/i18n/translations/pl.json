@@ -13318,8 +13318,6 @@
   "1be1a57dfe38e6b1": "Przy opcji Wszystkie konta nowy wątek zaczyna na koncie z największym zapasem i na nim zostaje; przechodzi na inne konto tylko wtedy, gdy jego konto osiągnie limit użycia. Wybrane konkretne konto zawsze uruchamia model.",
   "59feec633f966362": "Wszystkie konta · {count}",
   "b9faa5f1210ab3f1": "Brak modeli",
-  "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}",
   "6987b61406638446": "Ustawienia: {name}",
   "27a1c39fbf87b731": "Odpoczywa: osiągnięto limit użycia",
   "026326a2bb63e5db": "Ostatnia tura się nie powiodła",
@@ -13370,5 +13368,10 @@
   "02af338d7b3c0808": "Wiadomość do {name}",
   "7ae36ab0326417b1": "{count, plural, one {# wynik} few {# wyniki} many {# wyników} other {# wyniku}}",
   "698cfe3475b344f7": "Powłoka",
-  "8b4eabdfc58b5fa0": "Edycja"
+  "8b4eabdfc58b5fa0": "Edycja",
+  "bb0c0f0bf5d58e6e": "Postać",
+  "03be9fa722cec385": "Postać: {name}",
+  "462a25bf03be86f3": "{name} jest w trybie głosowym.",
+  "83e2b5d2cbb53ad7": "Pracował {seconds} s",
+  "0b80f8bd3c21badb": "{count, plural, one {# krok} few {# kroki} many {# kroków} other {# kroku}}"
 }

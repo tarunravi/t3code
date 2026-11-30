@@ -103,6 +103,7 @@ vi.mock(import("../../state/session"), async (original) => ({
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useProjects: () => projects,
+  useListedProjects: () => projects,
   useServerConfigs: () => new Map([[environmentId, config]]),
 }));
 

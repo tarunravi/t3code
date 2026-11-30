@@ -13317,8 +13317,6 @@
   "1be1a57dfe38e6b1": "Med Alla konton startar en ny tråd på kontot med mest utrymme och stannar där. Den flyttar till ett annat konto bara när kontot når en användningsgräns. Ett specifikt konto kör alltid modellen.",
   "59feec633f966362": "Alla konton · {count}",
   "b9faa5f1210ab3f1": "Inga modeller än",
-  "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}",
   "6987b61406638446": "Inställningar för {name}",
   "27a1c39fbf87b731": "Vilar: användningsgränsen är nådd",
   "026326a2bb63e5db": "Senaste turen misslyckades",
@@ -13369,5 +13367,10 @@
   "02af338d7b3c0808": "Meddelande till {name}",
   "7ae36ab0326417b1": "{count, plural, one {# resultat} other {# resultat}}",
   "698cfe3475b344f7": "Skal",
-  "8b4eabdfc58b5fa0": "Redigera"
+  "8b4eabdfc58b5fa0": "Redigera",
+  "bb0c0f0bf5d58e6e": "Karaktär",
+  "03be9fa722cec385": "{name}s karaktär",
+  "462a25bf03be86f3": "{name} är i röstläge.",
+  "83e2b5d2cbb53ad7": "Arbetade i {seconds} s",
+  "0b80f8bd3c21badb": "{count, plural, one {# steg} other {# steg}}"
 }

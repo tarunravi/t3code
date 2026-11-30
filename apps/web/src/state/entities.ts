@@ -32,6 +32,7 @@ import type {
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { isBotProject, isBotThread } from "./botOwned";
 import { environmentProjects } from "./projects";
 import { environmentPresentations } from "./presentation";
 import { environmentServerConfigsAtom } from "./server";
@@ -104,6 +105,28 @@ export function useProjects(): ReadonlyArray<EnvironmentProject> {
   return useAtomValue(environmentProjects.projectsAtom);
 }
 
+/** Keeps an array's identity while its elements stay the same, so readers do not re-render. */
+function stableFilter<T>(predicate: (value: T) => boolean) {
+  let previous: ReadonlyArray<T> = [];
+  return (values: ReadonlyArray<T>): ReadonlyArray<T> => {
+    const next = values.filter(predicate);
+    if (next.length === values.length) return values;
+    if (arrayElementsEqual(previous, next)) return previous;
+    previous = next;
+    return next;
+  };
+}
+
+const listedProjectsAtom = Atom.map(
+  environmentProjects.projectsAtom,
+  stableFilter<EnvironmentProject>((project) => !isBotProject(project)),
+).pipe(Atom.withLabel("web-listed-projects"));
+
+/** Projects without the bots' own, for lists and pickers; resolve a project by ref with `useProject`. */
+export function useListedProjects(): ReadonlyArray<EnvironmentProject> {
+  return useAtomValue(listedProjectsAtom);
+}
+
 /** Providers are left out; read them with `useEnvironmentProviders()`. */
 export function useServerConfigs() {
   return useAtomValue(environmentPresentations.serverConfigsAtom);
@@ -125,11 +148,17 @@ export function useHiddenThreadKeys(): ReadonlySet<string> {
   return useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
 }
 
-/** Thread shells minus those the tag filter hides, for lists that show threads to the user. */
+const listedVisibleThreadShellsAtom = Atom.map(
+  environmentThreadShells.visibleThreadShellsAtom,
+  stableFilter<EnvironmentThreadShell>((thread) => !isBotThread(thread)),
+).pipe(Atom.withLabel("web-listed-visible-thread-shells"));
+
+/**
+ * Thread shells minus those the tag filter hides and the bots' own, for lists
+ * that show threads to the user.
+ */
 export function useVisibleThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(
-    enabled ? environmentThreadShells.visibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
-  );
+  return useAtomValue(enabled ? listedVisibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM);
 }
 
 export function useAllEnvironmentShellsBootstrapped(): boolean {
@@ -169,8 +198,24 @@ export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThr
 }
 
 /** Every thread shell, held through streaming ticks; see quietThreadShellAtom. */
+const listedQuietThreadShellsAtom = Atom.map(
+  environmentThreadShells.quietThreadShellsAtom,
+  stableFilter<EnvironmentThreadShell>((thread) => !isBotThread(thread)),
+).pipe(Atom.withLabel("web-listed-quiet-thread-shells"));
+
+const quietBotThreadShellsAtom = Atom.map(
+  environmentThreadShells.quietThreadShellsAtom,
+  stableFilter<EnvironmentThreadShell>(isBotThread),
+).pipe(Atom.withLabel("web-quiet-bot-thread-shells"));
+
+/** Quiet shells for lists that arrange threads; the bots' own threads are left out. */
 export function useQuietThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+  return useAtomValue(listedQuietThreadShellsAtom);
+}
+
+/** Quiet shells of the bots' own threads, for the Bots section. */
+export function useQuietBotThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(quietBotThreadShellsAtom);
 }
 
 export function useChildThreadInputs(ref: ScopedThreadRef | null) {

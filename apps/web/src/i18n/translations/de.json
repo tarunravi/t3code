@@ -13310,8 +13310,6 @@
   "1be1a57dfe38e6b1": "Mit „Alle Konten“ startet ein neuer Thread auf dem Konto mit dem meisten Spielraum und bleibt dort. Er wechselt nur zu einem anderen Konto, wenn sein Konto ein Nutzungslimit erreicht. Ein bestimmtes Konto führt das Modell immer aus.",
   "59feec633f966362": "Alle Konten · {count}",
   "b9faa5f1210ab3f1": "Noch keine Modelle",
-  "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}",
   "6987b61406638446": "Einstellungen für {name}",
   "27a1c39fbf87b731": "Pause: Nutzungslimit erreicht",
   "026326a2bb63e5db": "Letzte Runde fehlgeschlagen",
@@ -13362,5 +13360,10 @@
   "02af338d7b3c0808": "Nachricht an {name}",
   "7ae36ab0326417b1": "{count, plural, one {# Ergebnis} other {# Ergebnisse}}",
   "698cfe3475b344f7": "Shell",
-  "8b4eabdfc58b5fa0": "Bearbeiten"
+  "8b4eabdfc58b5fa0": "Bearbeiten",
+  "bb0c0f0bf5d58e6e": "Figur",
+  "03be9fa722cec385": "Figur von {name}",
+  "462a25bf03be86f3": "{name} ist im Sprachmodus.",
+  "83e2b5d2cbb53ad7": "{seconds} s gearbeitet",
+  "0b80f8bd3c21badb": "{count, plural, one {# Schritt} other {# Schritte}}"
 }

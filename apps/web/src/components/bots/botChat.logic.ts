@@ -1,4 +1,5 @@
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import * as DateTime from "effect/DateTime";
 import {
   PROVIDER_DISPLAY_NAMES,
   type OrchestrationV2ProjectedTurnItem,
@@ -39,7 +40,14 @@ export type BotChatEntry =
       readonly text: string;
       readonly streaming: boolean;
     }
-  | { readonly kind: "tools"; readonly id: string; readonly tools: readonly BotChatTool[] }
+  | {
+      readonly kind: "tools";
+      readonly id: string;
+      readonly tools: readonly BotChatTool[];
+      /** When the first step started and the last one finished, in epoch ms; null if unknown. */
+      readonly startedAtMs: number | null;
+      readonly endedAtMs: number | null;
+    }
   | { readonly kind: "helpers"; readonly id: string; readonly helpers: readonly BotChatHelper[] }
   | {
       readonly kind: "notice";
@@ -85,21 +93,30 @@ function stringify(value: unknown): string | null {
   }
 }
 
-/** Text a tool returned, from MCP's `{ content: [{ type: "text", text }] }` or a plain value. */
+/** The text parts of MCP or ACP tool content: `{ text }` or `{ content: { text } }`. */
+function contentText(parts: readonly unknown[]): string {
+  return parts
+    .flatMap((part: unknown) => {
+      if (typeof part !== "object" || part === null) return [];
+      const text = (part as { text?: unknown }).text;
+      if (typeof text === "string") return [text];
+      const inner = (part as { content?: { text?: unknown } }).content?.text;
+      return typeof inner === "string" ? [inner] : [];
+    })
+    .join("\n");
+}
+
+/** Text a tool returned, from MCP's `{ content: [{ type: "text", text }] }`, ACP content or a plain value. */
 function toolOutputText(output: unknown): string | null {
   if (typeof output === "string") return output;
+  if (Array.isArray(output)) {
+    const text = contentText(output);
+    if (text !== "") return text;
+  }
   if (typeof output === "object" && output !== null && "content" in output) {
     const content = (output as { readonly content: unknown }).content;
     if (Array.isArray(content)) {
-      const text = content
-        .flatMap((part: unknown) =>
-          typeof part === "object" &&
-          part !== null &&
-          typeof (part as { text?: unknown }).text === "string"
-            ? [(part as { text: string }).text]
-            : [],
-        )
-        .join("\n");
+      const text = contentText(content);
       if (text !== "") return text;
     }
   }
@@ -111,6 +128,26 @@ function toolDisplayName(name: string): string {
   const mcp = /^mcp__(.+?)__(.+)$/u.exec(name);
   if (mcp === null) return name;
   return `${mcp[1]!.replace(/[-_]+/gu, " ")} ${mcp[2]!.replace(/_+/gu, " ")}`;
+}
+
+/** The last part of a path, so a tool line names `module0.ts` rather than the whole path. */
+function baseName(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/u, "");
+  return trimmed.slice(Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1) || path;
+}
+
+const INPUT_SUMMARY_KEYS = ["file_path", "filePath", "path", "command", "pattern", "query", "url"];
+
+/** What a tool was pointed at, from its input: a file name, a command or a query. */
+function inputSummary(input: unknown): string | null {
+  if (typeof input !== "object" || input === null) return null;
+  const record = input as Record<string, unknown>;
+  for (const key of INPUT_SUMMARY_KEYS) {
+    const value = record[key];
+    if (typeof value !== "string" || value.trim() === "") continue;
+    return key.toLowerCase().includes("path") ? baseName(value) : oneLine(value, 48);
+  }
+  return null;
 }
 
 function toolNameOf(item: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>) {
@@ -151,7 +188,7 @@ function botChatTool(item: OrchestrationV2TurnItem): BotChatTool | null {
         id: item.id,
         kind: "edit",
         name: null,
-        result: counts === "" ? item.fileName : `${item.fileName} ${counts}`,
+        result: counts === "" ? baseName(item.fileName) : `${baseName(item.fileName)} ${counts}`,
         count: null,
         detail: item.diffStr ?? null,
         state,
@@ -192,7 +229,10 @@ function botChatTool(item: OrchestrationV2TurnItem): BotChatTool | null {
         id: item.id,
         kind: "tool",
         name: toolNameOf(item),
-        result: output === null ? "" : oneLine(lastLine(output) || output),
+        // What the tool was pointed at reads better than its output's last line (a read's file
+        // contents); a tool without a target shows its result.
+        result:
+          inputSummary(item.input) ?? (output === null ? "" : oneLine(lastLine(output) || output)),
         count: null,
         detail: [input, output].filter((part) => part !== null).join("\n\n") || null,
         state,
@@ -210,6 +250,26 @@ function helperName(item: Extract<OrchestrationV2TurnItem, { type: "subagent" }>
   return PROVIDER_DISPLAY_NAMES[item.driver] ?? null;
 }
 
+const epochMs = (value: DateTime.Utc | null) =>
+  value === null ? null : DateTime.toEpochMillis(value);
+
+const earliest = (a: number | null, b: number | null) =>
+  a === null ? b : b === null ? a : Math.min(a, b);
+const latest = (a: number | null, b: number | null) =>
+  a === null ? b : b === null ? a : Math.max(a, b);
+
+/**
+ * How long a run of steps worked, in whole seconds; null while a step runs or
+ * the times are unknown. Under a second rounds up, so it never reads 0s.
+ */
+export function workedSeconds(
+  entry: Pick<Extract<BotChatEntry, { kind: "tools" }>, "tools" | "startedAtMs" | "endedAtMs">,
+): number | null {
+  if (entry.tools.some((tool) => tool.state === "running")) return null;
+  if (entry.startedAtMs === null || entry.endedAtMs === null) return null;
+  return Math.max(1, Math.round((entry.endedAtMs - entry.startedAtMs) / 1000));
+}
+
 /**
  * The bot conversation as chat entries: the user's messages, the bot's replies,
  * each run of tool calls folded into one block, and each run of helpers into
@@ -224,10 +284,23 @@ export function buildBotChatEntries(
     const tool = botChatTool(item);
     if (tool !== null) {
       const previous = entries.at(-1);
+      const startedAtMs = epochMs(item.startedAt);
+      const endedAtMs = epochMs(item.completedAt);
       if (previous?.kind === "tools") {
-        entries[entries.length - 1] = { ...previous, tools: [...previous.tools, tool] };
+        entries[entries.length - 1] = {
+          ...previous,
+          tools: [...previous.tools, tool],
+          startedAtMs: earliest(previous.startedAtMs, startedAtMs),
+          endedAtMs: latest(previous.endedAtMs, endedAtMs),
+        };
       } else {
-        entries.push({ kind: "tools", id: `tools:${item.id}`, tools: [tool] });
+        entries.push({
+          kind: "tools",
+          id: `tools:${item.id}`,
+          tools: [tool],
+          startedAtMs,
+          endedAtMs,
+        });
       }
       continue;
     }

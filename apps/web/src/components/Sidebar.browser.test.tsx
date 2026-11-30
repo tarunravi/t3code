@@ -31,7 +31,12 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
-import { useProjects, useServerConfigs, useQuietThreadShells } from "../state/entities";
+import {
+  useListedProjects,
+  useProjects,
+  useServerConfigs,
+  useQuietThreadShells,
+} from "../state/entities";
 import {
   useConnectedEnvironmentIds,
   useEnvironmentIdentities,
@@ -118,6 +123,7 @@ describe("sidebar header new thread", () => {
     };
     const startThread = vi.fn().mockResolvedValue(null);
     vi.mocked(useProjects).mockReturnValue(projects);
+    vi.mocked(useListedProjects).mockReturnValue(projects);
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
       activeThread: null,
@@ -175,6 +181,7 @@ describe("sidebar project folder new thread", () => {
     vi.mocked(usePrimaryEnvironmentId).mockReturnValue(primary);
     vi.mocked(useConnectedEnvironmentIds).mockReturnValue([primary, dev1]);
     vi.mocked(useProjects).mockReturnValue([primaryCopy, dev1Copy]);
+    vi.mocked(useListedProjects).mockReturnValue([primaryCopy, dev1Copy]);
     const dev1Thread = makeThreadFixture({
       environmentId: dev1,
       id: ThreadId.make("dev1-thread"),
@@ -219,6 +226,7 @@ describe("sidebar numbered jumps", () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     const web = project("web");
     vi.mocked(useProjects).mockReturnValue([web]);
+    vi.mocked(useListedProjects).mockReturnValue([web]);
     const thread = threadShell(web.id, 0);
     vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
     const threadRef = scopeThreadRef(thread.environmentId, thread.id);
@@ -303,6 +311,7 @@ describe("sidebar project labels for older records", () => {
       const current = threadShell(newer.id, 2);
       const threadRef = scopeThreadRef(older.environmentId, unpinned.id);
       vi.mocked(useProjects).mockReturnValue([older, newer]);
+      vi.mocked(useListedProjects).mockReturnValue([older, newer]);
       vi.mocked(useQuietThreadShells).mockReturnValue([pinned, unpinned, current]);
       vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
       vi.mocked(useHandleNewThread).mockReturnValue({
@@ -342,6 +351,7 @@ describe("sidebar render isolation", () => {
     // A real wall-clock minute tick mid-test re-renders every row and reads as a leak.
     vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
     vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useListedProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -417,6 +427,7 @@ describe("sidebar thread rename", () => {
       vi.mocked(readEnvironmentScope).mockReturnValue(true);
       vi.mocked(useEnvironmentScope).mockReturnValue(true);
       vi.mocked(useProjects).mockReturnValue([activeProject]);
+      vi.mocked(useListedProjects).mockReturnValue([activeProject]);
       vi.mocked(useQuietThreadShells).mockReturnValue([shellTitled("Fix the login redirect")]);
       vi.mocked(useThreadRouteTarget).mockReturnValue({
         kind: "server",
@@ -464,6 +475,7 @@ describe("sidebar thread click", () => {
       threadId: threads[0]!.id,
     };
     vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useListedProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -513,6 +525,7 @@ describe("sidebar thread menu", () => {
     const show = vi.fn().mockResolvedValue(null);
     vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
     vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useListedProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
     vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -575,6 +588,7 @@ describe("sidebar thread menu on a phone", () => {
     const startThread = vi.fn().mockResolvedValue(null);
     vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
     vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useListedProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
     vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -606,6 +620,7 @@ describe("sidebar thread menu on a phone", () => {
   it("closes the sheet when Add project opens the picker, as New thread does", async () => {
     await using _viewport = await usePhoneViewport();
     vi.mocked(useProjects).mockReturnValue([]);
+    vi.mocked(useListedProjects).mockReturnValue([]);
     vi.mocked(useQuietThreadShells).mockReturnValue([]);
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -647,6 +662,7 @@ describe("sidebar selection menu", () => {
     const show = vi.fn().mockResolvedValue(null);
     vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
     vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useListedProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([activeThread, settledThread]);
     vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: settledRef });
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -712,6 +728,7 @@ describe("sidebar settled pagination", () => {
     );
     threads.unshift(threadShell(activeProject.id, 100));
     vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useListedProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useThreadRouteTarget).mockReturnValue({
       kind: "server",
@@ -1111,6 +1128,7 @@ describe("sidebar thread card layout", () => {
       ]),
     );
     vi.mocked(useProjects).mockReturnValue([shortProject, longProject]);
+    vi.mocked(useListedProjects).mockReturnValue([shortProject, longProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(states.map(thread));
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({

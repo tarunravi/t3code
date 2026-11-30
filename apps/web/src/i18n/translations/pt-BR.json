@@ -13310,8 +13310,6 @@
   "1be1a57dfe38e6b1": "Com Todas as contas, uma nova thread começa na conta com mais folga e permanece nela, passando para outra conta só quando a conta atinge um limite de uso. Uma conta específica sempre executa o modelo.",
   "59feec633f966362": "Todas as contas · {count}",
   "b9faa5f1210ab3f1": "Nenhum modelo ainda",
-  "aecba76fd1f9fc10": "Show {name}",
-  "3bfddd583ca00d76": "Hide {name}",
   "6987b61406638446": "Configurações de {name}",
   "27a1c39fbf87b731": "Em pausa: limite de uso atingido",
   "026326a2bb63e5db": "A última rodada falhou",
@@ -13362,5 +13360,10 @@
   "02af338d7b3c0808": "Mensagem para {name}",
   "7ae36ab0326417b1": "{count, plural, one {# resultado} other {# resultados}}",
   "698cfe3475b344f7": "Shell",
-  "8b4eabdfc58b5fa0": "Editar"
+  "8b4eabdfc58b5fa0": "Editar",
+  "bb0c0f0bf5d58e6e": "Personagem",
+  "03be9fa722cec385": "Personagem de {name}",
+  "462a25bf03be86f3": "{name} está no modo de voz.",
+  "83e2b5d2cbb53ad7": "Trabalhou por {seconds}s",
+  "0b80f8bd3c21badb": "{count, plural, one {# etapa} other {# etapas}}"
 }
