@@ -26,7 +26,7 @@ Open the pairing URL the server prints (`http://localhost:5733/pair#token=...`).
 - serves their avatars from the bundled library, nothing to copy,
 - downloads Live2D Cubism Core once from `cubism.live2d.com` into `<T3 home>/bots/.cubism/`.
 
-Then set up a coding agent if T3 did not find one: Settings, Providers, Add provider (Grok is off on a fresh install; pick Grok and it uses the Grok CLI on your PATH). Lumi's and Kai's threads switch to it the next time the page loads, as long as you have not messaged them yet.
+Then add the Grok provider: Settings, Providers, Add provider, Grok (it is off on a fresh install and uses the Grok CLI on your PATH). Lumi and Kai run on Grok 4.7 there.
 
 For a built server instead of dev mode:
 
@@ -45,7 +45,9 @@ node apps/server/dist/bin.mjs serve --port 3773
 
 ## Models
 
-A bot's thread uses, in order: the bot's preferred model (bot settings), the server's default model, then the text-generation model. On a fresh install where that provider is not set up (for example Codex with no CLI), an unstarted bot thread moves to the first usable provider, Grok first. You can change it any time in the composer's model picker or the bot's settings.
+Lumi and Kai are seeded with the preferred model `grok-4.7` (Grok 4.7) on the `grok` provider, normal speed, so they do not use the Grok CLI's own default model. Add the Grok provider (Settings, Providers, Add provider, Grok) for them to run. Change it any time in the bot's settings or the composer's model picker. Bots seeded before this change keep their old setting.
+
+A bot with no preferred model uses, in order: the server's default model, then the text-generation model. If that provider is not set up (for example Codex with no CLI), an unstarted bot thread moves to the first usable provider, Grok first.
 
 ## Settings
 
