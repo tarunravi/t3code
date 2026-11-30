@@ -7,7 +7,7 @@ import { Input } from "~/components/ui/input";
 import { saveBotSettings, type BotCard } from "./botRegistry.ts";
 
 /**
- * Preferred model, daily token cap and Cubism model path for one bot. Empty
+ * Preferred model, daily token cap, Cubism model path and voice for one bot. Empty
  * fields clear the setting. Saved with `PATCH /api/bots/<handle>`.
  */
 export function BotSettingsForm(props: { readonly bot: BotCard; readonly onDone: () => void }) {
@@ -17,6 +17,7 @@ export function BotSettingsForm(props: { readonly bot: BotCard; readonly onDone:
   const [model, setModel] = useState(bot.preferredModel?.model ?? "");
   const [cap, setCap] = useState(bot.dailyTokenCap === null ? "" : String(bot.dailyTokenCap));
   const [modelPath, setModelPath] = useState(bot.configuredModelPath ?? "");
+  const [voice, setVoice] = useState(bot.configuredVoice ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -37,6 +38,7 @@ export function BotSettingsForm(props: { readonly bot: BotCard; readonly onDone:
       preferredModel: hasModel ? { instanceId: instanceId.trim(), model: model.trim() } : null,
       dailyTokenCap: parsedCap,
       modelPath: modelPath.trim() === "" ? null : modelPath.trim(),
+      voice: voice.trim() === "" ? null : voice.trim().toLowerCase(),
     });
     setSaving(false);
     if (failure !== null) {
@@ -90,6 +92,15 @@ export function BotSettingsForm(props: { readonly bot: BotCard; readonly onDone:
           value={modelPath}
           placeholder={bot.modelPath ?? "avatar/model/model3.json"}
           onChange={(event) => setModelPath(event.currentTarget.value)}
+        />
+      </label>
+      <label className="flex flex-col gap-0.5">
+        <span className="text-muted-foreground">{gt("Voice")}</span>
+        <Input
+          size="compact"
+          value={voice}
+          placeholder={bot.voice ?? "ara"}
+          onChange={(event) => setVoice(event.currentTarget.value)}
         />
       </label>
       {error === null ? null : <p className="text-destructive">{error}</p>}
