@@ -50,6 +50,7 @@ export interface BotSettingsInput {
   readonly preferredModel?: { readonly instanceId: string; readonly model: string } | null;
   readonly dailyTokenCap?: number | null;
   readonly modelPath?: string | null;
+  readonly main?: true;
 }
 
 /** `PATCH /api/bots/<handle>`. Resolves to an error message, or null when saved. */
@@ -75,6 +76,21 @@ export async function saveBotSettings(
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/** `POST /api/bots/<handle>/threads`. Resolves to the new thread id, or null on failure. */
+export async function startBotThread(handle: string): Promise<string | null> {
+  try {
+    const response = await fetch(
+      resolvePrimaryEnvironmentHttpUrl(`/api/bots/${encodeURIComponent(handle)}/threads`),
+      { method: "POST", credentials: "include" },
+    );
+    if (!response.ok) return null;
+    const body = (await response.json()) as { threadId?: string };
+    return body.threadId ?? null;
+  } catch {
+    return null;
   }
 }
 

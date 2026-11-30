@@ -181,6 +181,15 @@ describe("seeded bots and settings", () => {
         );
         assert.strictEqual((yield* Ref.get(switched)).length, 1);
         assert.strictEqual((yield* store.getByHandle("kai"))?.dailyTokenCap, null);
+
+        yield* BotRuntime.updateBotSettings(kai, { main: true }).pipe(Effect.provide(deps));
+        assert.strictEqual((yield* store.getByHandle("kai"))?.main, true);
+        assert.strictEqual((yield* store.getByHandle("lumi"))?.main, false);
+
+        const extra = yield* BotRuntime.createBotThread(kai).pipe(Effect.provide(deps));
+        assert.isTrue(extra.startsWith(`bot-thread:${kai.id}:`));
+        const kaiThreads = (yield* Ref.get(threads)).filter((row) => row.botId === kai.id);
+        assert.strictEqual(kaiThreads.length, 2);
       }),
     );
   });

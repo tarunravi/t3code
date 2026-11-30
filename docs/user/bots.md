@@ -8,6 +8,16 @@ Lumi and Kai are created when the server starts. Lumi is the main bot. Each gets
 - `MEMORY.md` is durable memory. Topics and playbooks are `topics/*.md` and `playbooks/*.md`.
 - `avatar/model/model3.json` is the default Live2D model for Lumi and Kai. It is not included. Set `modelPath` on the bot, or `T3_BOT_AVATAR_MODEL_<HANDLE>` (for example `T3_BOT_AVATAR_MODEL_KAI`), to point at another `model3.json` under that bot's `avatar/` directory. A custom `modelPath` wins over the environment variable. Other bots have no default model.
 
+## The bot view
+
+The top of the sidebar is a row of bots. The star marks the parent bot, the main VTuber (Lumi by default). Hover another bot and press its star to move the parent there (`PATCH /api/bots/<handle>` with `{"main":true}`).
+
+- Pick a bot to open its own thread. The thread list below then shows only that bot's threads. "All" shows every thread again.
+- The plus button starts another thread for the picked bot (`POST /api/bots/<handle>/threads`, scope `orchestration:operate`).
+- On a bot's thread, the microphone button in the avatar dock switches to voice mode. The avatar fills the conversation area with the bot's latest line as a caption, and the composer stays below, so its microphone or the keyboard talks to the bot. "Show chat" brings back the chat with the avatar beside it. The choice is remembered.
+
+Voice mode does not speak replies aloud yet; lip sync is still a stub.
+
 ## Bot settings
 
 Three settings can change without touching `bots.sqlite`: `preferredModel`, `dailyTokenCap` and `modelPath`.
