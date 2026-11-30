@@ -18,10 +18,27 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as BotAvatarFiles from "./BotAvatarFiles.ts";
 import * as BotRuntime from "./BotRuntime.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BotStore from "./BotStore.ts";
 import * as BotVoice from "./BotVoice.ts";
 
-const presentBot = (bot: BotStore.StoredBot) => ({
+/** The bot card, with the model its threads run on now and the one the bot defaults give it. */
+const presentBot = Effect.fn("BotHttp.presentBot")(function* (bot: BotStore.StoredBot) {
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+  const effective = yield* BotRuntime.botModelSelection(bot, settings);
+  const fallback =
+    bot.preferredModel === null
+      ? effective
+      : yield* BotRuntime.botModelSelection({ preferredModel: null }, settings);
+  return {
+    ...botCard(bot),
+    effectiveModel: { instanceId: effective.instanceId, model: effective.model },
+    /** What the bot runs on without a model of its own. */
+    defaultModel: { instanceId: fallback.instanceId, model: fallback.model },
+  };
+});
+
+const botCard = (bot: BotStore.StoredBot) => ({
   id: bot.id,
   handle: bot.handle,
   name: bot.name,
@@ -84,14 +101,17 @@ const handle = Effect.gen(function* () {
       Effect.ignore,
     );
     const bots = yield* store.list();
-    return yield* HttpServerResponse.json({ bots: bots.map(presentBot) }, { headers: NO_STORE });
+    return yield* HttpServerResponse.json(
+      { bots: yield* Effect.forEach(bots, presentBot) },
+      { headers: NO_STORE },
+    );
   }
   const bot = yield* store.getByHandle(route.handle);
   if (bot === null) {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
   if (route.kind === "bot") {
-    return yield* HttpServerResponse.json({ bot: presentBot(bot) }, { headers: NO_STORE });
+    return yield* HttpServerResponse.json({ bot: yield* presentBot(bot) }, { headers: NO_STORE });
   }
   if (
     route.kind === "threads" ||
@@ -163,7 +183,7 @@ const patchSettings = Effect.gen(function* () {
   if (updated === null) {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
-  return yield* HttpServerResponse.json({ bot: presentBot(updated) }, { headers: NO_STORE });
+  return yield* HttpServerResponse.json({ bot: yield* presentBot(updated) }, { headers: NO_STORE });
 });
 
 /**
@@ -194,7 +214,7 @@ const createBot = Effect.gen(function* () {
     );
   }
   return yield* HttpServerResponse.json(
-    { bot: presentBot(bot) },
+    { bot: yield* presentBot(bot) },
     { status: 201, headers: NO_STORE },
   );
 });

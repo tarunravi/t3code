@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ServerSettings from "../serverSettings.ts";
 import * as BotMemory from "./BotMemory.ts";
 import * as BotStore from "./BotStore.ts";
 import { BotDailyTokenCapError, capSpentKey, nextUsageDayStart, usageDay } from "./BotUsage.ts";
@@ -31,6 +32,19 @@ export class BotTurnContext extends Context.Service<
 const make = Effect.gen(function* () {
   const store = yield* BotStore.BotStore;
   const memory = yield* BotMemory.BotMemory;
+  const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+
+  /** Tells the bot which models Settings → Bots lets it delegate to; null when any model is fine. */
+  const subagentModelsNote = Effect.fn("BotTurnContext.subagentModelsNote")(function* () {
+    if (settingsService._tag === "None") return null;
+    const settings = yield* settingsService.value.getSettings.pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    const allowed = settings?.bots.subagentModels ?? null;
+    if (allowed === null) return null;
+    const list = allowed.map((entry) => `${entry.instanceId}/${entry.model}`).join(", ");
+    return `Delegate subagent work only to these provider instance/model pairs: ${list || "none"}.`;
+  });
 
   const botFor = Effect.fn("BotTurnContext.botFor")(function* (
     thread: Pick<OrchestrationV2AppThread, "id" | "managedByBotId">,
@@ -51,11 +65,12 @@ const make = Effect.gen(function* () {
     const sealed = bot.sealed
       ? `This bot is sealed. Use only these tools: ${(bot.toolAllowlist ?? []).join(", ") || "none"}.`
       : null;
+    const subagents = yield* subagentModelsNote();
     return [
       {
         key: `bot_persona_${bot.id}`,
         updatedAt: bot.updatedAt,
-        text: [body, sealed].filter((part) => part !== null).join("\n\n"),
+        text: [body, sealed, subagents].filter((part) => part !== null).join("\n\n"),
       },
     ];
   });

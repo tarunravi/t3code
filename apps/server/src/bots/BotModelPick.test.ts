@@ -1,7 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ModelSelection,
+  type ServerProvider,
+} from "@t3tools/contracts";
 
-import { firstUsableSelection } from "./BotRuntime.ts";
+import { firstUsableSelection, resolveBotModelSelection } from "./BotRuntime.ts";
 
 type Model = ServerProvider["models"][number];
 const model = (slug: string, extra: Partial<Model> = {}): Model => ({
@@ -53,5 +59,104 @@ describe("a fresh install's bot model", () => {
 
   it("is null when nothing is usable yet", () => {
     assert.isNull(firstUsableSelection([provider("codex", { enabled: false })]));
+  });
+});
+
+describe("bot model order", () => {
+  const select = (instanceId: string, model: string): ModelSelection => ({
+    instanceId: ProviderInstanceId.make(instanceId),
+    model,
+  });
+  const NOW = Date.parse("2026-11-30T12:00:00.000Z");
+  const outOfQuota = {
+    usageLimits: {
+      windows: [{ id: "weekly", label: "Weekly", usedPercent: 100, resetsAt: null }],
+    },
+  } as unknown as Partial<ServerProvider>;
+  const settings = (
+    bots: Partial<typeof DEFAULT_SERVER_SETTINGS.bots>,
+    defaultModel = select("codex", "codex-a"),
+  ) => ({
+    ...DEFAULT_SERVER_SETTINGS,
+    defaultModelSelection: defaultModel,
+    bots: { ...DEFAULT_SERVER_SETTINGS.bots, ...bots },
+  });
+  const pick = (
+    preferredModel: { instanceId: string; model: string } | null,
+    botSettings: ReturnType<typeof settings>,
+    providers: ReadonlyArray<ServerProvider>,
+  ) =>
+    resolveBotModelSelection({
+      bot: { preferredModel },
+      settings: botSettings,
+      providers,
+      now: NOW,
+    });
+
+  const everyone = [provider("grok"), provider("claude"), provider("codex"), provider("cursor")];
+
+  it("takes the bot's own model first", () => {
+    assert.deepStrictEqual(
+      pick(
+        { instanceId: "grok", model: "grok-a" },
+        settings({ parentModelSelection: select("claude", "claude-a") }),
+        everyone,
+      ),
+      select("grok", "grok-a"),
+    );
+  });
+
+  it("then the bot parent model", () => {
+    assert.deepStrictEqual(
+      pick(null, settings({ parentModelSelection: select("claude", "claude-a") }), everyone),
+      select("claude", "claude-a"),
+    );
+  });
+
+  it("then the first usable fallback when the parent is unusable or out of quota", () => {
+    const chain = settings({
+      parentModelSelection: select("claude", "claude-a"),
+      fallbackModelSelections: [select("cursor", "cursor-a"), select("grok", "grok-a")],
+    });
+    assert.deepStrictEqual(
+      pick(null, chain, [
+        provider("claude", outOfQuota),
+        provider("cursor", { enabled: false }),
+        provider("grok"),
+        provider("codex"),
+      ]),
+      select("grok", "grok-a"),
+    );
+    // An unusable bot pin gives way to the same chain.
+    assert.deepStrictEqual(
+      pick({ instanceId: "claude", model: "claude-a" }, chain, [
+        provider("claude", { auth: { status: "unauthenticated" } }),
+        provider("cursor"),
+      ]),
+      select("cursor", "cursor-a"),
+    );
+  });
+
+  it("then the default new-thread selection, then the first usable provider", () => {
+    const chain = settings({ parentModelSelection: select("claude", "claude-a") });
+    assert.deepStrictEqual(
+      pick(null, chain, [provider("claude", { enabled: false }), provider("codex")]),
+      select("codex", "codex-a"),
+    );
+    assert.deepStrictEqual(
+      pick(null, chain, [
+        provider("claude", { enabled: false }),
+        provider("codex", { installed: false, status: "error" }),
+        provider("cursor"),
+      ]),
+      select("cursor", "cursor-b"),
+    );
+  });
+
+  it("keeps the first candidate while providers are still being checked", () => {
+    assert.deepStrictEqual(
+      pick(null, settings({ parentModelSelection: select("claude", "claude-a") }), []),
+      select("claude", "claude-a"),
+    );
   });
 });

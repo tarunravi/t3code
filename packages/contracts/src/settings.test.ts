@@ -29,6 +29,7 @@ import {
   ServerSettingsPatch,
   withIdleCompaction,
 } from "./settings.ts";
+import { botSubagentModelAllowed, DEFAULT_BOT_MODEL_SETTINGS } from "./botSettings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
@@ -711,5 +712,57 @@ describe("server model preferences", () => {
     const input = { favorites: [], providerModelPreferences: {} };
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
+  });
+});
+
+describe("bot model settings", () => {
+  it("defaults to no parent, no fallbacks, and any subagent model", () => {
+    expect(decodeServerSettings({}).bots).toEqual(DEFAULT_BOT_MODEL_SETTINGS);
+    expect(DEFAULT_BOT_MODEL_SETTINGS).toEqual({
+      parentModelSelection: null,
+      fallbackModelSelections: [],
+      subagentModels: null,
+    });
+    expect(
+      botSubagentModelAllowed(DEFAULT_BOT_MODEL_SETTINGS, { instanceId: "grok", model: "x" }),
+    ).toBe(true);
+  });
+
+  it("decodes a parent model, an ordered fallback chain, and an allow-list", () => {
+    const bots = decodeServerSettings({
+      bots: {
+        parentModelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+        fallbackModelSelections: [
+          { instanceId: "codex", model: "gpt-6.2" },
+          { provider: "grok", model: "grok-4.7" },
+        ],
+        subagentModels: [{ instanceId: "codex", model: " gpt-6.2 " }],
+      },
+    }).bots;
+    expect(bots.parentModelSelection).toEqual({
+      instanceId: "claudeAgent",
+      model: "claude-opus-5-5",
+    });
+    expect(bots.fallbackModelSelections.map((entry) => entry.instanceId)).toEqual([
+      "codex",
+      "grok",
+    ]);
+    expect(bots.subagentModels).toEqual([{ instanceId: "codex", model: "gpt-6.2" }]);
+    expect(botSubagentModelAllowed(bots, { instanceId: "codex", model: "gpt-6.2" })).toBe(true);
+    expect(botSubagentModelAllowed(bots, { instanceId: "grok", model: "grok-4.7" })).toBe(false);
+  });
+
+  it("refuses an allow-list entry without a model", () => {
+    expect(() =>
+      decodeServerSettings({ bots: { subagentModels: [{ instanceId: "codex", model: "" }] } }),
+    ).toThrow();
+  });
+
+  it("accepts a whole bot settings value in a patch", () => {
+    expect(
+      decodeServerSettingsPatch({
+        bots: { parentModelSelection: { instanceId: "grok", model: "grok-4.7" } },
+      }).bots?.fallbackModelSelections,
+    ).toEqual([]);
   });
 });

@@ -65,6 +65,7 @@ import {
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
   resolveProjectProviderInstanceEnabled,
+  botSubagentModelAllowed,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
@@ -2889,6 +2890,10 @@ const make = Effect.gen(function* () {
       );
       const inherited = parent?.thread.modelSelection;
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+      // A bot's thread may only delegate to the models Settings → Bots allows.
+      const botAllowsModel = (instanceId: string, model: string) =>
+        parent?.thread.managedByBotId === undefined ||
+        botSubagentModelAllowed(settings.bots, { instanceId, model });
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -2921,8 +2926,14 @@ const make = Effect.gen(function* () {
               (favorite) =>
                 favorite.provider === provider.instanceId && favorite.model === model.slug,
             );
+          const capabilityProvider = {
+            ...provider,
+            models: provider.models.filter((model) =>
+              botAllowsModel(provider.instanceId, model.slug),
+            ),
+          };
           const { listed, omitted } = listCapabilityModels({
-            provider,
+            provider: capabilityProvider,
             preferences: settings.providerModelPreferences?.[provider.instanceId],
             searchTerms,
             isPinned: (model) =>
@@ -2950,9 +2961,15 @@ const make = Effect.gen(function* () {
             provider.supportedRuntimeModes.length === 0
               ? {}
               : { runtimeModes: [...provider.supportedRuntimeModes] }),
-            canRunChildTask: constraints.length === 0,
-            canRunCrossProviderChildTask: constraints.length === 0,
-            constraints: [...constraints],
+            canRunChildTask: constraints.length === 0 && capabilityProvider.models.length > 0,
+            canRunCrossProviderChildTask:
+              constraints.length === 0 && capabilityProvider.models.length > 0,
+            constraints: [
+              ...constraints,
+              ...(capabilityProvider.models.length === 0 && provider.models.length > 0
+                ? ["Settings → Bots allows this bot no models on this provider."]
+                : []),
+            ],
           };
         }),
         features: {
@@ -3025,6 +3042,20 @@ const make = Effect.gen(function* () {
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
+      if (!isRetryOfAcceptedDelegation && parent.thread.managedByBotId !== undefined) {
+        const { bots } = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+        );
+        if (!botSubagentModelAllowed(bots, target.modelSelection)) {
+          const allowed = (bots.subagentModels ?? [])
+            .map((entry) => `${entry.instanceId}/${entry.model}`)
+            .join(", ");
+          return yield* failure(
+            "invalid_request",
+            `This bot may delegate only to the models Settings → Bots allows: ${allowed || "none"}. Pick one of them in target.`,
+          );
+        }
+      }
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,

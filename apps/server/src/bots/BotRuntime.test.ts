@@ -30,6 +30,8 @@ const layerTest = Layer.mergeAll(
   ServerConfig.layerTest("/tmp", { prefix: "t3-bot-runtime-" }),
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
+const opus = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+
 describe("Lumi's main thread", () => {
   it.layer(layerTest)("startup", (it) => {
     it.effect("creates one thread through thread.create and remembers its id", () =>
@@ -79,7 +81,10 @@ describe("Lumi's main thread", () => {
               }),
           }),
           Layer.mock(ServerSettings.ServerSettingsService)({
-            getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+            getSettings: Effect.succeed({
+              ...DEFAULT_SERVER_SETTINGS,
+              bots: { ...DEFAULT_SERVER_SETTINGS.bots, parentModelSelection: opus },
+            }),
           }),
         );
         const first = yield* BotRuntime.ensureMainThread().pipe(Effect.provide(deps));
@@ -87,15 +92,13 @@ describe("Lumi's main thread", () => {
         assert.strictEqual(first, second);
         assert.strictEqual(yield* Ref.get(creates), 1);
         const row = yield* Ref.get(created);
-        assert.deepStrictEqual(row?.modelSelection, {
-          instanceId: ProviderInstanceId.make("grok"),
-          model: "grok-4.7",
-        });
+        // A new seed has no pin of its own and follows the bot parent model.
+        assert.deepStrictEqual(row?.modelSelection, opus);
         const store = yield* BotStore.BotStore;
         const lumi = yield* store.getByHandle("lumi");
         assert.ok(lumi);
         assert.strictEqual(lumi.modelPath, null);
-        assert.deepStrictEqual(lumi.preferredModel, { instanceId: "grok", model: "grok-4.7" });
+        assert.strictEqual(lumi.preferredModel, null);
         assert.strictEqual(lumi.mainThreadId, first);
         assert.strictEqual(lumi.projectId, projectId);
         assert.strictEqual(
@@ -198,14 +201,22 @@ describe("seeded bots and settings", () => {
 describe("bot model selection", () => {
   const grok = { instanceId: ProviderInstanceId.make("grok"), model: "grok-4.7" };
 
-  it.effect("uses the bot's preferredModel, then the server default, then text generation", () =>
+  it.effect("uses the bot's preferredModel, then the bot parent, then the server default", () =>
     Effect.gen(function* () {
+      const withParent = {
+        ...DEFAULT_SERVER_SETTINGS,
+        bots: { ...DEFAULT_SERVER_SETTINGS.bots, parentModelSelection: opus },
+      };
       assert.deepStrictEqual(
         yield* BotRuntime.botModelSelection(
           { preferredModel: { instanceId: "grok", model: "grok-4.7" } },
-          DEFAULT_SERVER_SETTINGS,
+          withParent,
         ),
         grok,
+      );
+      assert.deepStrictEqual(
+        yield* BotRuntime.botModelSelection({ preferredModel: null }, withParent),
+        opus,
       );
       assert.deepStrictEqual(
         yield* BotRuntime.botModelSelection(
@@ -220,6 +231,77 @@ describe("bot model selection", () => {
       );
     }),
   );
+});
+
+describe("seeded model migration", () => {
+  const legacy = { instanceId: "grok", model: "grok-4.7" };
+  const deps = Layer.mergeAll(
+    Layer.mock(Orchestrator.OrchestratorV2)({
+      dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] }),
+      findManagedBotThreadId: () => Effect.succeed(null),
+      findThread: () => Effect.succeed(null),
+    }),
+    Layer.mock(ProjectService.ProjectService)({
+      bootstrap: (input) =>
+        Effect.succeed({ created: true, project: { id: input.projectId } as Project }),
+    }),
+    Layer.mock(ServerSettings.ServerSettingsService)({
+      getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+    }),
+  );
+  const oldSeed = (handle: "lumi" | "kai", preferredModel: typeof legacy | null) =>
+    Effect.gen(function* () {
+      const store = yield* BotStore.BotStore;
+      return yield* store.create({
+        handle,
+        name: handle,
+        rolePrompt: "",
+        main: handle === "lumi",
+        character: handle,
+        memoryRoot: `/tmp/t3-bot-migration/${handle}`,
+        preferredModel,
+      });
+    });
+
+  it.layer(layerTest)("an untouched Grok seed", (it) => {
+    it.effect("is cleared once, and a later re-pick of Grok stays", () =>
+      Effect.gen(function* () {
+        const store = yield* BotStore.BotStore;
+        yield* oldSeed("lumi", legacy);
+        yield* oldSeed("kai", { instanceId: "codex", model: "gpt-6.2" });
+        yield* BotRuntime.ensureSeededBots().pipe(Effect.provide(deps));
+        const lumi = yield* store.getByHandle("lumi");
+        assert.strictEqual(lumi?.preferredModel, null);
+        // Kai's model is not the seed value, so it is the user's and stays.
+        assert.deepStrictEqual((yield* store.getByHandle("kai"))?.preferredModel, {
+          instanceId: "codex",
+          model: "gpt-6.2",
+        });
+        assert.ok(lumi);
+        yield* BotRuntime.updateBotSettings(lumi, { preferredModel: legacy }).pipe(
+          Effect.provide(deps),
+        );
+        yield* BotRuntime.ensureSeededBots().pipe(Effect.provide(deps));
+        assert.deepStrictEqual((yield* store.getByHandle("lumi"))?.preferredModel, legacy);
+      }),
+    );
+  });
+
+  it.layer(layerTest)("an edited Grok pick", (it) => {
+    it.effect("is kept when the user saved that model", () =>
+      Effect.gen(function* () {
+        const store = yield* BotStore.BotStore;
+        const lumi = yield* oldSeed("lumi", legacy);
+        yield* store.writeJsonSetting(BotRuntime.preferredModelEditedKey(lumi.id), true);
+        yield* BotRuntime.ensureSeededBots().pipe(Effect.provide(deps));
+        assert.deepStrictEqual((yield* store.getByHandle("lumi"))?.preferredModel, legacy);
+        assert.strictEqual(
+          yield* store.readJsonSetting(BotRuntime.seededModelMigrationKey(lumi.id)),
+          "kept",
+        );
+      }),
+    );
+  });
 });
 
 describe("bot turn billing", () => {

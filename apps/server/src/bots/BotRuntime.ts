@@ -9,12 +9,13 @@ import {
   type ServerProvider,
   type ServerSettings as ServerSettingsShape,
 } from "@t3tools/contracts";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { exhaustedUsageWindow, resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
@@ -32,7 +33,13 @@ import { recordCompletedTurn } from "./BotUsage.ts";
 import type { TurnTokenCounts } from "@t3tools/bots/policy";
 import { normalizeColor, normalizeShape } from "@t3tools/bots/look";
 import { handleFromName, type BotSettingsPatch, type NewBotInput } from "@t3tools/bots/settings";
-import { botMemory, customRolePrompt, SEEDED_BOTS, type SeededBot } from "./mainBot.ts";
+import {
+  botMemory,
+  customRolePrompt,
+  LEGACY_SEEDED_BOT_MODEL,
+  SEEDED_BOTS,
+  type SeededBot,
+} from "./mainBot.ts";
 
 const databasePath = (baseDir: string, join: (left: string, ...rest: string[]) => string) =>
   join(baseDir, "bots", "bots.sqlite");
@@ -53,12 +60,50 @@ const writeStarterMemory = Effect.fn("BotRuntime.writeStarterMemory")(function* 
   );
 });
 
+/** Set once a bot's seeded-model migration has run, so a later re-pick of the same model stays. */
+export const seededModelMigrationKey = (botId: string) => `seeded-model-migration:${botId}`;
+/** Set whenever the user saves a preferred model, so the migration never clears their pick. */
+export const preferredModelEditedKey = (botId: string) => `preferred-model-edited:${botId}`;
+
+/**
+ * One time per seeded bot: older builds pinned Lumi and Kai to Grok 4.7. While
+ * the bot still holds exactly that value and nothing records a user edit, the
+ * pin is cleared so the bot follows Settings → Bots. A user who explicitly
+ * re-picked Grok 4.7 on an older build is indistinguishable from the seed.
+ */
+const clearLegacySeededModel = Effect.fn("BotRuntime.clearLegacySeededModel")(function* (
+  bot: BotStore.StoredBot,
+) {
+  const store = yield* BotStore.BotStore;
+  if ((yield* store.readJsonSetting(seededModelMigrationKey(bot.id))) !== null) return bot;
+  const edited = (yield* store.readJsonSetting(preferredModelEditedKey(bot.id))) !== null;
+  const seeded =
+    bot.preferredModel?.instanceId === LEGACY_SEEDED_BOT_MODEL.instanceId &&
+    bot.preferredModel.model === LEGACY_SEEDED_BOT_MODEL.model;
+  const cleared = seeded && !edited ? yield* store.update(bot.id, { preferredModel: null }) : null;
+  yield* store.writeJsonSetting(
+    seededModelMigrationKey(bot.id),
+    cleared === null ? "kept" : "cleared",
+  );
+  if (cleared === null) return bot;
+  yield* syncBotThreadModel(cleared).pipe(
+    Effect.tapCause((cause) =>
+      Effect.logWarning(`${bot.name}'s thread did not follow the bot defaults.`, { cause }),
+    ),
+    Effect.ignore,
+  );
+  yield* Effect.logInfo("Cleared a seeded bot's Grok pin; it follows the bot defaults now.", {
+    bot: bot.handle,
+  });
+  return cleared;
+});
+
 const ensureSeededBot = Effect.fn("BotRuntime.ensureSeededBot")(function* (seed: SeededBot) {
   const store = yield* BotStore.BotStore;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const existing = yield* store.getByHandle(seed.handle);
-  if (existing !== null) return existing;
+  if (existing !== null) return yield* clearLegacySeededModel(existing);
   const root = path.join(config.baseDir, "bots", seed.handle);
   const bot = yield* store
     .create({
@@ -70,7 +115,6 @@ const ensureSeededBot = Effect.fn("BotRuntime.ensureSeededBot")(function* (seed:
       memoryRoot: root,
       dailyTokenCap: null,
       sealed: false,
-      preferredModel: { ...seed.preferredModel },
     })
     .pipe(Effect.catchTags({ BotHandleTakenError: () => Effect.succeed(null) }));
   // A concurrent request seeded it first.
@@ -132,37 +176,77 @@ const providerUsable = (providers: ReadonlyArray<ServerProvider>, selection: Mod
   return provider !== undefined && usableProvider(provider);
 };
 
+/** A usable provider whose usage window for this model is not used up. */
+const selectionUsable = (
+  providers: ReadonlyArray<ServerProvider>,
+  selection: ModelSelection,
+  now: number,
+) => {
+  const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
+  return (
+    provider !== undefined &&
+    usableProvider(provider) &&
+    !exhaustedUsageWindow(provider, now, selection.model)
+  );
+};
+
+type BotModelSettingsInput = Pick<
+  ServerSettingsShape,
+  "bots" | "defaultModelSelection" | "fallbackModelSelection" | "textGenerationModelSelection"
+>;
+
 /**
- * Order: the bot's `preferredModel`, the server default (with the composer's
- * usage-window fallback), then the text-generation selection. A provider the
- * registry calls unusable gives way to a usable one.
+ * Order: the bot's `preferredModel`, the bot parent model, the first usable bot
+ * fallback, the default new-thread selection, then the first usable provider. An
+ * unusable or out-of-quota candidate gives way; before providers are checked, the first stands.
  */
-export const botModelSelection = Effect.fn("BotRuntime.botModelSelection")(function* (
-  bot: Pick<BotStore.StoredBot, "preferredModel">,
-  settings: Pick<
-    ServerSettingsShape,
-    "defaultModelSelection" | "fallbackModelSelection" | "textGenerationModelSelection"
-  >,
-) {
-  if (bot.preferredModel !== null) {
-    return {
-      instanceId: ProviderInstanceId.make(bot.preferredModel.instanceId),
-      model: bot.preferredModel.model,
-    } satisfies ModelSelection;
-  }
-  const registry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
-  const providers = registry._tag === "None" ? [] : yield* registry.value.getProviders;
-  const resolved =
+export const resolveBotModelSelection = (input: {
+  readonly bot: Pick<BotStore.StoredBot, "preferredModel">;
+  readonly settings: BotModelSettingsInput;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly now: number;
+}): ModelSelection => {
+  const { bot, settings, providers, now } = input;
+  const candidates: ModelSelection[] = [
+    ...(bot.preferredModel === null
+      ? []
+      : [
+          {
+            instanceId: ProviderInstanceId.make(bot.preferredModel.instanceId),
+            model: bot.preferredModel.model,
+          },
+        ]),
+    ...(settings.bots.parentModelSelection === null ? [] : [settings.bots.parentModelSelection]),
+    ...settings.bots.fallbackModelSelections,
+  ];
+  const defaultSelection =
     resolveNewThreadModelSelection({
       defaultSelection: settings.defaultModelSelection,
       fallbackSelection: settings.fallbackModelSelection,
       providers,
-      now: DateTime.toEpochMillis(yield* DateTime.now),
+      now,
     }).selection ?? settings.textGenerationModelSelection;
-  if (providers.length === 0 || stillChecking(providers) || providerUsable(providers, resolved)) {
-    return resolved;
-  }
-  return firstUsableSelection(providers) ?? resolved;
+  const first = candidates[0] ?? defaultSelection;
+  if (providers.length === 0 || stillChecking(providers)) return first;
+  const usable = candidates.find((candidate) => selectionUsable(providers, candidate, now));
+  if (usable !== undefined) return usable;
+  if (providerUsable(providers, defaultSelection)) return defaultSelection;
+  return firstUsableSelection(providers) ?? first;
+};
+
+/** {@link resolveBotModelSelection} against the provider registry's current snapshot. */
+export const botModelSelection = Effect.fn("BotRuntime.botModelSelection")(function* (
+  bot: Pick<BotStore.StoredBot, "preferredModel">,
+  settings: BotModelSettingsInput,
+) {
+  const registry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+  const providers = registry._tag === "None" ? [] : yield* registry.value.getProviders;
+  return resolveBotModelSelection({
+    bot,
+    settings,
+    providers,
+    now: DateTime.toEpochMillis(yield* DateTime.now),
+  });
 });
 
 /**
@@ -387,9 +471,33 @@ export const ensureSeededThreads = Effect.fn("BotRuntime.ensureSeededThreads")(f
 });
 
 /**
- * Applies a settings patch. A new preferred model also switches the bot's own
- * thread, so the next turn there runs on it; clearing it leaves the thread on
- * its current model.
+ * Moves a bot's own thread to the model the bot resolves to now (its preferred
+ * model, else the bot defaults). Turns already running keep their model.
+ */
+const syncBotThreadModel = Effect.fn("BotRuntime.syncBotThreadModel")(function* (
+  bot: BotStore.StoredBot,
+) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const threadId = yield* orchestrator.findManagedBotThreadId(bot.id);
+  if (threadId === null) return;
+  const thread = yield* orchestrator.findThread(threadId);
+  if (thread === null || thread.deletedAt !== null) return;
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+  const next = yield* botModelSelection(bot, settings);
+  const current = thread.modelSelection;
+  if (current?.instanceId === next.instanceId && current.model === next.model) return;
+  const stamp = yield* Clock.currentTimeMillis;
+  yield* orchestrator.dispatch({
+    type: "thread.model-selection.set",
+    commandId: CommandId.make(`bot-model:${bot.id}:${stamp}`),
+    threadId,
+    modelSelection: next,
+  });
+});
+
+/**
+ * Applies a settings patch. Setting or clearing the preferred model also moves
+ * the bot's own thread, so the next turn there runs on what the bot resolves to.
  */
 export const updateBotSettings = Effect.fn("BotRuntime.updateBotSettings")(function* (
   bot: BotStore.StoredBot,
@@ -408,24 +516,59 @@ export const updateBotSettings = Effect.fn("BotRuntime.updateBotSettings")(funct
       if (other.id !== bot.id && other.main) yield* store.update(other.id, { main: false });
     }
   }
-  const preferred = patch.preferredModel;
-  if (preferred !== undefined && preferred !== null) {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const threadId = yield* orchestrator.findManagedBotThreadId(bot.id);
-    if (threadId !== null) {
-      const stamp = yield* Clock.currentTimeMillis;
-      yield* orchestrator.dispatch({
-        type: "thread.model-selection.set",
-        commandId: CommandId.make(`bot-model:${bot.id}:${stamp}`),
-        threadId,
-        modelSelection: {
-          instanceId: ProviderInstanceId.make(preferred.instanceId),
-          model: preferred.model,
-        },
-      });
-    }
+  const changedModel =
+    patch.preferredModel !== undefined &&
+    (patch.preferredModel?.instanceId !== bot.preferredModel?.instanceId ||
+      patch.preferredModel?.model !== bot.preferredModel?.model);
+  if (changedModel) {
+    yield* store.writeJsonSetting(preferredModelEditedKey(bot.id), true);
+    yield* syncBotThreadModel(updated);
   }
   return updated;
+});
+
+/** The settings a bot's resolved model depends on, as one comparable string. */
+const botModelSettingsKey = (settings: ServerSettingsShape) =>
+  JSON.stringify([
+    settings.bots,
+    settings.defaultModelSelection,
+    settings.fallbackModelSelection,
+    settings.textGenerationModelSelection,
+  ]);
+
+/** When the bot defaults change, bots without their own model move their threads along. */
+const followBotDefaults = Effect.fn("BotRuntime.followBotDefaults")(function* () {
+  const settingsService = yield* ServerSettings.ServerSettingsService;
+  const store = yield* BotStore.BotStore;
+  const initial = yield* settingsService.getSettings.pipe(
+    Effect.map(botModelSettingsKey),
+    Effect.orElseSucceed(() => ""),
+  );
+  const last = yield* Ref.make(initial);
+  yield* forkParked(
+    Stream.runForEach(settingsService.streamChanges, (settings) =>
+      Effect.gen(function* () {
+        const key = botModelSettingsKey(settings);
+        if ((yield* Ref.getAndSet(last, key)) === key) return;
+        for (const bot of yield* store.list()) {
+          if (bot.preferredModel !== null) continue;
+          yield* syncBotThreadModel(bot).pipe(
+            Effect.tapCause((cause) =>
+              Effect.logWarning(`${bot.name}'s thread did not follow the bot defaults.`, {
+                cause,
+              }),
+            ),
+            Effect.ignore,
+          );
+        }
+      }).pipe(Effect.ignore),
+    ).pipe(
+      Effect.tapCause((cause) =>
+        Effect.logWarning("The bot defaults listener stopped.", { cause }),
+      ),
+      Effect.ignore,
+    ),
+  );
 });
 
 type ProviderTurnPayload = Extract<
@@ -510,6 +653,7 @@ export const startupLayer = Layer.effectDiscard(
       Effect.ignore,
     );
     yield* observeCompletedTurns();
+    yield* followBotDefaults();
   }),
 );
 

@@ -1130,3 +1130,41 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
     ).toBeNull();
   });
 });
+
+describe("bot model settings patch", () => {
+  const opus = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+  const grok = { instanceId: ProviderInstanceId.make("grok"), model: "grok-4.7" };
+
+  it("replaces the whole value, so a removed fallback or allow-list entry stays removed", () => {
+    const first = applyServerSettingsPatch(
+      DEFAULT_SERVER_SETTINGS,
+      decodeServerSettingsPatch({
+        bots: {
+          parentModelSelection: opus,
+          fallbackModelSelections: [grok, opus],
+          subagentModels: [grok],
+        },
+      }),
+    );
+    expect(first.bots.fallbackModelSelections).toEqual([grok, opus]);
+    const second = applyServerSettingsPatch(
+      first,
+      decodeServerSettingsPatch({ bots: { parentModelSelection: opus } }),
+    );
+    expect(second.bots).toEqual({
+      parentModelSelection: opus,
+      fallbackModelSelections: [],
+      subagentModels: null,
+    });
+  });
+
+  it("leaves the bot settings alone when the patch omits them", () => {
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      bots: { ...DEFAULT_SERVER_SETTINGS.bots, parentModelSelection: opus },
+    };
+    expect(applyServerSettingsPatch(current, { defaultModelSelection: grok }).bots).toEqual(
+      current.bots,
+    );
+  });
+});

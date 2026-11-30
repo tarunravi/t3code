@@ -38,8 +38,12 @@ You are ${name}, a helpful assistant on this thread.
 - Stay on the provider and model of this thread unless the user asks to switch.
 `;
 
-/** Grok 4.7 on the Grok provider, so the bots do not fall back to the CLI's default model. */
-const SEEDED_BOT_MODEL = { instanceId: "grok", model: "grok-4.7" } as const;
+/**
+ * The model older builds seeded on Lumi and Kai. New seeds leave `preferredModel`
+ * unset so they follow Settings → Bots; a one-time migration clears this value
+ * from an existing seeded bot the user never re-picked.
+ */
+export const LEGACY_SEEDED_BOT_MODEL = { instanceId: "grok", model: "grok-4.7" } as const;
 
 /** Bots the server seeds on first start. Lumi is the main bot. */
 export const SEEDED_BOTS = [
@@ -49,7 +53,6 @@ export const SEEDED_BOTS = [
     rolePrompt: lumiRolePrompt,
     main: true,
     character: "lumi",
-    preferredModel: SEEDED_BOT_MODEL,
   },
   {
     handle: KAI_HANDLE,
@@ -57,7 +60,6 @@ export const SEEDED_BOTS = [
     rolePrompt: kaiRolePrompt,
     main: false,
     character: "kai",
-    preferredModel: SEEDED_BOT_MODEL,
   },
 ] as const;
 export type SeededBot = (typeof SEEDED_BOTS)[number];
