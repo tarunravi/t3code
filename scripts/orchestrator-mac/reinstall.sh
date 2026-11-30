@@ -373,6 +373,10 @@ preflight() {
     printf 'old_version=%q\n' "$(app_version "$current_app")"
     printf 'old_app=%q\n' "$current_app"
     printf 'old_app_basename=%q\n' "$(basename "$current_app")"
+    # launchd starts the hand-off with a bare environment, so a chosen post-install model rides here.
+    for var in T3_POST_INSTALL_PROVIDER T3_POST_INSTALL_MODEL T3_POST_INSTALL_FALLBACK_PROVIDER T3_POST_INSTALL_FALLBACK_MODEL; do
+      if [ -n "${!var:-}" ]; then printf 'export %s=%q\n' "$var" "${!var}"; fi
+    done
   } >"$backup_dir/handoff.env"
 
   log "recording active threads"
