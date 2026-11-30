@@ -13346,7 +13346,6 @@
   "5e44c7d8ebe5db83": "Lyssnar på dig",
   "162090ad2816b144": "Hör dig",
   "f9ff402478475da5": "Du: {text}",
-  "326f992a2f8c691f": "Håll in mikrofonen och prata, slå på handsfree eller skriv nedan.",
   "caf8b33e109b2515": "Släpp för att skicka",
   "105e35580ac823a7": "Håll in för att prata",
   "14818d2fc29aa0d3": "Handsfree",
@@ -13419,5 +13418,6 @@
   "2305ae31421104ae": "Visar {name} på skrivbordet när du inte är i den här chatten.",
   "0954e04a52635abd": "Dölj chatten",
   "d25661576338fcf0": "Behöver dig",
-  "513b1d5230e9d307": "karaktärsläge skrivbordsdjur flytande följeslagare live2d character mode desktop pet"
+  "513b1d5230e9d307": "karaktärsläge skrivbordsdjur flytande följeslagare live2d character mode desktop pet",
+  "e95e716792c3cdc9": "Röststyrning för {name}"
 }

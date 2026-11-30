@@ -5,9 +5,10 @@ import * as DateTime from "effect/DateTime";
 import { useGT } from "gt-react";
 import {
   AudioLines,
-  MessageSquareOff,
   MessageSquareText,
   Mic,
+  PanelRightClose,
+  PanelRightOpen,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -245,10 +246,11 @@ export function BotStage(props: {
   };
 
   const character = mode === "character";
+  const micLive = mic === "recording" || handsFree || hearing;
   return (
     <section
       className={cn(
-        "flex flex-col items-center bg-background",
+        "group/stage flex flex-col items-center bg-background",
         character
           ? "relative min-h-0 min-w-0 flex-1 overflow-hidden"
           : "absolute inset-0 z-50 pb-40",
@@ -261,6 +263,23 @@ export function BotStage(props: {
       }
       data-bot-stage={mode}
     >
+      <p
+        className="absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-full border border-border/60 bg-background/80 px-2.5 py-1 text-xs text-muted-foreground backdrop-blur-sm"
+        data-character={pose.character}
+        data-bot-stage-status
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "size-1.5 rounded-full bg-muted-foreground/50",
+            (pose.character === "thinking" || micLive || speaking) && "bg-primary",
+            pose.character === "error" && "bg-destructive",
+          )}
+        />
+        <span className="font-medium text-foreground">{bot.name}</span>
+        <span aria-hidden>·</span>
+        <span>{status}</span>
+      </p>
       <div ref={avatarRef} className="relative min-h-0 w-full max-w-xl flex-1 pt-4">
         <BotAvatar
           bot={bot}
@@ -270,96 +289,109 @@ export function BotStage(props: {
           gaze={character ? caretGaze : null}
         />
       </div>
-      <div
-        className={cn(
-          "flex max-w-xl flex-col items-center gap-1 px-6 pt-2 text-center",
-          character && "pb-4",
-        )}
-      >
-        <p className="text-sm font-medium text-foreground">{bot.name}</p>
-        <p
-          className="text-xs text-muted-foreground"
-          data-character={pose.character}
-          data-bot-stage-status
-        >
-          {status}
-        </p>
-        {heard === null ? null : (
-          <p className="pt-1 text-xs text-muted-foreground" data-bot-stage-heard>
-            {gt("You: {text}", { text: caption(heard) })}
-          </p>
-        )}
-        {line === null ? (
-          <p className="pt-2 text-sm text-muted-foreground">
-            {gt("Hold the microphone and talk, turn on hands-free, or type below.")}
-          </p>
-        ) : (
-          <p className="pt-2 text-base text-foreground" data-bot-stage-caption>
-            {line}
-          </p>
-        )}
-        <div className="flex items-center gap-2 pt-3">
-          <Button
-            variant={mic === "recording" ? "default" : "outline"}
-            size="sm"
-            aria-pressed={mic === "recording"}
-            data-bot-push-to-talk
-            onPointerDown={(event) => {
-              event.preventDefault();
-              unlockAudio();
-              playback?.stop();
-              void inputRef.current?.begin();
-            }}
-            onPointerUp={() => inputRef.current?.end()}
-            onPointerLeave={() => inputRef.current?.end()}
-          >
-            <Mic />
-            {mic === "recording" && !handsFree ? gt("Release to send") : gt("Hold to talk")}
-          </Button>
-          <Button
-            variant={handsFree ? "default" : "outline"}
-            size="sm"
-            aria-pressed={handsFree}
-            data-bot-hands-free
-            onClick={() => void toggleHandsFree()}
-          >
-            <AudioLines />
-            {gt("Hands-free")}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-pressed={speakReplies}
-            aria-label={
-              speakReplies
-                ? gt("Mute {name}", { name: bot.name })
-                : gt("Unmute {name}", { name: bot.name })
-            }
-            onClick={() => {
-              unlockAudio();
-              setSpeakReplies(!speakReplies);
-            }}
-          >
-            {speakReplies ? <Volume2 /> : <VolumeX />}
-          </Button>
-          {character ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-pressed={props.chatShown === true}
-              data-bot-stage-chat-toggle
-              onClick={() => setCharacterChat(props.chatShown !== true)}
-            >
-              {props.chatShown === true ? <MessageSquareOff /> : <MessageSquareText />}
-              {props.chatShown === true ? gt("Hide chat") : gt("Show chat")}
-            </Button>
-          ) : (
-            <Button variant="ghost" size="sm" onClick={() => setVoiceMode(false)}>
-              <MessageSquareText />
-              {gt("Show chat")}
-            </Button>
+      {heard === null && line === null ? null : (
+        <div className="flex max-w-xl flex-col items-center gap-1 px-6 pt-1 text-center">
+          {heard === null ? null : (
+            <p className="text-xs text-muted-foreground" data-bot-stage-heard>
+              {gt("You: {text}", { text: caption(heard) })}
+            </p>
+          )}
+          {line === null ? null : (
+            <p className="text-sm text-foreground/90" data-bot-stage-caption>
+              {line}
+            </p>
           )}
         </div>
+      )}
+      <div
+        role="toolbar"
+        aria-label={gt("{name} voice controls", { name: bot.name })}
+        className={cn(
+          "flex items-center gap-0.5 rounded-full border border-border/60 bg-background/80 p-1 shadow-xs backdrop-blur-sm transition-opacity duration-200 motion-reduce:transition-none",
+          character ? "mt-2 mb-3" : "mt-3",
+          micLive
+            ? "opacity-100"
+            : "opacity-0 group-hover/stage:opacity-100 group-focus-within/stage:opacity-100",
+        )}
+        data-bot-stage-controls
+      >
+        {/* Quiet icon controls: they fade in on hover or keyboard focus and stay while the mic is live. */}
+        <Button
+          variant={mic === "recording" ? "secondary" : "ghost-muted"}
+          size="icon-sm"
+          aria-pressed={mic === "recording"}
+          aria-label={
+            mic === "recording" && !handsFree ? gt("Release to send") : gt("Hold to talk")
+          }
+          title={gt("Hold to talk")}
+          data-bot-push-to-talk
+          onPointerDown={(event) => {
+            event.preventDefault();
+            unlockAudio();
+            playback?.stop();
+            void inputRef.current?.begin();
+          }}
+          onPointerUp={() => inputRef.current?.end()}
+          onPointerLeave={() => inputRef.current?.end()}
+        >
+          <Mic />
+        </Button>
+        <Button
+          variant={handsFree ? "secondary" : "ghost-muted"}
+          size="icon-sm"
+          aria-pressed={handsFree}
+          aria-label={gt("Hands-free")}
+          title={gt("Hands-free")}
+          data-bot-hands-free
+          onClick={() => void toggleHandsFree()}
+        >
+          <AudioLines />
+        </Button>
+        <Button
+          variant="ghost-muted"
+          size="icon-sm"
+          aria-pressed={speakReplies}
+          aria-label={
+            speakReplies
+              ? gt("Mute {name}", { name: bot.name })
+              : gt("Unmute {name}", { name: bot.name })
+          }
+          title={
+            speakReplies
+              ? gt("Mute {name}", { name: bot.name })
+              : gt("Unmute {name}", { name: bot.name })
+          }
+          onClick={() => {
+            unlockAudio();
+            setSpeakReplies(!speakReplies);
+          }}
+        >
+          {speakReplies ? <Volume2 /> : <VolumeX />}
+        </Button>
+        <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+        {character ? (
+          <Button
+            variant="ghost-muted"
+            size="icon-sm"
+            aria-pressed={props.chatShown === true}
+            aria-label={props.chatShown === true ? gt("Hide chat") : gt("Show chat")}
+            title={props.chatShown === true ? gt("Hide chat") : gt("Show chat")}
+            data-bot-stage-chat-toggle
+            onClick={() => setCharacterChat(props.chatShown !== true)}
+          >
+            {props.chatShown === true ? <PanelRightClose /> : <PanelRightOpen />}
+          </Button>
+        ) : (
+          <Button
+            variant="ghost-muted"
+            size="icon-sm"
+            aria-label={gt("Show chat")}
+            title={gt("Show chat")}
+            onClick={() => setVoiceMode(false)}
+          >
+            <MessageSquareText />
+          </Button>
+        )}
       </div>
     </section>
   );

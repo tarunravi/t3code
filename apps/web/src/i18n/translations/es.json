@@ -13334,7 +13334,6 @@
   "5e44c7d8ebe5db83": "Escuchándote",
   "162090ad2816b144": "Te oye",
   "f9ff402478475da5": "Tú: {text}",
-  "326f992a2f8c691f": "Mantén pulsado el micrófono y habla, activa manos libres o escribe abajo.",
   "caf8b33e109b2515": "Suelta para enviar",
   "105e35580ac823a7": "Mantén pulsado para hablar",
   "14818d2fc29aa0d3": "Manos libres",
@@ -13407,5 +13406,6 @@
   "2305ae31421104ae": "Muestra a {name} en tu escritorio mientras no estás en este chat.",
   "0954e04a52635abd": "Ocultar chat",
   "d25661576338fcf0": "Te necesita",
-  "513b1d5230e9d307": "modo personaje mascota escritorio flotante compañero live2d character mode desktop pet"
+  "513b1d5230e9d307": "modo personaje mascota escritorio flotante compañero live2d character mode desktop pet",
+  "e95e716792c3cdc9": "Controles de voz de {name}"
 }

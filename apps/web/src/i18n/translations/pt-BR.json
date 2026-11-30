@@ -13339,7 +13339,6 @@
   "5e44c7d8ebe5db83": "Ouvindo você",
   "162090ad2816b144": "Escutando você",
   "f9ff402478475da5": "Você: {text}",
-  "326f992a2f8c691f": "Segure o microfone e fale, ative o modo mãos livres ou digite abaixo.",
   "caf8b33e109b2515": "Solte para enviar",
   "105e35580ac823a7": "Segure para falar",
   "14818d2fc29aa0d3": "Mãos livres",
@@ -13412,5 +13411,6 @@
   "2305ae31421104ae": "Mostra {name} na sua área de trabalho enquanto você não está neste chat.",
   "0954e04a52635abd": "Ocultar chat",
   "d25661576338fcf0": "Precisa de você",
-  "513b1d5230e9d307": "modo personagem mascote área de trabalho flutuante companheiro live2d character mode desktop pet"
+  "513b1d5230e9d307": "modo personagem mascote área de trabalho flutuante companheiro live2d character mode desktop pet",
+  "e95e716792c3cdc9": "Controles de voz de {name}"
 }

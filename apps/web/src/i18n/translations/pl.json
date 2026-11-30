@@ -13347,7 +13347,6 @@
   "5e44c7d8ebe5db83": "Słucha cię",
   "162090ad2816b144": "Słyszy cię",
   "f9ff402478475da5": "Ty: {text}",
-  "326f992a2f8c691f": "Przytrzymaj mikrofon i mów, włącz tryb bez rąk albo pisz poniżej.",
   "caf8b33e109b2515": "Puść, aby wysłać",
   "105e35580ac823a7": "Przytrzymaj, aby mówić",
   "14818d2fc29aa0d3": "Bez rąk",
@@ -13420,5 +13419,6 @@
   "2305ae31421104ae": "Pokazuje {name} na pulpicie, gdy nie jesteś w tym czacie.",
   "0954e04a52635abd": "Ukryj czat",
   "d25661576338fcf0": "Potrzebuje Cię",
-  "513b1d5230e9d307": "tryb postaci zwierzak pulpit pływający towarzysz live2d character mode desktop pet"
+  "513b1d5230e9d307": "tryb postaci zwierzak pulpit pływający towarzysz live2d character mode desktop pet",
+  "e95e716792c3cdc9": "Sterowanie głosem: {name}"
 }
