@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { stageBundledBotAvatars } from "../../../scripts/lib/bot-avatars.ts";
 import { DEVELOPMENT_ICON_OVERRIDES } from "../../../scripts/lib/brand-assets.ts";
 import { findEsmImportsOfExternalPackages } from "../../../scripts/lib/cli-executable-imports.ts";
 import { injectLinuxArm64Sea } from "../../../scripts/lib/linux-arm64-sea.ts";
@@ -89,6 +90,12 @@ const buildCmd = Command.make(
         }),
       );
 
+      const avatars = yield* stageBundledBotAvatars({
+        repoRoot,
+        serverDistDir: path.join(serverDir, "dist"),
+      });
+      yield* Effect.log(`[cli] Bundled bot avatars into ${path.relative(serverDir, avatars)}`);
+
       const webDist = path.join(repoRoot, "apps/web/dist");
       const clientTarget = path.join(serverDir, "dist/client");
 
@@ -100,7 +107,9 @@ const buildCmd = Command.make(
         yield* Effect.logWarning("[cli] Web dist not found. Skipping client bundle.");
       }
     }),
-).pipe(Command.withDescription("Build the server package (tsdown + bundle web client)."));
+).pipe(
+  Command.withDescription("Build the server package (tsdown + bundle web client and bot avatars)."),
+);
 
 const buildExeCmd = Command.make(
   "build-exe",

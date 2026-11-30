@@ -8,9 +8,12 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
+/** Where the server build copies `packages/bots/avatars`, next to the bundled server chunks. */
+export const BUNDLED_AVATARS_DIR = "bot-avatars";
+
 /**
  * Avatar files come from the bot's own `avatar/` folder, then the bundled library
- * (`packages/bots/avatars/<handle>/`). Cubism Core is proprietary, so it is not in
+ * (`packages/bots/avatars/<handle>/`, or its copy in the built server's `bot-avatars/`). Cubism Core is proprietary, so it is not in
  * the repo: it is fetched once into `<T3 home>/bots/.cubism/` on first use.
  */
 export const CUBISM_CORE_FILE = "live2dcubismcore.min.js";
@@ -27,7 +30,9 @@ const libraryRoots = Effect.gen(function* () {
   if (fromEnv !== undefined && fromEnv._tag === "Some" && fromEnv.value.trim().length > 0) {
     roots.push(path.resolve(fromEnv.value.trim()));
   }
-  // Source (apps/server/src/bots) and the built server (apps/server/dist).
+  // The built server, including the packaged desktop app, which ships no `packages/` tree.
+  roots.push(path.resolve(import.meta.dirname, BUNDLED_AVATARS_DIR));
+  // Source (apps/server/src/bots) and a built server inside a checkout (apps/server/dist).
   roots.push(path.resolve(import.meta.dirname, "../../../../packages/bots/avatars"));
   roots.push(path.resolve(import.meta.dirname, "../../../packages/bots/avatars"));
   return roots;

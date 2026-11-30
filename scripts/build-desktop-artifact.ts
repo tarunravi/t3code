@@ -35,6 +35,7 @@ import {
   resolveWebAssetBrandForChannel,
   type WebAssetBrand,
 } from "./lib/brand-assets.ts";
+import { BUNDLED_BOT_AVATARS_DIR, missingBundledBotAvatarFiles } from "./lib/bot-avatars.ts";
 import { getDefaultBuildArch } from "./lib/build-target-arch.ts";
 import {
   findInlinedExternalPackages,
@@ -580,6 +581,7 @@ const DesktopBuildInputArtifact = Schema.Literals([
   "desktop-resources",
   "server-dist",
   "bundled-server-client",
+  "bundled-bot-avatars",
 ]);
 type DesktopBuildInputArtifact = typeof DesktopBuildInputArtifact.Type;
 const desktopBuildInputArtifactNames = {
@@ -587,6 +589,7 @@ const desktopBuildInputArtifactNames = {
   "desktop-resources": "desktopResources",
   "server-dist": "serverDist",
   "bundled-server-client": "bundled server client",
+  "bundled-bot-avatars": "bundled bot avatars",
 } satisfies Record<DesktopBuildInputArtifact, string>;
 
 /** Effect is always inlined; absence signals externalized dependencies beyond the sidecar runtime closure. */
@@ -2677,6 +2680,23 @@ const stageWindowsIcons = Effect.fn("build-desktop-artifact.stageWindowsIcons")(
   yield* fs.copyFile(sourceIco, iconPath);
 });
 
+/** The packaged server finds the seeded bots' Live2D models only in its own dist. */
+export const validateBundledBotAvatars = Effect.fn(
+  "build-desktop-artifact.validateBundledBotAvatars",
+)(function* (serverDistDir: string) {
+  const path = yield* Path.Path;
+  const missing = yield* missingBundledBotAvatarFiles(
+    path.join(serverDistDir, BUNDLED_BOT_AVATARS_DIR),
+  );
+  if (missing.length > 0) {
+    return yield* new MissingDesktopBuildInputError({
+      artifact: "bundled-bot-avatars",
+      artifactPath: path.join(serverDistDir, BUNDLED_BOT_AVATARS_DIR, missing[0] ?? ""),
+      buildCommand: "vp run build:desktop",
+    });
+  }
+});
+
 const validateBundledClientAssets = Effect.fn("build-desktop-artifact.validateBundledClientAssets")(
   function* (clientDir: string) {
     const fs = yield* FileSystem.FileSystem;
@@ -3868,6 +3888,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (options.platform !== "win") {
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
   }
+  yield* validateBundledBotAvatars(distDirs.serverDist);
   yield* stageResourceMonitor({
     repoRoot,
     stageResourcesDir,

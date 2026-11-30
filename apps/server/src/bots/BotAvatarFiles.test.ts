@@ -5,6 +5,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import {
+  BUNDLED_BOT_AVATARS_DIR,
+  stageBundledBotAvatars,
+} from "../../../../scripts/lib/bot-avatars.ts";
 import * as BotAvatarFiles from "./BotAvatarFiles.ts";
 
 const noDownload = ConfigProvider.fromUnknown({ T3_BOT_CUBISM_CORE_URL: "off" });
@@ -48,6 +52,31 @@ describe("bot avatar files", () => {
           relativePath: "model/model3.json",
         });
         assert.isNull(nobody);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("serves a seeded bot from the avatars the server build stages into its dist", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        // A packaged app has only apps/server/dist, so the staged copy is the only library.
+        const dist = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-dist-" });
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-home-" });
+        const repoRoot = path.resolve(import.meta.dirname, "../../../..");
+        yield* stageBundledBotAvatars({ repoRoot, serverDistDir: dist });
+        const library = ConfigProvider.fromUnknown({
+          T3_BOT_AVATAR_LIBRARY: path.join(dist, BUNDLED_BOT_AVATARS_DIR),
+        });
+        const found = yield* BotAvatarFiles.resolveAvatarFile({
+          handle: "lumi",
+          memoryRoot: path.join(home, "bots", "lumi"),
+          relativePath: "model/model3.json",
+        }).pipe(Effect.provide(ConfigProvider.layer(library)));
+        assert.strictEqual(
+          found,
+          path.join(dist, BUNDLED_BOT_AVATARS_DIR, "lumi", "model", "model3.json"),
+        );
+        assert.strictEqual(BotAvatarFiles.BUNDLED_AVATARS_DIR, BUNDLED_BOT_AVATARS_DIR);
       }).pipe(Effect.scoped),
     );
 
