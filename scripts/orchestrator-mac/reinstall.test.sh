@@ -77,8 +77,10 @@ rpc() {
   [ "$1" = launch ] || { echo "expected launch RPC" >&2; return 1; }
   shift
   local args=("$@")
-  local expected=(--project-root "$HOME/Documents/brain" --title "T3 Code" --provider-instance codex \
-    --model gpt-6-luna --message-file "$tmp/post install.md" --dry-run)
+  local expected=(--project-root "$HOME/Documents/brain" --title "T3 Code" \
+    --provider-instance "$expected_provider" --model "$expected_model" \
+    --fallback-provider-instance claudeAgent --fallback-model claude-opus-5-5 \
+    --message-file "$tmp/post install.md" --dry-run)
   [ "${#args[@]}" -eq "${#expected[@]}" ] || { echo "unexpected post-install launch args: ${args[*]}" >&2; return 1; }
   local i
   for i in "${!expected[@]}"; do
@@ -88,6 +90,11 @@ rpc() {
     }
   done
 }
+# The routing default, with Claude Opus 5.5 as the fallback t3-rpc uses when it is disabled here.
+expected_provider=acpRegistry_devin expected_model=swe-2-1-medium
 post_install_launch "$tmp/post install.md" --dry-run
+expected_provider=claudeAgent expected_model=claude-opus-5-5
+T3_POST_INSTALL_PROVIDER=claudeAgent T3_POST_INSTALL_MODEL=claude-opus-5-5 \
+  post_install_launch "$tmp/post install.md" --dry-run
 
 echo "reinstall contracts: OK"

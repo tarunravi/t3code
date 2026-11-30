@@ -13,7 +13,9 @@ const USAGE = `usage:
   t3-rpc.mjs health          --app <App.app> --base-dir <home>
   t3-rpc.mjs active-threads  --app <App.app> --base-dir <home> [--out FILE] [--exclude ID]
   t3-rpc.mjs launch          --app <App.app> --base-dir <home> --project-root DIR --title T --message-file F
-                             [--provider-instance codex] [--model gpt-6-luna] [--dry-run]
+                             [--provider-instance codex] [--model gpt-6-luna]
+                             [--fallback-provider-instance claudeAgent] [--fallback-model claude-opus-5-5]
+                             [--dry-run]
   t3-rpc.mjs resume          --app <App.app> --base-dir <home> --state FILE [--text T] [--include-subagents] [--dry-run]`;
 const ACTIVE_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 const DEFAULT_RESUME_TEXT =
@@ -194,6 +196,102 @@ export function resolveLaunchModelSelection(flags) {
   };
 }
 
+/** Where the post-install thread goes when the requested provider instance cannot run it. */
+export const FALLBACK_LAUNCH_MODEL_SELECTION = Object.freeze({
+  instanceId: "claudeAgent",
+  model: "claude-opus-5-5",
+});
+
+/** The requested selection, then the fallback (unless they are the same). */
+export function launchModelCandidates(flags) {
+  const preferred = resolveLaunchModelSelection(flags);
+  const fallback = {
+    instanceId:
+      typeof flags["fallback-provider-instance"] === "string"
+        ? flags["fallback-provider-instance"]
+        : FALLBACK_LAUNCH_MODEL_SELECTION.instanceId,
+    model:
+      typeof flags["fallback-model"] === "string"
+        ? flags["fallback-model"]
+        : FALLBACK_LAUNCH_MODEL_SELECTION.model,
+  };
+  return preferred.instanceId === fallback.instanceId && preferred.model === fallback.model
+    ? [preferred]
+    : [preferred, fallback];
+}
+
+/**
+ * Why a provider instance cannot start a thread in this project, from the
+ * server config (`server.getConfig`), or null when it looks usable. A project
+ * override wins over the instance's own enabled flag, as on the server.
+ */
+export function launchBlocker(config, projectId, instanceId) {
+  const provider = (config?.providers ?? []).find((entry) => entry.instanceId === instanceId);
+  if (provider === undefined) return `provider instance ${instanceId} is not configured`;
+  const override =
+    config?.settings?.projectSettingsOverrides?.[projectId]?.providerInstances?.[instanceId]
+      ?.enabled;
+  if (override === false) return `provider instance ${instanceId} is disabled for this project`;
+  if (override !== true && provider.enabled === false)
+    return `provider instance ${instanceId} is disabled`;
+  if (provider.installed === false) return `provider instance ${instanceId} is not installed`;
+  if (provider.availability === "unavailable")
+    return `provider instance ${instanceId} is unavailable`;
+  if (provider.status === "error" || provider.status === "disabled")
+    return `provider instance ${instanceId} reports ${provider.status}`;
+  if (provider.auth?.status === "unauthenticated")
+    return `provider instance ${instanceId} is not signed in`;
+  return null;
+}
+
+/** A launch refusal that another provider instance could avoid. */
+export function isProviderRefusal(error) {
+  return /provider instance\b[^]*\b(disabled|unavailable|not (installed|configured|found|available))|ProviderInstanceDisabled/i.test(
+    String(error?.message ?? error),
+  );
+}
+
+/**
+ * Orders the candidates so a usable one goes first, using the server config when
+ * it could be read. Every skipped candidate is logged with its reason.
+ */
+export function orderLaunchCandidates(candidates, config, projectId, log) {
+  if (config === null) return candidates;
+  const usable = [];
+  const blocked = [];
+  for (const selection of candidates) {
+    const reason = launchBlocker(config, projectId, selection.instanceId);
+    if (reason === null) usable.push(selection);
+    else {
+      blocked.push(selection);
+      log(`skipping ${selection.instanceId}/${selection.model}: ${reason}`);
+    }
+  }
+  // Nothing looks usable: still try them in order, the server has the final word.
+  return usable.length > 0 ? usable : blocked;
+}
+
+/**
+ * Launches on the first candidate the server accepts. A provider refusal moves on
+ * to the next one; any other failure stops. Logs which selection was used.
+ */
+export async function launchWithFallback(candidates, launch, log) {
+  for (const [index, selection] of candidates.entries()) {
+    try {
+      const result = await launch(selection);
+      log(`post-install thread uses ${selection.instanceId}/${selection.model}`);
+      return { result, selection };
+    } catch (error) {
+      const next = candidates[index + 1];
+      if (next === undefined || !isProviderRefusal(error)) throw error;
+      log(
+        `${selection.instanceId}/${selection.model} was refused (${String(error.message).slice(0, 300)}); trying ${next.instanceId}/${next.model}`,
+      );
+    }
+  }
+  throw new Error("no launch candidates");
+}
+
 async function main() {
   const { command, flags } = parseArgs(process.argv.slice(2));
   const dryRun = flags["dry-run"] === true;
@@ -234,24 +332,35 @@ async function main() {
     const shell = await getShell(conn);
     const project = projectFor(shell, required(flags, "project-root"));
     const text = NodeFS.readFileSync(required(flags, "message-file"), "utf8");
-    const payload = {
+    const log = (line) => console.log(`launch: ${line}`);
+    const config = await rpc(conn, "server.getConfig", {}).catch((error) => {
+      log(`could not read the server config (${error.message}); trying providers in order`);
+      return null;
+    });
+    const candidates = orderLaunchCandidates(launchModelCandidates(flags), config, project.id, log);
+    const payloadFor = (modelSelection) => ({
       commandId: `t3-reinstall:launch:${NodeCrypto.randomUUID()}`,
       projectId: project.id,
       title: required(flags, "title"),
-      modelSelection: resolveLaunchModelSelection(flags),
+      modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
       workspaceStrategy: { type: "root" },
       initialMessage: { text, attachments: [] },
-    };
+    });
     if (dryRun) {
+      const payload = payloadFor(candidates[0]);
       console.log(`would launch in project ${project.title} (${project.workspaceRoot}):`);
       console.log(
         JSON.stringify({ ...payload, initialMessage: { text: `<${text.length} chars>` } }, null, 2),
       );
       return;
     }
-    const result = await rpc(conn, "orchestration.launchThread", payload);
+    const { result } = await launchWithFallback(
+      candidates,
+      (selection) => rpc(conn, "orchestration.launchThread", payloadFor(selection)),
+      log,
+    );
     console.log(`launched thread ${result.threadId}`);
     return;
   }
