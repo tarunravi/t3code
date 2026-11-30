@@ -69,10 +69,23 @@ const orchestrator = Effect.gen(function* () {
   });
 });
 
-const serveBots = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+// A store whose handle check always misses, as when another request inserts the handle between
+// the check and the insert.
+const racingStore = Layer.effect(
+  BotStore.BotStore,
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    return { ...store, handleTaken: () => Effect.succeed(false) };
+  }),
+).pipe(Layer.provide(BotStore.layer));
+
+const serveBots = (
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+  store: Layer.Layer<BotStore.BotStore, never, BotDatabase.BotDatabase> = BotStore.layer,
+) =>
   Effect.gen(function* () {
     const deps = Layer.mergeAll(
-      BotStore.layer.pipe(Layer.provide(BotDatabase.layerAt(":memory:"))),
+      store.pipe(Layer.provide(BotDatabase.layerAt(":memory:"))),
       BotMemory.layer,
       ServerConfig.layerTest("/tmp", { prefix: "t3-bot-http-" }),
       yield* orchestrator,
@@ -142,6 +155,21 @@ it.live("creates a bot with a normalised look, its own handle and its thread", (
 
     assert.strictEqual((yield* request("/api/bots", post({ name: "" }))).status, 400);
     assert.strictEqual((yield* request("/api/bots", post({ name: "X", main: true }))).status, 400);
+  }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.live("takes the next handle when another request claims it first", () =>
+  Effect.gen(function* () {
+    const request = yield* serveBots(
+      [AuthOrchestrationReadScope, AuthSettingsWriteScope],
+      racingStore,
+    );
+    const first = yield* request("/api/bots", post({ name: "Nova" }));
+    const second = yield* request("/api/bots", post({ name: "Nova" }));
+    assert.deepStrictEqual(
+      [first.status, first.body?.bot?.handle, second.status, second.body?.bot?.handle],
+      [201, "nova", 201, "nova-2"],
+    );
   }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
 );
 

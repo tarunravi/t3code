@@ -20,6 +20,16 @@ export class BotStoreError extends Schema.TaggedError<BotStoreError>()("BotStore
   }
 }
 
+/** Another active bot holds the handle; the unique index caught a race the check missed. */
+export class BotHandleTakenError extends Schema.TaggedError<BotHandleTakenError>()(
+  "BotHandleTakenError",
+  { handle: Schema.String },
+) {
+  override get message(): string {
+    return `Another bot already has the handle ${this.handle}.`;
+  }
+}
+
 export const BotCharacterKind = Schema.Literals(["lumi", "kai", "custom"]);
 
 export const StoredBot = Schema.Struct({
@@ -80,7 +90,9 @@ const fail = (operation: string) => (cause: unknown) => new BotStoreError({ oper
 export class BotStore extends Context.Service<
   BotStore,
   {
-    readonly create: (input: NewBot) => Effect.Effect<StoredBot, BotStoreError>;
+    readonly create: (
+      input: NewBot,
+    ) => Effect.Effect<StoredBot, BotStoreError | BotHandleTakenError>;
     readonly get: (id: BotId) => Effect.Effect<StoredBot | null, BotStoreError>;
     readonly getByHandle: (handle: string) => Effect.Effect<StoredBot | null, BotStoreError>;
     readonly list: () => Effect.Effect<ReadonlyArray<StoredBot>, BotStoreError>;
@@ -179,7 +191,13 @@ const make = Effect.gen(function* () {
     yield* sql`
         INSERT INTO bots (id, handle, payload_json, archived_at, created_at, updated_at)
         VALUES (${bot.id}, ${bot.handle}, ${yield* encodeBot(bot).pipe(Effect.mapError(fail("create a bot")))}, NULL, ${now}, ${now})
-      `.pipe(Effect.mapError(fail("create a bot")));
+      `.pipe(
+      Effect.mapError((cause) =>
+        cause.reason._tag === "UniqueViolation"
+          ? new BotHandleTakenError({ handle: bot.handle })
+          : fail("create a bot")(cause),
+      ),
+    );
     return bot;
   });
 

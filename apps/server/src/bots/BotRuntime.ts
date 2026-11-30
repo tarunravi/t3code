@@ -60,17 +60,25 @@ const ensureSeededBot = Effect.fn("BotRuntime.ensureSeededBot")(function* (seed:
   const existing = yield* store.getByHandle(seed.handle);
   if (existing !== null) return existing;
   const root = path.join(config.baseDir, "bots", seed.handle);
-  const bot = yield* store.create({
-    handle: seed.handle,
-    name: seed.name,
-    rolePrompt: seed.rolePrompt,
-    main: seed.main,
-    character: seed.character,
-    memoryRoot: root,
-    dailyTokenCap: null,
-    sealed: false,
-    preferredModel: { ...seed.preferredModel },
-  });
+  const bot = yield* store
+    .create({
+      handle: seed.handle,
+      name: seed.name,
+      rolePrompt: seed.rolePrompt,
+      main: seed.main,
+      character: seed.character,
+      memoryRoot: root,
+      dailyTokenCap: null,
+      sealed: false,
+      preferredModel: { ...seed.preferredModel },
+    })
+    .pipe(Effect.catchTags({ BotHandleTakenError: () => Effect.succeed(null) }));
+  // A concurrent request seeded it first.
+  if (bot === null) {
+    return (
+      (yield* store.getByHandle(seed.handle)) ?? (yield* Effect.die(`${seed.name} is missing.`))
+    );
+  }
   yield* writeStarterMemory(bot);
   return bot;
 });
@@ -334,22 +342,27 @@ export const createCustomBot = Effect.fn("BotRuntime.createCustomBot")(function*
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const base = handleFromName(input.name);
-  let handle = base;
-  for (let suffix = 2; yield* store.handleTaken(handle); suffix += 1) {
-    if (suffix > MAX_HANDLE_SUFFIX) return null;
-    handle = `${base}-${suffix}`;
-  }
   const rolePrompt = customRolePrompt(input.name);
-  const bot = yield* store.create({
-    handle,
-    name: input.name,
-    rolePrompt,
-    main: false,
-    character: "custom",
-    memoryRoot: path.join(config.baseDir, "bots", handle),
-    ...(input.shape === undefined ? {} : { shape: normalizeShape(input.shape, handle) }),
-    ...(input.color === undefined ? {} : { color: normalizeColor(input.color, handle).id }),
-  });
+  let bot: BotStore.StoredBot | null = null;
+  // A concurrent create can claim a free handle between the check and the insert, so a conflict
+  // on insert moves on to the next suffix too.
+  for (let suffix = 1; bot === null; suffix += 1) {
+    if (suffix > MAX_HANDLE_SUFFIX) return null;
+    const handle = suffix === 1 ? base : `${base}-${suffix}`;
+    if (yield* store.handleTaken(handle)) continue;
+    bot = yield* store
+      .create({
+        handle,
+        name: input.name,
+        rolePrompt,
+        main: false,
+        character: "custom",
+        memoryRoot: path.join(config.baseDir, "bots", handle),
+        ...(input.shape === undefined ? {} : { shape: normalizeShape(input.shape, handle) }),
+        ...(input.color === undefined ? {} : { color: normalizeColor(input.color, handle).id }),
+      })
+      .pipe(Effect.catchTags({ BotHandleTakenError: () => Effect.succeed(null) }));
+  }
   yield* writeStarterMemory(bot);
   yield* ensureBotThread(bot).pipe(
     Effect.tapCause((cause) =>
