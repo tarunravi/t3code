@@ -12354,3 +12354,90 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 });
+
+it.effect("bot thread shells carry the latest visible message, clipped; others stay empty", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const later = DateTime.add(now, { seconds: 1 });
+    const threadFor = (id: string) => ({
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      id: ThreadId.make(id),
+      projectId: ProjectId.make("project:bot-shell"),
+      title: id,
+      providerInstanceId,
+      modelSelection,
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make(id),
+      },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    });
+    const message = (
+      threadId: ThreadId,
+      id: string,
+      role: "user" | "assistant",
+      text: string,
+      at: DateTime.Utc,
+    ) =>
+      store.apply({
+        id: EventId.make(`event:bot-shell:${id}`),
+        type: "message.updated",
+        threadId,
+        occurredAt: at,
+        payload: {
+          id: MessageId.make(id),
+          threadId,
+          runId: null,
+          nodeId: null,
+          createdBy: role === "user" ? "user" : "agent",
+          creationSource: "server",
+          role,
+          text,
+          attachments: [],
+          streaming: false,
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
+    const bot = ThreadId.make("bot-main:bot-shell");
+    const plain = ThreadId.make("thread:bot-shell:plain");
+    for (const threadId of [bot, plain]) {
+      yield* store.apply({
+        id: EventId.make(`event:bot-shell:${threadId}:created`),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: threadFor(threadId),
+      });
+      yield* message(threadId, `${threadId}:ask`, "user", "Say hi.", now);
+      yield* message(threadId, `${threadId}:reply`, "assistant", `Hi! ${"x".repeat(500)}`, later);
+    }
+    const botShells = [
+      yield* store.getThreadShell(bot),
+      (yield* store.getShellSnapshot()).threads.find((row) => row.id === bot),
+      ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(bot)),
+    ];
+    for (const shell of botShells) {
+      assert.equal(shell?.latestVisibleMessage?.role, "assistant");
+      assert.equal(shell?.latestVisibleMessage?.id, MessageId.make(`${bot}:reply`));
+      assert.equal(shell?.latestVisibleMessage?.text.length, 280);
+      assert.isTrue(shell?.latestVisibleMessage?.text.startsWith("Hi! ") ?? false);
+    }
+    assert.isNull((yield* store.getThreadShell(plain))?.latestVisibleMessage ?? null);
+  }).pipe(Effect.provide(layerTest)),
+);

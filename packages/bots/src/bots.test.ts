@@ -8,6 +8,7 @@ import { mouthOpenFromSamples } from "./lipSync.ts";
 import { memoryKind, nightlyReviewProposal, tidyMemory } from "./memoryPath.ts";
 import { mentionedHandles } from "./mentions.ts";
 import { parseBotSettingsPatch } from "./settings.ts";
+import { botVoice, charAt, MAX_SPOKEN_CHARS, mouthShapeFor, spokenText } from "./voice.ts";
 import {
   avatarModelPath,
   avatarModelUrlPath,
@@ -217,6 +218,14 @@ describe("bot seam", () => {
       kind: "threads",
       handle: "kai",
     });
+    assert.deepStrictEqual(parseBotHttpPath("/api/bots/kai/speech"), {
+      kind: "speech",
+      handle: "kai",
+    });
+    assert.deepStrictEqual(parseBotHttpPath("/api/bots/lumi/transcribe"), {
+      kind: "transcribe",
+      handle: "lumi",
+    });
     assert.isNull(parseBotHttpPath("/api/bots/Not%20A%20Handle"));
   });
 });
@@ -275,5 +284,53 @@ describe("bot settings patch", () => {
       patch: { main: true },
     });
     assert.isFalse(parseBotSettingsPatch({ main: false }).ok);
+  });
+});
+
+describe("bot voice", () => {
+  it("uses the configured voice, then the bot's default, then eve", () => {
+    assert.strictEqual(botVoice("lumi", null), "ara");
+    assert.strictEqual(botVoice("kai", undefined), "rex");
+    assert.strictEqual(botVoice("kai", "sal"), "sal");
+    assert.strictEqual(botVoice("nova", null), "eve");
+    assert.strictEqual(botVoice("kai", "Not A Voice"), "rex");
+    assert.deepStrictEqual(parseBotSettingsPatch({ voice: "leo" }), {
+      ok: true,
+      patch: { voice: "leo" },
+    });
+    assert.deepStrictEqual(parseBotSettingsPatch({ voice: null }), {
+      ok: true,
+      patch: { voice: null },
+    });
+    assert.isFalse(parseBotSettingsPatch({ voice: "../x" }).ok);
+  });
+
+  it("reads the reply, not its markdown, and caps the length", () => {
+    assert.strictEqual(
+      spokenText(
+        "**Done.** See [the docs](https://x.test).\n```ts\nconst a = 1;\n```\n- `pnpm` works",
+      ),
+      "Done. See the docs. pnpm works",
+    );
+    const long = "Short sentence. ".repeat(80);
+    const spoken = spokenText(long);
+    assert.isAtMost(spoken.length, MAX_SPOKEN_CHARS);
+    assert.isTrue(spoken.endsWith("."));
+  });
+
+  it("finds the spoken letter and shapes the mouth", () => {
+    const stamps = {
+      chars: ["H", "o", "m"],
+      times: [
+        [0, 0.1],
+        [0.1, 0.2],
+        [0.25, 0.3],
+      ] as const,
+    };
+    assert.strictEqual(charAt(stamps, 0.15), "o");
+    assert.isNull(charAt(stamps, 0.22));
+    assert.isBelow(mouthShapeFor("o").form, 0);
+    assert.isAbove(mouthShapeFor("e").form, 0);
+    assert.isBelow(mouthShapeFor("m").openScale, 0.1);
   });
 });

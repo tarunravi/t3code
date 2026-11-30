@@ -1,3 +1,5 @@
+import { voiceIdAllowed } from "./voice.ts";
+
 /**
  * Per-bot settings a user may change without touching the database. Each field
  * is optional; `null` clears it. Unknown fields are refused so a typo is not
@@ -9,13 +11,15 @@ export interface BotSettingsPatch {
   readonly modelPath?: string | null;
   /** `true` stars this bot as the parent (main) bot; the others lose the star. */
   readonly main?: true;
+  /** xAI voice id the bot speaks with (for example `ara`, `rex`); null goes back to the default. */
+  readonly voice?: string | null;
 }
 
 export type BotSettingsPatchResult =
   | { readonly ok: true; readonly patch: BotSettingsPatch }
   | { readonly ok: false; readonly error: string };
 
-const FIELDS = new Set(["preferredModel", "dailyTokenCap", "modelPath", "main"]);
+const FIELDS = new Set(["preferredModel", "dailyTokenCap", "modelPath", "main", "voice"]);
 const MAX_TEXT = 512;
 const MAX_CAP = 1_000_000_000;
 
@@ -44,6 +48,7 @@ export function parseBotSettingsPatch(body: unknown): BotSettingsPatchResult {
     dailyTokenCap?: number | null;
     modelPath?: string | null;
     main?: true;
+    voice?: string | null;
   } = {};
 
   if ("preferredModel" in input) {
@@ -95,6 +100,13 @@ export function parseBotSettingsPatch(body: unknown): BotSettingsPatchResult {
     // There is always one parent bot, so the star moves; it cannot be cleared.
     if (input.main !== true) return { ok: false, error: "main can only be true." };
     patch.main = true;
+  }
+
+  if ("voice" in input) {
+    const value = input.voice;
+    if (value === null) patch.voice = null;
+    else if (typeof value === "string" && voiceIdAllowed(value.trim())) patch.voice = value.trim();
+    else return { ok: false, error: "voice is an xAI voice id such as ara or rex, or null." };
   }
 
   return { ok: true, patch };

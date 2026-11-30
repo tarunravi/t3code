@@ -1,20 +1,25 @@
 import { avatarModelPath } from "@t3tools/bots/avatarModel";
 import { parseBotHttpPath } from "@t3tools/bots/httpPath";
 import { parseBotSettingsPatch } from "@t3tools/bots/settings";
+import { botVoice, MAX_SPOKEN_CHARS, MAX_VOICE_INPUT_BYTES, spokenText } from "@t3tools/bots/voice";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
 } from "@t3tools/contracts";
+import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Option from "effect/Option";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as BotRuntime from "./BotRuntime.ts";
 import * as BotStore from "./BotStore.ts";
+import * as BotVoice from "./BotVoice.ts";
 
 const presentBot = (bot: BotStore.StoredBot) => ({
   id: bot.id,
@@ -34,6 +39,8 @@ const presentBot = (bot: BotStore.StoredBot) => ({
   coreScriptUrl: bot.coreScriptUrl,
   sealed: bot.sealed,
   dailyTokenCap: bot.dailyTokenCap,
+  voice: botVoice(bot.handle, bot.voice),
+  configuredVoice: bot.voice ?? null,
 });
 
 const NO_STORE = {
@@ -83,8 +90,8 @@ const handle = Effect.gen(function* () {
   if (route.kind === "bot") {
     return yield* HttpServerResponse.json({ bot: presentBot(bot) }, { headers: NO_STORE });
   }
-  if (route.kind === "threads") {
-    return HttpServerResponse.text("Use POST to start a thread.", {
+  if (route.kind === "threads" || route.kind === "speech" || route.kind === "transcribe") {
+    return HttpServerResponse.text("Use POST.", {
       status: 405,
       headers: NO_STORE,
     });
@@ -118,8 +125,8 @@ const handle = Effect.gen(function* () {
 });
 
 /**
- * `PATCH /api/bots/<handle>` with any of `preferredModel`, `dailyTokenCap` and
- * `modelPath` (null clears). Needs the settings write scope.
+ * `PATCH /api/bots/<handle>` with any of `preferredModel`, `dailyTokenCap`,
+ * `modelPath` and `voice` (null clears), or `main: true`. Needs the settings write scope.
  */
 const patchSettings = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -152,7 +159,82 @@ const patchSettings = Effect.gen(function* () {
   return yield* HttpServerResponse.json({ bot: presentBot(updated) }, { headers: NO_STORE });
 });
 
-/** `POST /api/bots/<handle>/threads` starts another thread for that bot. */
+const voiceFailure = (error: BotVoice.BotVoiceError) =>
+  HttpServerResponse.json(
+    { error: error.message },
+    {
+      status: error.reason === "no_key" ? 503 : error.reason === "empty" ? 400 : 502,
+      headers: NO_STORE,
+    },
+  );
+
+/**
+ * `POST /api/bots/<handle>/speech` with `{ text }` reads it aloud in the bot's
+ * voice: `{ audioBase64, contentType, durationSeconds, timestamps }`. The text
+ * is reduced to its spoken words and capped, so one reply costs at most
+ * `MAX_SPOKEN_CHARS` characters of TTS.
+ */
+const speak = Effect.fn("BotHttp.speak")(
+  function* (bot: BotStore.StoredBot, request: HttpServerRequest.HttpServerRequest) {
+    const body = yield* request.json.pipe(Effect.orElseSucceed(() => undefined));
+    const raw =
+      typeof body === "object" && body !== null ? (body as { text?: unknown }).text : undefined;
+    if (typeof raw !== "string" || raw.length > 20 * MAX_SPOKEN_CHARS) {
+      return yield* HttpServerResponse.json(
+        { error: "Send { text }." },
+        { status: 400, headers: NO_STORE },
+      );
+    }
+    const text = spokenText(raw);
+    const voice = botVoice(bot.handle, bot.voice);
+    const speech = yield* BotVoice.synthesize(text, voice);
+    yield* Effect.logInfo("Bot speech", {
+      bot: bot.handle,
+      voice,
+      characters: speech.characters,
+      seconds: speech.durationSeconds,
+    });
+    return yield* HttpServerResponse.json(
+      {
+        audioBase64: speech.audioBase64,
+        contentType: speech.contentType,
+        durationSeconds: speech.durationSeconds,
+        timestamps: speech.timestamps,
+        text,
+      },
+      { headers: NO_STORE },
+    );
+  },
+  Effect.catchTags({ BotVoiceError: voiceFailure }),
+);
+
+/** `POST /api/bots/<handle>/transcribe` with a recorded clip as the body returns `{ text }`. */
+const listen = Effect.fn("BotHttp.listen")(
+  function* (bot: BotStore.StoredBot, request: HttpServerRequest.HttpServerRequest) {
+    const length = Number(request.headers["content-length"] ?? "0");
+    if (!Number.isFinite(length) || length > MAX_VOICE_INPUT_BYTES) {
+      return HttpServerResponse.text("Too long.", { status: 413, headers: NO_STORE });
+    }
+    const audio = yield* request.arrayBuffer.pipe(
+      Effect.map((buffer) => new Uint8Array(buffer)),
+      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_VOICE_INPUT_BYTES)),
+      Effect.option,
+    );
+    if (Option.isNone(audio)) {
+      return HttpServerResponse.text("Too long.", { status: 413, headers: NO_STORE });
+    }
+    const contentType = (request.headers["content-type"] ?? "audio/webm").split(";", 1)[0] ?? "";
+    const heard = yield* BotVoice.transcribe(audio.value, contentType.trim() || "audio/webm");
+    yield* Effect.logInfo("Bot voice input", { bot: bot.handle, seconds: heard.durationSeconds });
+    return yield* HttpServerResponse.json({ text: heard.text }, { headers: NO_STORE });
+  },
+  Effect.catchTags({ BotVoiceError: voiceFailure }),
+);
+
+/**
+ * `POST /api/bots/<handle>/threads` starts another thread for that bot;
+ * `/speech` and `/transcribe` are the bot's voice.
+ */
 const createThread = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -162,13 +244,15 @@ const createThread = Effect.gen(function* () {
   }
   const url = request.url.startsWith("/") ? request.url : new URL(request.url).pathname;
   const route = parseBotHttpPath(url.split("?", 1)[0] ?? url);
-  if (route?.kind !== "threads") {
+  if (route?.kind !== "threads" && route?.kind !== "speech" && route?.kind !== "transcribe") {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
   yield* BotRuntime.ensureSeededBots();
   const store = yield* BotStore.BotStore;
   const bot = yield* store.getByHandle(route.handle);
   if (bot === null) return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  if (route.kind === "speech") return yield* speak(bot, request);
+  if (route.kind === "transcribe") return yield* listen(bot, request);
   const threadId = yield* BotRuntime.createBotThread(bot);
   return yield* HttpServerResponse.json({ threadId }, { status: 201, headers: NO_STORE });
 });

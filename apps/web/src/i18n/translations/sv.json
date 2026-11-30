@@ -13133,6 +13133,15 @@
   "a737bf00b83219f7": "{name} är huvudbotten",
   "4b4714345eda052a": "Gör {name} till huvudbot",
   "f2ff336e6fc89c8d": "Röstläge för {name}",
-  "bc05ea4b9fb5332b": "Tryck på mikrofonen i inmatningsfältet och prata, eller skriv nedan.",
-  "37b84080ae64546b": "Visa chatt"
+  "37b84080ae64546b": "Visa chatt",
+  "f09eef7d73da2dca": "Pratar",
+  "5e44c7d8ebe5db83": "Lyssnar på dig",
+  "162090ad2816b144": "Hör dig",
+  "f9ff402478475da5": "Du: {text}",
+  "326f992a2f8c691f": "Håll in mikrofonen och prata, slå på handsfree eller skriv nedan.",
+  "caf8b33e109b2515": "Släpp för att skicka",
+  "105e35580ac823a7": "Håll in för att prata",
+  "14818d2fc29aa0d3": "Handsfree",
+  "daee787cd1d60752": "Stäng av ljud för {name}",
+  "06624c66400c6f0f": "Slå på ljud för {name}"
 }

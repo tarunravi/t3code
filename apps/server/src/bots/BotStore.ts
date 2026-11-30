@@ -37,6 +37,8 @@ export const StoredBot = Schema.Struct({
   toolAllowlist: Schema.NullOr(Schema.Array(Schema.String)),
   dailyTokenCap: Schema.NullOr(Schema.Int),
   modelPath: Schema.NullOr(Schema.String),
+  /** xAI voice id; absent or null speaks with the bot's default voice. */
+  voice: Schema.optional(Schema.NullOr(Schema.String)),
   coreScriptUrl: Schema.NullOr(Schema.String),
   characterState: Schema.Literals(["idle", "thinking", "speaking", "error"]),
   createdAt: Schema.String,
@@ -91,6 +93,7 @@ export class BotStore extends Context.Service<
           | "dailyTokenCap"
           | "modelPath"
           | "main"
+          | "voice"
         >
       >,
     ) => Effect.Effect<StoredBot | null, BotStoreError>;
@@ -208,6 +211,7 @@ const make = Effect.gen(function* () {
         | "dailyTokenCap"
         | "modelPath"
         | "main"
+        | "voice"
       >
     >,
   ) {

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
 import type { BotCard } from "./botRegistry.ts";
-import { mountLive2D, type Live2DHandle } from "./live2dMount.ts";
+import { mountLive2D, type Live2DHandle, type MouthFrame } from "./live2dMount.ts";
 
 /**
  * A bot's Live2D model, or a plain face until Cubism Core and the model load.
@@ -15,6 +15,8 @@ export function BotAvatar(props: {
   readonly bot: BotCard;
   readonly pose: AvatarPose;
   readonly size?: "dock" | "stage";
+  /** While the bot speaks, its mouth for each frame. */
+  readonly mouth?: (() => MouthFrame | null) | null;
 }) {
   const { bot, pose } = props;
   const stageRef = useRef<HTMLDivElement>(null);
@@ -24,6 +26,9 @@ export function BotAvatar(props: {
   const botHandle = bot.handle;
   const modelPath = bot.modelPath;
   const configuredCoreUrl = bot.coreScriptUrl;
+  const maxFps = props.size === "stage" ? 30 : 12;
+  const mouth = props.mouth ?? null;
+  const mouthRef = useRef(mouth);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mounts the Cubism canvas against the model URL
   useEffect(() => {
@@ -37,12 +42,14 @@ export function BotAvatar(props: {
       configuredCoreUrl ??
       resolvePrimaryEnvironmentHttpUrl(`/api/bots/${botHandle}/avatar/live2dcubismcore.min.js`);
     let cancelled = false;
-    void mountLive2D({ container, modelUrl, coreScriptUrl }).then((handle) => {
+    void mountLive2D({ container, modelUrl, coreScriptUrl, maxFps }).then((handle) => {
       if (cancelled || handle === null) {
         handle?.destroy();
         return;
       }
       handleRef.current = handle;
+      // A stable reader, so a new clip never needs a remount.
+      handle.setMouthSource(() => mouthRef.current?.() ?? null);
       setLive(true);
     });
     return () => {
@@ -51,7 +58,12 @@ export function BotAvatar(props: {
       handleRef.current = null;
       setLive(false);
     };
-  }, [botHandle, modelPath, configuredCoreUrl, stageRef, handleRef]);
+  }, [botHandle, modelPath, configuredCoreUrl, maxFps, stageRef, handleRef]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- points the model's mouth reader at the current clip
+  useEffect(() => {
+    mouthRef.current = mouth;
+  }, [mouth, mouthRef]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the current expression onto the mounted model
   useEffect(() => {

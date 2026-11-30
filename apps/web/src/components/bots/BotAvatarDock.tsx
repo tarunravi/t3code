@@ -10,6 +10,7 @@ import { BotAvatar } from "./BotAvatar.tsx";
 import { BotSettingsForm } from "./BotSettingsForm.tsx";
 import { activityOf, statusText } from "./botPose.ts";
 import { botForThread, useBotRegistry } from "./botRegistry.ts";
+import { unlockAudio } from "./botSpeech.ts";
 import { setVoiceMode, useBotView } from "./botViewStore.ts";
 
 const COLLAPSED_KEY = "t3code:bot-avatar-collapsed";
@@ -57,7 +58,11 @@ export function BotAvatarDock(props: { readonly thread: OrchestrationV2ThreadShe
               variant="ghost"
               size="icon-sm"
               aria-label={gt("Voice mode")}
-              onClick={() => setVoiceMode(true)}
+              onClick={() => {
+                // A click lets the page play the bot's voice later.
+                unlockAudio();
+                setVoiceMode(true);
+              }}
             >
               <Mic />
             </Button>

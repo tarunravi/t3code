@@ -16,6 +16,9 @@ export interface BotCard {
   readonly coreScriptUrl: string | null;
   readonly sealed: boolean;
   readonly dailyTokenCap: number | null;
+  /** The voice the bot speaks with, and the configured one (null uses the default). */
+  readonly voice?: string;
+  readonly configuredVoice?: string | null;
 }
 
 let cards: readonly BotCard[] = [];
@@ -51,6 +54,7 @@ export interface BotSettingsInput {
   readonly dailyTokenCap?: number | null;
   readonly modelPath?: string | null;
   readonly main?: true;
+  readonly voice?: string | null;
 }
 
 /** `PATCH /api/bots/<handle>`. Resolves to an error message, or null when saved. */
