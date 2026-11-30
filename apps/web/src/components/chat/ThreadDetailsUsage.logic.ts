@@ -127,7 +127,10 @@ function hubPool(
       },
     ],
   ]);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  // A thread runs on one account, so the all-accounts total belongs on the Limits tab, not here.
+  const pools = collectLimitPools(collectLimitAccounts(presentations), now).filter(
+    (pool) => !pool.summary,
+  );
   if (pools.length === 0) return null;
   return {
     kind: "pool",
