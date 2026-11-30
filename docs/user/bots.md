@@ -18,15 +18,16 @@ The top of the sidebar is a row of bots. The star marks the parent bot, the main
 
 ### Talking to a bot
 
-In voice mode the bot reads each new reply aloud, and its Live2D mouth follows the audio.
+In voice mode the bot reads its final reply aloud once the turn finishes, and its Live2D mouth follows the audio. Progress notes it writes mid-turn ("I'll check that first") stay in the chat and are not read.
 
 - **Hold to talk**: hold the button, speak, release. What you said shows under the bot's name and goes to its thread as your next message.
 - **Hands-free**: press it once and just talk. A clip ends after about a second of quiet. It stops listening while the bot thinks or speaks, so it never hears itself. Press it again to stop.
-- The speaker button mutes or unmutes replies. Replies older than 15 seconds when voice mode sees them are not read.
+- The speaker button mutes or unmutes replies. Replies older than 30 seconds when their turn finishes are not read.
+- The caption under the avatar is the reply as plain text: no backticks, bold marks, link targets or code blocks.
 
 Speech uses xAI, the provider behind Forge's realtime voice: text to speech (`POST /api/bots/<handle>/speech`, body `{ "text": ... }`) and speech to text (`POST /api/bots/<handle>/transcribe`, body is the recorded clip). Both need the `orchestration:operate` scope and an xAI key on the server in `XAI_API_KEY`, or in a file named by `XAI_KEY_FILE`. The key never reaches the browser. Markdown, code blocks and links are not read, and a reply is capped at 600 characters, so one spoken reply costs at most about $0.009 (TTS is $15 per million characters; STT is $0.10 per hour).
 
-The mouth opens with the clip's loudness and takes its shape (round, wide, closed) from the letter being spoken, using the TTS letter timings. That is visemes from text timings, not from phonemes in the audio.
+xAI TTS returns per-letter timings, not visemes. T3 estimates a viseme per letter from English spelling (vowel teams like "oo" and "ea", a silent final e, m/b/p as shut lips) and drives the rig's Cubism vowel shapes `ParamA`, `ParamI`, `ParamU`, `ParamE` and `ParamO` with it, scaled by the clip's loudness, alongside `ParamMouthOpenY` and `ParamMouthForm`. A consonant holds the nearest vowel in its word at half strength. These are phonemes guessed from text, not read from the audio, so unusual spellings can pick the wrong shape. A rig without the vowel parameters still moves with open and form.
 
 ## Bot settings
 

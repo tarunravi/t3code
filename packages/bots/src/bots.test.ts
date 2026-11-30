@@ -8,7 +8,15 @@ import { mouthOpenFromSamples } from "./lipSync.ts";
 import { memoryKind, nightlyReviewProposal, tidyMemory } from "./memoryPath.ts";
 import { mentionedHandles } from "./mentions.ts";
 import { parseBotSettingsPatch } from "./settings.ts";
-import { botVoice, charAt, MAX_SPOKEN_CHARS, mouthShapeFor, spokenText } from "./voice.ts";
+import {
+  botVoice,
+  charIndexAt,
+  MAX_SPOKEN_CHARS,
+  plainText,
+  spokenText,
+  visemeShapeAt,
+  visemeTrack,
+} from "./voice.ts";
 import {
   avatarModelPath,
   avatarModelUrlPath,
@@ -318,19 +326,34 @@ describe("bot voice", () => {
     assert.isTrue(spoken.endsWith("."));
   });
 
-  it("finds the spoken letter and shapes the mouth", () => {
-    const stamps = {
-      chars: ["H", "o", "m"],
-      times: [
-        [0, 0.1],
-        [0.1, 0.2],
-        [0.25, 0.3],
-      ] as const,
-    };
-    assert.strictEqual(charAt(stamps, 0.15), "o");
-    assert.isNull(charAt(stamps, 0.22));
-    assert.isBelow(mouthShapeFor("o").form, 0);
-    assert.isAbove(mouthShapeFor("e").form, 0);
-    assert.isBelow(mouthShapeFor("m").openScale, 0.1);
+  it("finds the spoken letter and estimates visemes from spelling", () => {
+    const chars = [..."Make me a cool boat, mom."];
+    const times = chars.map((_, index) => [index * 0.1, index * 0.1 + 0.09] as const);
+    const stamps = { chars, times };
+    assert.strictEqual(charIndexAt(stamps, 0.15), 1);
+    assert.strictEqual(charIndexAt(stamps, 0.095), -1);
+    const track = visemeTrack(chars);
+    // "Make": closed, silent-e long a reads E, consonant, silent e.
+    assert.deepStrictEqual(track.slice(0, 4), ["closed", "E", "consonant", "consonant"]);
+    assert.isNull(track[4]);
+    assert.deepStrictEqual(track.slice(5, 7), ["closed", "E"]);
+    assert.strictEqual(track[8], "A");
+    assert.deepStrictEqual(track.slice(10, 14), ["consonant", "U", "U", "consonant"]);
+    assert.deepStrictEqual(track.slice(15, 19), ["closed", "O", "O", "consonant"]);
+    const at = (index: number) => visemeShapeAt(track, stamps, index * 0.1 + 0.05);
+    assert.strictEqual(at(11).vowel, "U");
+    assert.isBelow(at(11).form, 0);
+    assert.strictEqual(at(0).openScale, 0);
+    // A consonant leans on the nearest vowel in its word, at half strength.
+    assert.strictEqual(at(13).vowel, "U");
+    assert.isBelow(at(13).openScale, at(11).openScale);
+  });
+
+  it("strips markdown for captions", () => {
+    assert.strictEqual(
+      plainText("A good name is `fix/login-bug`. **Bold** and _soft_ [docs](https://x.y)\n- item"),
+      "A good name is fix/login-bug. Bold and soft docs item",
+    );
+    assert.strictEqual(plainText("keep snake_case_names"), "keep snake_case_names");
   });
 });
