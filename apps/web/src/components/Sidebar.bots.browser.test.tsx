@@ -95,3 +95,66 @@ it("lists bot threads only as bot rows, hides bot projects, and opening a bot le
   await expect.element(screen.getByText(beta.title)).toBeVisible();
   expect(screen.getByText(lumi.title).query()).toBeNull();
 });
+
+it("heads the bots and the threads like the Settled shelf, with no divider between them", async () => {
+  const alpha = threadWithHistory("alpha", 1);
+  const lumi = { ...threadWithHistory("lumi-main", 1), managedByBotId: "bot-lumi" };
+  const done = { ...threadWithHistory("done", 1), olderSettled: true as const };
+  using _environment = installFakeEnvironment([alpha, lumi, done], {
+    bots: [fakeBot({ id: "bot-lumi", name: "Lumi", threadId: lumi.id, main: true })],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  using _auth = vi
+    .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+    .mockResolvedValue({ status: "authenticated" });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${alpha.id}`] }),
+  );
+  await router.load();
+  await using screen = await render(<AppRoot router={router} />, { router: false });
+
+  const botsHeader = screen.getByTestId("sidebar-bots-toggle");
+  const threadsHeader = screen.getByTestId("sidebar-threads-toggle");
+  await expect.element(botsHeader).toBeVisible();
+  await expect.element(threadsHeader).toBeVisible();
+  expect(botsHeader.element().textContent).toBe("Bots1");
+  expect(threadsHeader.element().textContent).toMatch(/^Threads\d+$/);
+  expect(botsHeader.element().querySelector(".tabular-nums")?.textContent).toBe("1");
+  expect(threadsHeader.element().querySelector(".tabular-nums")?.textContent).toMatch(/^\d+$/);
+  await expect.element(screen.getByText(alpha.title)).toBeVisible();
+
+  // Both headers are the shared section header, so they match Settled and Working.
+  const look = (element: Element) => {
+    const style = getComputedStyle(element);
+    return [style.fontSize, style.fontWeight, style.color, style.height, style.paddingLeft];
+  };
+  expect(look(threadsHeader.element())).toEqual(look(botsHeader.element()));
+  const settled = screen.getByTestId("sidebar-settled-shelf-toggle").query();
+  if (settled !== null) expect(look(settled)).toEqual(look(botsHeader.element()));
+  const box = (element: Element) => element.getBoundingClientRect();
+  expect(box(threadsHeader.element()).left).toBe(box(botsHeader.element()).left);
+  expect(box(threadsHeader.element()).right).toBe(box(botsHeader.element()).right);
+
+  // No rule under the bots, and the Threads header sits right below the last bot row.
+  const section = screen.getByRole("region", { name: "Bots" }).element();
+  expect(getComputedStyle(section).borderBottomWidth).toBe("0px");
+  const lastBot = screen.getByRole("button", { name: "Chat with Lumi" }).element();
+  expect(box(threadsHeader.element()).top - box(lastBot).bottom).toBeLessThan(10);
+
+  // Collapsing Threads hides the list; the bots stay.
+  await threadsHeader.click();
+  await expect.element(threadsHeader).toHaveAttribute("aria-expanded", "false");
+  await vi.waitFor(() => expect(screen.getByText(alpha.title).query()).toBeNull());
+  await expect.element(screen.getByRole("button", { name: "Chat with Lumi" })).toBeVisible();
+  await threadsHeader.click();
+  await expect.element(screen.getByText(alpha.title)).toBeVisible();
+
+  await botsHeader.click();
+  await expect.element(botsHeader).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: "Chat with Lumi" }).query()).toBeNull();
+  await botsHeader.click();
+});

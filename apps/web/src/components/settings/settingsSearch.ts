@@ -28,6 +28,7 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/bots"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
@@ -106,6 +107,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
+  "/settings/bots": msg("Bots"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
@@ -156,6 +158,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/bots",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -1158,6 +1161,30 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/scheduled-tasks",
   },
   {
+    id: "bot-defaults",
+    title: msg("Bot defaults"),
+    to: "/settings/bots",
+    searchTerms: [msg("bots lumi kai companion parent model default model grok")],
+  },
+  {
+    id: "bot-fallback-models",
+    title: msg("Bot fallback models"),
+    to: "/settings/bots",
+    searchTerms: [msg("bots fallback chain out of usage quota unusable provider order")],
+  },
+  {
+    id: "bot-subagent-models",
+    title: msg("Bot subagent models"),
+    to: "/settings/bots",
+    searchTerms: [msg("bots subagents delegate allow list restrict models")],
+  },
+  {
+    id: "bots",
+    title: msg("Bots"),
+    to: "/settings/bots",
+    searchTerms: [msg("lumi kai look voice daily token cap preferred model avatar")],
+  },
+  {
     id: "agent-browser-access",
     title: msg("Agent browser access"),
     to: "/settings/browser",
@@ -1578,6 +1605,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/bots": null,
   "/settings/threads": null,
   "/settings/browser": null,
   "/settings/devices": null,

@@ -3,11 +3,13 @@ import { MAX_BOT_NAME } from "@t3tools/bots/settings";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
+import * as Schema from "effect/Schema";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 import { Input } from "~/components/ui/input";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 import { useQuietBotThreadShells } from "~/state/entities";
@@ -17,6 +19,33 @@ import { BotLookPicker } from "./BotLookPicker.tsx";
 import { BotMascot } from "./BotMascot.tsx";
 import { createBot, saveBotSettings, useBotRegistry, type BotCard } from "./botRegistry.ts";
 import { botIsWorking, botPreview, mainFirst } from "./botSidebar.logic.ts";
+
+const BOTS_SECTION_EXPANDED_KEY = "t3code:sidebar:bots-expanded";
+
+/**
+ * The "Threads" header under the bots, styled like the Settled and Working
+ * headers. It shows only while the bots section does, so the thread list keeps
+ * its plain look for anyone without bots.
+ */
+export function SidebarThreadsHeader(props: {
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <div className="relative mx-0.5 h-8" data-testid="sidebar-threads-header">
+      <CollapsibleSectionHeader
+        expanded={props.expanded}
+        onClick={props.onToggle}
+        data-testid="sidebar-threads-toggle"
+        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+      >
+        {gt("Threads", { $context: "sidebar section" })}
+      </CollapsibleSectionHeader>
+    </div>
+  );
+}
 
 /** Amber star pinned to the main bot's mascot; the parent must be `relative`. */
 function MainBotStar() {
@@ -112,7 +141,7 @@ export function BotsSidebarSection(props: {
   const bots = useBotRegistry();
   const threads = useQuietBotThreadShells();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useLocalStorage(BOTS_SECTION_EXPANDED_KEY, true, Schema.Boolean);
   const [creating, setCreating] = useState(false);
   if (bots.length === 0) return null;
 
@@ -128,36 +157,34 @@ export function BotsSidebarSection(props: {
   };
 
   return (
-    <section
-      className="mx-1 mt-1 flex flex-col border-b border-sidebar-border pb-2"
-      aria-label={gt("Bots")}
-      data-bots-section
-    >
-      <div className="flex items-center gap-0.5">
-        <div className="min-w-0 flex-1">
-          <CollapsibleSectionHeader
-            expanded={open}
-            onClick={() => setOpen(!open)}
-            data-testid="sidebar-bots-toggle"
-            accessory={<span className="font-normal tabular-nums">{bots.length}</span>}
-          >
-            {gt("Bots")}
-          </CollapsibleSectionHeader>
-        </div>
-        <SharedTooltipTrigger
-          label={gt("New bot")}
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={gt("New bot")}
-              aria-expanded={creating}
-              onClick={() => setCreating(!creating)}
-            />
-          }
+    <section className="flex flex-col" aria-label={gt("Bots")} data-bots-section>
+      {/* Same box as the Settled header, so the count and chevron line up with it. */}
+      <div className="group/bots-header relative mx-0.5 h-8">
+        <CollapsibleSectionHeader
+          expanded={open}
+          onClick={() => setOpen(!open)}
+          data-testid="sidebar-bots-toggle"
+          accessory={<span className="font-normal tabular-nums">{bots.length}</span>}
         >
-          <PlusIcon />
-        </SharedTooltipTrigger>
+          {gt("Bots", { $context: "sidebar section" })}
+        </CollapsibleSectionHeader>
+        {/* Over the header's empty middle, so the header keeps the Settled layout. */}
+        <div className="absolute inset-y-0 end-12 flex items-center opacity-0 group-hover/bots-header:opacity-100 group-focus-within/bots-header:opacity-100 has-[[aria-expanded=true]]:opacity-100 max-sm:opacity-100">
+          <SharedTooltipTrigger
+            label={gt("New bot")}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt("New bot")}
+                aria-expanded={creating}
+                onClick={() => setCreating(!creating)}
+              />
+            }
+          >
+            <PlusIcon />
+          </SharedTooltipTrigger>
+        </div>
       </div>
       {creating ? (
         <NewBotForm

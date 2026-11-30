@@ -14,6 +14,9 @@ export interface BotCard {
   readonly modelPath: string | null;
   readonly configuredModelPath?: string | null;
   readonly preferredModel?: { readonly instanceId: string; readonly model: string } | null;
+  /** The model the bot's threads run on now, and the one it would get without its own. */
+  readonly effectiveModel?: { readonly instanceId: string; readonly model: string };
+  readonly defaultModel?: { readonly instanceId: string; readonly model: string };
   readonly coreScriptUrl: string | null;
   readonly sealed: boolean;
   readonly dailyTokenCap: number | null;
@@ -33,7 +36,8 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-function loadBotRegistry(): Promise<void> {
+/** Reloads the bot list, for example after the bot defaults changed the models it shows. */
+export function loadBotRegistry(): Promise<void> {
   if (loading !== null) return loading;
   loading = (async () => {
     try {
