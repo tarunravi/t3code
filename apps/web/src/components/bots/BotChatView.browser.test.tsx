@@ -277,6 +277,31 @@ it("Character Mode puts the character in the middle with the chat and composer i
   // One avatar per page: the right-panel character tab does not open.
   expect(document.querySelectorAll("[data-bot-character-panel]").length).toBe(0);
 
+  // No reply caption under the character, and the controls float over the stage instead of taking a row.
+  expect(stage.element().querySelector("[data-bot-stage-caption]")).toBeNull();
+  const controls = stage.element().querySelector<HTMLElement>("[data-bot-stage-controls]");
+  expect(controls).not.toBeNull();
+  expect(getComputedStyle(controls!).position).toBe("absolute");
+  // The bot's status lives in the header pill now, not in a second pill on the stage.
+  expect(
+    stage.element().querySelector("[data-bot-stage-status]")?.classList.contains("sr-only"),
+  ).toBe(true);
+
+  // The header's centred name pill opens the bot's settings, with a way to Settings → Bots.
+  const pill = page.getByRole("button", { name: "Kai settings" });
+  await expect.element(pill).toBeVisible();
+  const pillBox = pill.element().getBoundingClientRect();
+  const headerBox = document.querySelector("[data-chat-header]")!.getBoundingClientRect();
+  expect(
+    Math.abs(pillBox.left + pillBox.width / 2 - (headerBox.left + headerBox.width / 2)),
+  ).toBeLessThan(2);
+  await pill.click();
+  const settings = document.querySelector("[data-bot-header-settings]");
+  await expect.element(page.getByRole("button", { name: "All bot settings" })).toBeVisible();
+  expect(settings?.textContent).toContain("Character Mode");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(() => document.querySelector("[data-bot-header-settings]")).toBeNull();
+
   // Hiding the chat gives the character the whole width, composer underneath.
   await page.getByRole("button", { name: "Hide chat" }).click();
   await expect.element(page.getByRole("button", { name: "Show chat" })).toBeVisible();

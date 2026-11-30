@@ -1,5 +1,4 @@
 import { activityIsLive, poseForActivity } from "@t3tools/bots/avatar";
-import { plainText } from "@t3tools/bots/voice";
 import type { OrchestrationV2ThreadShell, ScopedThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useGT } from "gt-react";
@@ -24,21 +23,16 @@ import { botForThread, useBotRegistry } from "./botRegistry.ts";
 import { fetchSpeech, playSpeech, unlockAudio, type SpeechPlayback } from "./botSpeech.ts";
 import { setCharacterChat, setSpeakReplies, setVoiceMode, useBotView } from "./botViewStore.ts";
 import { transcribeClip, VoiceInput, type MicState } from "./botVoiceInput.ts";
-import { useCaretGaze } from "./useCaretGaze.ts";
+import { usePointerGaze } from "./usePointerGaze.ts";
 
-/** Longest caption under the avatar. The full reply is in the chat. */
-const CAPTION_CHARS = 280;
-/** With the chat column beside the stage, the caption is only a glance at the reply. */
-const SHORT_CAPTION_CHARS = 120;
+/** Gap between the floating controls and whatever sits under the stage. */
+const CONTROLS_GAP_PX = 16;
+/** Voice mode keeps this much room under the stage for the composer (Tailwind pb-40). */
+const VOICE_COMPOSER_PX = 160;
 /** A reply older than this when its turn settles is history, not something to say. */
 const FRESH_REPLY_MS = 30_000;
 /** Wait after a turn settles before speaking its last reply. */
 const SETTLE_MS = 700;
-
-function caption(text: string, limit = CAPTION_CHARS): string {
-  const flat = plainText(text);
-  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}…`;
-}
 
 /**
  * How a thread shows its bot's character in the middle: `character` when the bot
@@ -92,16 +86,13 @@ export function BotStage(props: {
   const bot = botForThread(bots, props.thread.id, props.thread.managedByBotId);
   const mode = botStageModeFor(bot, voiceMode);
   const active = bot !== null && mode !== "off" && props.hidden !== true;
-  const avatarRef = useRef<HTMLDivElement | null>(null);
-  const [readFace] = useState(() => () => avatarRef.current?.getBoundingClientRect() ?? null);
-  // Character Mode looks at the composer caret while you type, as the side panel does.
-  const caretGaze = useCaretGaze(readFace);
+  // Looks at the viewer; follows the pointer a little while it is over the character.
+  const { stageRef: avatarRef, gaze } = usePointerGaze();
   const items = useThreadVisibleTurnItems(active ? props.threadRef : null);
   const [playback, setPlayback] = useState<SpeechPlayback | null>(null);
   const [mic, setMic] = useState<MicState>("off");
   const [handsFree, setHandsFree] = useState(false);
   const [hearing, setHearing] = useState(false);
-  const [heard, setHeard] = useState<string | null>(null);
   const spokenRef = useRef(new Set<string>());
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const speakingAllowedRef = useRef(true);
@@ -194,7 +185,6 @@ export function BotStage(props: {
         void transcribeClip(botHandle, clip).then((text) => {
           setHearing(false);
           if (text === null) return;
-          setHeard(text);
           sendText(text);
         });
       },
@@ -227,10 +217,6 @@ export function BotStage(props: {
   }, [busy, inputRef]);
 
   if (!active) return null;
-  const line =
-    latest === null
-      ? null
-      : caption(latest.text, props.chatShown === true ? SHORT_CAPTION_CHARS : CAPTION_CHARS);
   const status = speaking
     ? gt("Speaking")
     : hearing
@@ -247,6 +233,8 @@ export function BotStage(props: {
 
   const character = mode === "character";
   const micLive = mic === "recording" || handsFree || hearing;
+  const controlsBottom =
+    (character ? (props.bottomInset ?? 0) : VOICE_COMPOSER_PX) + CONTROLS_GAP_PX;
   return (
     <section
       className={cn(
@@ -263,57 +251,25 @@ export function BotStage(props: {
       }
       data-bot-stage={mode}
     >
-      <p
-        className="absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-full border border-border/60 bg-background/80 px-2.5 py-1 text-xs text-muted-foreground backdrop-blur-sm"
-        data-character={pose.character}
-        data-bot-stage-status
-      >
-        <span
-          aria-hidden
-          className={cn(
-            "size-1.5 rounded-full bg-muted-foreground/50",
-            (pose.character === "thinking" || micLive || speaking) && "bg-primary",
-            pose.character === "error" && "bg-destructive",
-          )}
-        />
-        <span className="font-medium text-foreground">{bot.name}</span>
-        <span aria-hidden>·</span>
-        <span>{status}</span>
+      {/* The header pill shows the bot's status; this only tells screen readers about voice. */}
+      <p className="sr-only" role="status" data-character={pose.character} data-bot-stage-status>
+        {status}
       </p>
-      <div ref={avatarRef} className="relative min-h-0 w-full max-w-xl flex-1 pt-4">
-        <BotAvatar
-          bot={bot}
-          pose={pose}
-          size="stage"
-          mouth={playback?.mouth ?? null}
-          gaze={character ? caretGaze : null}
-        />
+      <div ref={avatarRef} className="relative min-h-0 w-full flex-1 pt-4" data-bot-stage-figure>
+        <BotAvatar bot={bot} pose={pose} size="stage" mouth={playback?.mouth ?? null} gaze={gaze} />
       </div>
-      {heard === null && line === null ? null : (
-        <div className="flex max-w-xl flex-col items-center gap-1 px-6 pt-1 text-center">
-          {heard === null ? null : (
-            <p className="text-xs text-muted-foreground" data-bot-stage-heard>
-              {gt("You: {text}", { text: caption(heard) })}
-            </p>
-          )}
-          {line === null ? null : (
-            <p className="text-sm text-foreground/90" data-bot-stage-caption>
-              {line}
-            </p>
-          )}
-        </div>
-      )}
       <div
         role="toolbar"
         aria-label={gt("{name} voice controls", { name: bot.name })}
         className={cn(
-          "flex items-center gap-0.5 rounded-full border border-border/60 bg-background/80 p-1 shadow-xs backdrop-blur-sm transition-opacity duration-200 motion-reduce:transition-none",
-          character ? "mt-2 mb-3" : "mt-3",
+          "absolute left-1/2 z-10 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border/60 bg-background/70 p-1 shadow-sm backdrop-blur-md transition-opacity duration-200 motion-reduce:transition-none",
           micLive
             ? "opacity-100"
             : "opacity-0 group-hover/stage:opacity-100 group-focus-within/stage:opacity-100",
         )}
+        style={{ bottom: controlsBottom }}
         data-bot-stage-controls
+        data-mic-live={micLive ? "" : undefined}
       >
         {/* Quiet icon controls: they fade in on hover or keyboard focus and stay while the mic is live. */}
         <Button

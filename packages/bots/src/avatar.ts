@@ -130,7 +130,8 @@ export function poseForActivity(
  */
 const EXPRESSION_FALLBACKS: Readonly<Record<AvatarExpression, readonly string[]>> = {
   neutral: ["neutral"],
-  thinking: ["smug", "neutral"],
+  // Not smug: its half-shut eyes, raised brow and sideways eyeballs read as a broken face mid-turn.
+  thinking: ["neutral"],
   focused: ["neutral"],
   happy: ["happy", "smile"],
   worried: ["sad", "surprised"],

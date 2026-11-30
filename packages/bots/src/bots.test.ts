@@ -94,14 +94,14 @@ describe("bot avatar", () => {
       "sleepy",
     ];
     assert.strictEqual(rigExpressionFor("happy", rig), "happy");
-    assert.strictEqual(rigExpressionFor("thinking", rig), "smug");
+    assert.strictEqual(rigExpressionFor("thinking", rig), "neutral");
     assert.strictEqual(rigExpressionFor("focused", rig), "neutral");
     assert.strictEqual(rigExpressionFor("worried", rig), "sad");
     assert.strictEqual(rigExpressionFor("questioning", rig), "surprised");
     assert.strictEqual(rigExpressionFor("apologetic", rig), "sad");
     assert.strictEqual(rigExpressionFor("angry", rig), "angry");
     assert.isNull(rigExpressionFor("thinking", ["blush"]));
-    assert.strictEqual(rigExpressionFor("thinking", []), "smug");
+    assert.strictEqual(rigExpressionFor("thinking", []), "neutral");
   });
 
   it("plays Wave where the rig has one, a nod where not, and nothing for idle", () => {

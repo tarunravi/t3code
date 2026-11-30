@@ -2,7 +2,7 @@ import { poseForActivity } from "@t3tools/bots/avatar";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { Mic, Settings2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { useThreadShell } from "~/state/entities";
@@ -13,7 +13,7 @@ import { activityOf, statusText } from "./botPose.ts";
 import { botForThread, useBotRegistry } from "./botRegistry.ts";
 import { unlockAudio } from "./botSpeech.ts";
 import { setVoiceMode, useBotView } from "./botViewStore.ts";
-import { useCaretGaze } from "./useCaretGaze.ts";
+import { usePointerGaze } from "./usePointerGaze.ts";
 
 /**
  * The bot's Live2D character as a right-panel tab beside its chat: the avatar,
@@ -25,9 +25,7 @@ export function BotCharacterPanel(props: { readonly threadRef: ScopedThreadRef }
   const bots = useBotRegistry();
   const { voiceMode } = useBotView();
   const [editing, setEditing] = useState(false);
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const [readFace] = useState(() => () => stageRef.current?.getBoundingClientRect() ?? null);
-  const gaze = useCaretGaze(readFace);
+  const { stageRef, gaze } = usePointerGaze();
   if (shell === null) return null;
   const thread = shell.source;
   const bot = botForThread(bots, thread.id, thread.managedByBotId);

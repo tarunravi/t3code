@@ -5,51 +5,43 @@ interface Point {
   readonly y: number;
 }
 
-const clampUnit = (value: number) => Math.max(-1, Math.min(1, value));
-
-/** Straight ahead: where the character settles when nobody is typing. */
-export const GAZE_AHEAD: GazePoint = { x: 0, y: 0 };
-
-/**
- * Where the character looks for a screen point, such as the composer caret.
- * Half the viewport away from the face is a full turn; Live2D's y points up,
- * so a caret below the face looks down.
- */
-export function gazeTowards(
-  target: Point,
-  face: Point,
-  viewport: { readonly width: number; readonly height: number },
-): GazePoint {
-  const spanX = Math.max(1, viewport.width / 2);
-  const spanY = Math.max(1, viewport.height / 2);
-  return {
-    x: clampUnit((target.x - face.x) / spanX),
-    y: clampUnit((face.y - target.y) / spanY),
-  };
-}
-
-/** The face sits about a quarter of the way down the framed figure, centred. */
-export const faceOf = (rect: {
+interface Box {
   readonly left: number;
   readonly top: number;
   readonly width: number;
   readonly height: number;
-}): Point => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.25 });
+}
+
+const clampUnit = (value: number) => Math.max(-1, Math.min(1, value));
+
+/** Straight at the viewer: where the character looks unless the pointer is over it. */
+export const GAZE_AHEAD: GazePoint = { x: 0, y: 0 };
 
 /**
- * The caret's screen point while the selection is in a composer editor, or
- * null. An empty line gives an empty caret box, so the editor's own start
- * stands in for it.
+ * The furthest the pointer can turn the character, as a share of the rig's full
+ * focus range. The Live2D focus maps 1 to a 30° head turn plus a roll of x·y·30°,
+ * which tears auto-rigged faces (glasses slide off the eyes); 0.25 keeps the turn
+ * under 8° and the roll under 2°.
  */
-export function composerCaretPoint(selection: Selection | null): Point | null {
-  if (selection === null || selection.rangeCount === 0) return null;
-  const anchor = selection.anchorNode;
-  const element = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
-  const editor = element?.closest('[data-testid="composer-editor"]') ?? null;
-  if (editor === null) return null;
-  const caret = selection.getRangeAt(0).getBoundingClientRect();
-  if (caret.width > 0 || caret.height > 0)
-    return { x: caret.left, y: caret.top + caret.height / 2 };
-  const box = editor.getBoundingClientRect();
-  return { x: box.left, y: box.top + box.height / 2 };
+export const GAZE_RANGE = 0.25;
+
+/** The face sits about a quarter of the way down the framed figure, centred. */
+export const faceOf = (rect: Box): Point => ({
+  x: rect.left + rect.width / 2,
+  y: rect.top + rect.height * 0.25,
+});
+
+/**
+ * Where the character looks while the pointer is over its stage: toward the
+ * pointer, at most `GAZE_RANGE` either way. Half the stage away from the face is
+ * the full range. Live2D's y points up, so a pointer below the face looks down.
+ */
+export function gazeTowardsPointer(pointer: Point, stage: Box): GazePoint {
+  const face = faceOf(stage);
+  const spanX = Math.max(1, stage.width / 2);
+  const spanY = Math.max(1, stage.height / 2);
+  return {
+    x: clampUnit((pointer.x - face.x) / spanX) * GAZE_RANGE,
+    y: clampUnit((face.y - pointer.y) / spanY) * GAZE_RANGE,
+  };
 }

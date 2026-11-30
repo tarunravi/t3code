@@ -81,7 +81,10 @@ export interface Live2DHandle {
 interface CoreModelLike {
   setParameterValueById?: (id: string, value: number) => void;
   getModel?: () => {
-    readonly drawables?: { readonly parentPartIndices?: ArrayLike<number> };
+    readonly drawables?: {
+      readonly parentPartIndices?: ArrayLike<number>;
+      readonly opacities?: ArrayLike<number>;
+    };
     readonly parts?: { readonly ids?: ArrayLike<string> };
   };
 }
@@ -111,6 +114,8 @@ interface Live2DModelLike {
 const UPPER_BODY_ZOOM = 1.7;
 /** Full framing leaves this share of the height above the head, so a jump stays inside. */
 const FULL_HEADROOM = 0.18;
+/** Each side keeps this share of the width clear, so spread arms and their sway never touch the edge. */
+const SIDE_MARGIN = 0.06;
 /** pixi-live2d-display's MotionPriority.FORCE: interrupts the idle loop and any one-shot. */
 const MOTION_PRIORITY_FORCE = 3;
 
@@ -161,6 +166,27 @@ function faceCentreX(model: Live2DModelLike): number | null {
     right = Math.max(right, box.x + box.width);
   }
   return Number.isFinite(left) && Number.isFinite(right) ? (left + right) / 2 : null;
+}
+
+/**
+ * Half the drawn figure's width around `centreX`, in model canvas units, from
+ * the visible drawables (arms included), or null when the rig reports no bounds.
+ * The canvas width is no guide: it can be narrower than spread arms.
+ */
+function figureHalfWidth(model: Live2DModelLike, centreX: number): number | null {
+  const internal = model.internalModel;
+  const ids = internal?.getDrawableIDs?.() ?? [];
+  const bounds = internal?.getDrawableBounds;
+  if (bounds === undefined || ids.length === 0) return null;
+  const opacities = internal?.coreModel?.getModel?.()?.drawables?.opacities;
+  let half = 0;
+  for (let index = 0; index < ids.length; index += 1) {
+    if (opacities !== undefined && (opacities[index] ?? 1) < 0.05) continue;
+    const box = bounds.call(internal, index);
+    if (!Number.isFinite(box.x) || !(box.width > 0)) continue;
+    half = Math.max(half, centreX - box.x, box.x + box.width - centreX);
+  }
+  return half > 0 ? half : null;
 }
 
 /**
@@ -385,6 +411,8 @@ export async function mountLive2D(input: {
     const internalWidth = model.internalModel?.originalWidth ?? 0;
     const face = faceCentreX(model);
     const naturalHeight = model.height;
+    const naturalWidth = model.width;
+    const halfWidth = internalWidth > 0 ? figureHalfWidth(model, face ?? internalWidth / 2) : null;
     const full = input.framing === "full";
     let baseX = 0;
     let baseY = 0;
@@ -396,9 +424,15 @@ export async function mountLive2D(input: {
       const width = Math.max(1, input.container.clientWidth);
       const height = Math.max(1, input.container.clientHeight);
       app.renderer.resize(width, height);
-      baseScale = full
+      const heightScale = full
         ? (height * (1 - FULL_HEADROOM)) / naturalHeight
         : (height * UPPER_BODY_ZOOM) / naturalHeight;
+      // A narrow container scales the figure down so both hands stay inside, with margin.
+      const widthScale =
+        halfWidth === null
+          ? Number.POSITIVE_INFINITY
+          : (width * (0.5 - SIDE_MARGIN)) / (halfWidth * (naturalWidth / internalWidth));
+      baseScale = Math.min(heightScale, widthScale);
       model.scale.set(baseScale);
       const shift =
         face === null || internalWidth <= 0

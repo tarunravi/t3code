@@ -1,7 +1,11 @@
 import type { OrchestrationV2ThreadShell, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon, LoaderCircleIcon, WrenchIcon, XIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState, type ReactNode } from "react";
+
+import { Button } from "~/components/ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 
 import { observeResize } from "~/lib/observeResize";
 import { useQuietBotThreadShells, useThreadVisibleTurnItems } from "~/state/entities";
@@ -9,6 +13,7 @@ import { cn } from "~/lib/utils";
 
 import ChatMarkdown from "../ChatMarkdown";
 import { BotMascot } from "./BotMascot.tsx";
+import { BotSettingsForm } from "./BotSettingsForm.tsx";
 import {
   BotSideConversation,
   botForExchange,
@@ -49,21 +54,69 @@ export function useBotChat(thread: OrchestrationV2ThreadShell | null): BotCard |
   return botForThread(bots, thread.id, thread.managedByBotId);
 }
 
-/** The chat header: the bot's mascot and name, and whether it is working. */
+/**
+ * The chat header: the bot's mascot and name in a pill centred over the view,
+ * with a quiet note while it works. Clicking it opens that bot's settings, with a
+ * way through to Settings → Bots.
+ */
 export function BotChatHeader(props: {
   readonly bot: BotCard;
   readonly thread: OrchestrationV2ThreadShell;
 }) {
   const gt = useGT();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const working = activityIsLive(activityOf(props.thread));
+  const { bot } = props;
   return (
-    <div className="flex min-w-0 items-center gap-2" data-bot-chat-header>
-      <BotMascot shape={props.bot.shape} color={props.bot.color} size={24} working={working} />
-      <span className="truncate text-sm font-medium text-foreground">{props.bot.name}</span>
-      {working ? (
-        <span className="truncate text-xs text-muted-foreground">{gt("working…")}</span>
-      ) : null}
-    </div>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="glass"
+            size="sm-pill"
+            className="absolute top-1/2 left-1/2 z-10 max-w-[min(20rem,50%)] -translate-x-1/2 -translate-y-1/2 [-webkit-app-region:no-drag]"
+          />
+        }
+        aria-label={gt("{name} settings", { name: bot.name })}
+        data-bot-chat-header
+      >
+        <BotMascot shape={bot.shape} color={bot.color} size={22} working={working} />
+        <span className="truncate text-sm font-medium text-foreground">{bot.name}</span>
+        {working ? (
+          <span className="shrink-0 text-xs text-muted-foreground" data-bot-chat-header-status>
+            {gt("working…")}
+          </span>
+        ) : null}
+      </PopoverTrigger>
+      <PopoverPopup
+        side="bottom"
+        align="center"
+        padding="none"
+        className="w-[min(24rem,calc(100vw-2rem))]"
+        data-bot-header-settings
+      >
+        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+          <BotMascot shape={bot.shape} color={bot.color} size={20} />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{bot.name}</span>
+          <Button
+            variant="ghost"
+            size="compact"
+            data-bot-header-all-settings
+            onClick={() => {
+              setOpen(false);
+              void navigate({ to: "/settings/bots", search: { bot: bot.handle } });
+            }}
+          >
+            {gt("All bot settings")}
+            <ChevronRightIcon aria-hidden />
+          </Button>
+        </div>
+        <div className="max-h-[min(32rem,70vh)] overflow-y-auto">
+          <BotSettingsForm bot={bot} onDone={() => setOpen(false)} />
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 
