@@ -19,6 +19,9 @@ export interface BotCard {
   /** The voice the bot speaks with, and the configured one (null uses the default). */
   readonly voice?: string;
   readonly configuredVoice?: string | null;
+  /** The mascot: a shape id and a palette colour id, already normalised by the server. */
+  readonly shape: string;
+  readonly color: string;
 }
 
 let cards: readonly BotCard[] = [];
@@ -55,6 +58,8 @@ export interface BotSettingsInput {
   readonly modelPath?: string | null;
   readonly main?: true;
   readonly voice?: string | null;
+  readonly shape?: string | null;
+  readonly color?: string | null;
 }
 
 /** `PATCH /api/bots/<handle>`. Resolves to an error message, or null when saved. */
@@ -80,6 +85,33 @@ export async function saveBotSettings(
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/** `POST /api/bots`. Resolves to the new bot, or an error message. */
+export async function createBot(input: {
+  readonly name: string;
+  readonly shape: string;
+  readonly color: string;
+}): Promise<{ readonly bot: BotCard } | { readonly error: string }> {
+  try {
+    const response = await fetch(resolvePrimaryEnvironmentHttpUrl("/api/bots"), {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    const body = (await response.json().catch(() => null)) as {
+      bot?: BotCard;
+      error?: string;
+    } | null;
+    if (!response.ok || body?.bot === undefined) {
+      return { error: body?.error ?? `${response.status} ${response.statusText}` };
+    }
+    await loadBotRegistry();
+    return { bot: body.bot };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
   }
 }
 

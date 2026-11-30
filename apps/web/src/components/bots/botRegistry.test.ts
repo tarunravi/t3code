@@ -14,6 +14,8 @@ const card = (id: string, threadId: string | null, main: boolean): BotCard => ({
   coreScriptUrl: null,
   sealed: false,
   dailyTokenCap: null,
+  shape: "hex",
+  color: "blue",
 });
 
 describe("botForThread", () => {
