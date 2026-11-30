@@ -42,10 +42,14 @@ describe("petSidebarStatus", () => {
     expect(petSidebarStatus({ ...base, status: "ready" })).toBe("ready");
     expect(petSidebarStatus({ ...base, status: "ready", runFailed: true })).toBe("failed");
     expect(petSidebarStatus({ ...base, status: "ready", threadFailed: true })).toBe("failed");
+    expect(petSidebarStatus({ ...base, status: "waiting", threadFailed: true })).toBe("failed");
     expect(petSidebarStatus({ ...base, status: "ready", runFailed: true, failureSeen: true })).toBe(
       "ready",
     );
     expect(petSidebarStatus({ ...base, status: "working", runFailed: true })).toBe("working");
+    expect(
+      petSidebarStatus({ ...base, status: "waiting", threadFailed: true, failureSeen: true }),
+    ).toBe("ready");
   });
 });
 

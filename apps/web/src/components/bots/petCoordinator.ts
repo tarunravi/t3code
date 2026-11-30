@@ -68,7 +68,11 @@ function observe(
     status: resolveSidebarThreadStatus(thread),
     runFailed: thread.latestRun?.status === "failed",
     threadFailed: raw.status === "failed",
-    failureSeen: !hasUnseenRunFailure(thread),
+    // Without a failed run to date it, the failure is as old as the thread's last change.
+    failureSeen:
+      thread.latestRun?.status === "failed"
+        ? !hasUnseenRunFailure(thread)
+        : (Date.parse(thread.lastVisitedAt ?? "") || 0) >= (Date.parse(thread.updatedAt) || 0),
   });
   const state = petStateFor({
     status,

@@ -37,8 +37,13 @@ export function petSidebarStatus(input: {
   readonly failureSeen: boolean;
 }): string {
   let status = input.status;
-  if (status === "ready" && (input.runFailed || input.threadFailed)) status = "failed";
-  if (status === "failed" && input.runFailed && input.failureSeen) status = "ready";
+  // An idle runtime after a failed turn reads "waiting"; a running one never comes with a failure.
+  if ((status === "ready" || status === "waiting") && (input.runFailed || input.threadFailed)) {
+    status = "failed";
+  }
+  if (status === "failed" && (input.runFailed || input.threadFailed) && input.failureSeen) {
+    status = "ready";
+  }
   return status;
 }
 
