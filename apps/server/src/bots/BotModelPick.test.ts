@@ -47,6 +47,10 @@ describe("a fresh install's bot model", () => {
     assert.deepStrictEqual(pick, { instanceId: ProviderInstanceId.make("claude"), model: "new" });
   });
 
+  it("never picks the dev replay agent", () => {
+    assert.isNull(firstUsableSelection([provider("devReplay")]));
+  });
+
   it("is null when nothing is usable yet", () => {
     assert.isNull(firstUsableSelection([provider("codex", { enabled: false })]));
   });
