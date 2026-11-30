@@ -64,7 +64,7 @@ The model loads from `/api/bots/<handle>/avatar/` plus that bot's model path. Lu
 
 ### Cubism Core
 
-Live2D Cubism Core is proprietary. This repo does not include the binary. Download the Cubism SDK for Web from Live2D, and copy `Core/live2dcubismcore.min.js` to `<T3 home>/bots/<handle>/avatar/live2dcubismcore.min.js` for each bot with an avatar. You need rights to the `.moc3` and textures too. Drop those next to `model3.json`. Until both the Core script and the model are present, the panel shows a plain face in the same states.
+Live2D Cubism Core is proprietary, so this repo does not include it. The server downloads the official `live2dcubismcore.min.js` from Live2D on first use into `<T3 home>/bots/.cubism/` (`T3_BOT_CUBISM_CORE_URL` picks another source, `off` turns it off). A copy at `<T3 home>/bots/<handle>/avatar/live2dcubismcore.min.js` wins. Lumi and Kai ship with models in `packages/bots/avatars/`; a model dropped next to `<T3 home>/bots/<handle>/avatar/model/model3.json` overrides the bundled one. See [Forge bots](../forge-bots.md).
 
 The web app bundles `pixi.js` 6 and `pixi-live2d-display` 0.4 (Cubism 4 build). The dock frames the model from head to hips and caps the ticker so it does not repaint at the display refresh rate. Model paths are relative to the bot's directory, and the leading `avatar/` is dropped when the panel fetches them, so `avatar/model/model3.json` loads from `/api/bots/lumi/avatar/model/model3.json`.
 

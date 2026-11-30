@@ -9,14 +9,13 @@ import {
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as BotAvatarFiles from "./BotAvatarFiles.ts";
 import * as BotRuntime from "./BotRuntime.ts";
 import * as BotStore from "./BotStore.ts";
 import * as BotVoice from "./BotVoice.ts";
@@ -106,15 +105,14 @@ const handle = Effect.gen(function* () {
       { headers: NO_STORE },
     );
   }
-  const path = yield* Path.Path;
-  const fs = yield* FileSystem.FileSystem;
-  const absolute = path.join(bot.memoryRoot, "avatar", route.relativePath);
-  const root = path.join(bot.memoryRoot, "avatar");
-  if (!absolute.startsWith(`${root}${path.sep}`) && absolute !== root) {
+  const absolute = yield* BotAvatarFiles.resolveAvatarFile({
+    handle: bot.handle,
+    memoryRoot: bot.memoryRoot,
+    relativePath: route.relativePath,
+  });
+  if (absolute === null) {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
-  const exists = yield* fs.exists(absolute).pipe(Effect.orElseSucceed(() => false));
-  if (!exists) return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   return yield* HttpServerResponse.file(absolute, {
     headers: {
       ...NO_STORE,

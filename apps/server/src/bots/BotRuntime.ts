@@ -3,8 +3,10 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  isProviderAvailable,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
+  type ServerProvider,
   type ServerSettings as ServerSettingsShape,
 } from "@t3tools/contracts";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -18,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { DEV_REPLAY_INSTANCE_ID } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -74,11 +77,49 @@ export const ensureSeededBots = Effect.fn("BotRuntime.ensureSeededBots")(functio
   return bots;
 });
 
+/** A provider a new bot thread can run on right now. Dev servers' replay agent never counts. */
+const usableProvider = (provider: ServerProvider) =>
+  provider.instanceId !== DEV_REPLAY_INSTANCE_ID &&
+  provider.enabled &&
+  provider.installed &&
+  provider.status === "ready" &&
+  isProviderAvailable(provider) &&
+  provider.auth.status !== "unauthenticated" &&
+  provider.models.length > 0;
+
 /**
- * The bot's own `preferredModel` wins. Otherwise the server default, swapped for
- * the fallback selection when the default provider's usage window is spent, the
- * same rule the composer uses for a new thread. The text-generation selection
- * is the last resort. A missing provider registry only skips the fallback check.
+ * On a fresh install the default selection can name a provider that is not set
+ * up (Codex with no CLI). Then the first usable provider is picked instead,
+ * Grok first, on its default model. Null when nothing is usable yet.
+ */
+export const firstUsableSelection = (
+  providers: ReadonlyArray<ServerProvider>,
+): ModelSelection | null => {
+  const usable = providers.filter(usableProvider);
+  const provider = usable.find((entry) => entry.instanceId === "grok") ?? usable[0];
+  if (provider === undefined) return null;
+  const model =
+    provider.models.find((entry) => entry.isDefault === true) ??
+    provider.models.find((entry) => entry.isLegacy !== true) ??
+    provider.models[0];
+  return model === undefined ? null : { instanceId: provider.instanceId, model: model.slug };
+};
+
+/** A provider whose first check has not finished yet. */
+const stillChecking = (providers: ReadonlyArray<ServerProvider>) =>
+  providers.some(
+    (entry) => !entry.installed && entry.status === "warning" && entry.auth.status === "unknown",
+  );
+
+const providerUsable = (providers: ReadonlyArray<ServerProvider>, selection: ModelSelection) => {
+  const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
+  return provider !== undefined && usableProvider(provider);
+};
+
+/**
+ * Order: the bot's `preferredModel`, the server default (with the composer's
+ * usage-window fallback), then the text-generation selection. A provider the
+ * registry calls unusable gives way to a usable one.
  */
 export const botModelSelection = Effect.fn("BotRuntime.botModelSelection")(function* (
   bot: Pick<BotStore.StoredBot, "preferredModel">,
@@ -95,13 +136,54 @@ export const botModelSelection = Effect.fn("BotRuntime.botModelSelection")(funct
   }
   const registry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   const providers = registry._tag === "None" ? [] : yield* registry.value.getProviders;
-  const resolved = resolveNewThreadModelSelection({
-    defaultSelection: settings.defaultModelSelection,
-    fallbackSelection: settings.fallbackModelSelection,
-    providers,
-    now: DateTime.toEpochMillis(yield* DateTime.now),
-  }).selection;
-  return resolved ?? settings.textGenerationModelSelection;
+  const resolved =
+    resolveNewThreadModelSelection({
+      defaultSelection: settings.defaultModelSelection,
+      fallbackSelection: settings.fallbackModelSelection,
+      providers,
+      now: DateTime.toEpochMillis(yield* DateTime.now),
+    }).selection ?? settings.textGenerationModelSelection;
+  if (providers.length === 0 || stillChecking(providers) || providerUsable(providers, resolved)) {
+    return resolved;
+  }
+  return firstUsableSelection(providers) ?? resolved;
+});
+
+/**
+ * A bot thread created before any provider was usable (a fresh install's first
+ * start) moves to a usable one, but only while it has never run and the bot has
+ * no preferred model.
+ */
+const repairUnstartedThreadModel = Effect.fn("BotRuntime.repairUnstartedThreadModel")(function* (
+  bot: BotStore.StoredBot,
+  threadId: ThreadId,
+) {
+  if (bot.preferredModel !== null) return;
+  const registry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+  if (registry._tag === "None") return;
+  const providers = yield* registry.value.getProviders;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const thread = yield* orchestrator.findThread(threadId);
+  if (thread === null || thread.activeProviderThreadId !== null) return;
+  if (providers.length === 0 || stillChecking(providers)) return;
+  if (providerUsable(providers, thread.modelSelection)) return;
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+  const next = yield* botModelSelection(bot, settings);
+  if (next.instanceId === thread.modelSelection.instanceId || !providerUsable(providers, next)) {
+    return;
+  }
+  const stamp = yield* Clock.currentTimeMillis;
+  yield* orchestrator.dispatch({
+    type: "thread.model-selection.set",
+    commandId: CommandId.make(`bot-model-repair:${threadId}:${stamp}`),
+    threadId,
+    modelSelection: next,
+  });
+  yield* Effect.logInfo("Moved an unstarted bot thread to a usable provider.", {
+    bot: bot.handle,
+    instanceId: next.instanceId,
+    model: next.model,
+  });
 });
 
 const rememberThread = Effect.fn("BotRuntime.rememberThread")(function* (
@@ -134,6 +216,12 @@ const ensureBotThread = Effect.fn("BotRuntime.ensureBotThread")(function* (
   const existing = yield* orchestrator.findManagedBotThreadId(bot.id);
   if (existing !== null) {
     yield* rememberThread(bot, existing);
+    yield* repairUnstartedThreadModel(bot, existing).pipe(
+      Effect.tapCause((cause) =>
+        Effect.logWarning(`${bot.name}'s thread model was not checked.`, { cause }),
+      ),
+      Effect.ignore,
+    );
     return existing;
   }
 
