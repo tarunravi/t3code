@@ -180,6 +180,13 @@ export function pickModelAccount(input: {
     input.limited === input.bound ||
     (input.pool.cooldowns.get(input.bound) ?? 0) > input.nowMs ||
     exhaustedUsageWindow(bound, input.nowMs, input.model) !== undefined;
+  // A snapshot still checking (or not installed yet) says nothing about the account, so only a
+  // definite signal moves the thread; otherwise a restart could shuffle bound threads.
+  const unusable =
+    bound?.enabled === false ||
+    bound?.auth.status === "unauthenticated" ||
+    !resolveProjectProviderInstanceEnabled(input.settings, input.projectId, input.bound);
+  if (!limited && !unusable) return stay;
   return {
     instanceId: next.instanceId,
     switchedFrom: input.bound,

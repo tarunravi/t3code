@@ -246,6 +246,26 @@ describe("routeCommandModelAccount", () => {
     }),
   );
 
+  it.effect("keeps a bound account that is still checking while another is ready", () =>
+    Effect.gen(function* () {
+      const routed = yield* route({
+        command: turn({ instanceId: accountA, model }),
+        threads: { [threadId]: thread(accountA) },
+        pool: pool([
+          account(accountA, 0, {
+            installed: false,
+            status: "warning",
+            auth: { status: "unknown" },
+            models: [],
+          }),
+          account(accountB, 0),
+        ]),
+      });
+      expect(selectionOf(routed.command)?.instanceId).toBe(accountA);
+      expect(routed.switched).toBeNull();
+    }),
+  );
+
   it.effect("stays on a limited account when no other account can run the model", () =>
     Effect.gen(function* () {
       const routed = yield* route({
