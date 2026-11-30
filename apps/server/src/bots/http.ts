@@ -1,7 +1,11 @@
 import { avatarModelPath } from "@t3tools/bots/avatarModel";
 import { parseBotHttpPath } from "@t3tools/bots/httpPath";
 import { parseBotSettingsPatch } from "@t3tools/bots/settings";
-import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -79,6 +83,12 @@ const handle = Effect.gen(function* () {
   if (route.kind === "bot") {
     return yield* HttpServerResponse.json({ bot: presentBot(bot) }, { headers: NO_STORE });
   }
+  if (route.kind === "threads") {
+    return HttpServerResponse.text("Use POST to start a thread.", {
+      status: 405,
+      headers: NO_STORE,
+    });
+  }
   if (route.kind === "mcp") {
     return yield* HttpServerResponse.json(
       {
@@ -142,8 +152,30 @@ const patchSettings = Effect.gen(function* () {
   return yield* HttpServerResponse.json({ bot: presentBot(updated) }, { headers: NO_STORE });
 });
 
+/** `POST /api/bots/<handle>/threads` starts another thread for that bot. */
+const createThread = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+  if (session._tag === "None" || !session.value.scopes.includes(AuthOrchestrationOperateScope)) {
+    return unauthorized;
+  }
+  const url = request.url.startsWith("/") ? request.url : new URL(request.url).pathname;
+  const route = parseBotHttpPath(url.split("?", 1)[0] ?? url);
+  if (route?.kind !== "threads") {
+    return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  }
+  yield* BotRuntime.ensureSeededBots();
+  const store = yield* BotStore.BotStore;
+  const bot = yield* store.getByHandle(route.handle);
+  if (bot === null) return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  const threadId = yield* BotRuntime.createBotThread(bot);
+  return yield* HttpServerResponse.json({ threadId }, { status: 201, headers: NO_STORE });
+});
+
 export const layer = Layer.mergeAll(
   HttpRouter.add("GET", "/api/bots", handle),
   HttpRouter.add("GET", "/api/bots/*", handle),
   HttpRouter.add("PATCH", "/api/bots/*", patchSettings),
+  HttpRouter.add("POST", "/api/bots/*", createThread),
 );

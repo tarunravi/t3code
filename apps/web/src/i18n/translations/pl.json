@@ -13126,5 +13126,14 @@
   "5bf6efee457c1b5b": "Instancja dostawcy",
   "81bddfd460705bf9": "Dzienny limit tokenów",
   "d35dc6b3aa0aebd2": "Bez limitu",
-  "477afddef551719f": "Ścieżka modelu awatara"
+  "477afddef551719f": "Ścieżka modelu awatara",
+  "231d1b35284eabe7": "Tryb głosowy",
+  "085f3d64c434cafd": "Boty",
+  "3cd0337d52f98f3d": "Nowy wątek z {name}",
+  "045741aa62df51f8": "Wszystkie",
+  "a737bf00b83219f7": "{name} to bot nadrzędny",
+  "4b4714345eda052a": "Ustaw {name} jako bota nadrzędnego",
+  "f2ff336e6fc89c8d": "Tryb głosowy: {name}",
+  "bc05ea4b9fb5332b": "Naciśnij mikrofon w polu wiadomości i mów albo pisz poniżej.",
+  "37b84080ae64546b": "Pokaż czat"
 }

@@ -13125,5 +13125,14 @@
   "5bf6efee457c1b5b": "Leverantörsinstans",
   "81bddfd460705bf9": "Daglig tokengräns",
   "d35dc6b3aa0aebd2": "Ingen gräns",
-  "477afddef551719f": "Sökväg till avatarmodell"
+  "477afddef551719f": "Sökväg till avatarmodell",
+  "231d1b35284eabe7": "Röstläge",
+  "085f3d64c434cafd": "Bottar",
+  "3cd0337d52f98f3d": "Ny tråd med {name}",
+  "045741aa62df51f8": "Alla",
+  "a737bf00b83219f7": "{name} är huvudbotten",
+  "4b4714345eda052a": "Gör {name} till huvudbot",
+  "f2ff336e6fc89c8d": "Röstläge för {name}",
+  "bc05ea4b9fb5332b": "Tryck på mikrofonen i inmatningsfältet och prata, eller skriv nedan.",
+  "37b84080ae64546b": "Visa chatt"
 }

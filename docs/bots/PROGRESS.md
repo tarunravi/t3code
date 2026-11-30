@@ -84,3 +84,9 @@ On `fix/bots-round2`, tested live on the same box with Grok `grok-4.7`:
 - The client-runtime test project had no `testTimeout`, so it used Vitest's 5s default and the megabyte approval-text cases timed out on GitHub runners. It now uses the root's 60s ceiling.
 
 Still open: sealed-bot tool allowlists are prompt text only, with no enforcement.
+
+## 2026-11-30T00:10:00Z - bot view
+
+Tarun asked for a bot-centric UI. A bot row sits at the top of the sidebar with a star on the parent bot; picking a bot opens its thread and filters the thread list to that bot; a plus starts another thread for it. On a bot's thread, voice mode hides the chat and puts the avatar in the middle with the latest reply as a caption, and "Show chat" returns to the chat with the docked avatar. New routes: `POST /api/bots/<handle>/threads`, and `main: true` in the settings patch moves the parent star.
+
+Found on the way: the server never fills `latestVisibleMessage` on the thread shell, so the avatar's "speaking" pose never fired from the shell. Voice mode reads the latest assistant item from the thread instead.

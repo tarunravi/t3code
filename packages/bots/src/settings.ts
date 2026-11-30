@@ -7,13 +7,15 @@ export interface BotSettingsPatch {
   readonly preferredModel?: { readonly instanceId: string; readonly model: string } | null;
   readonly dailyTokenCap?: number | null;
   readonly modelPath?: string | null;
+  /** `true` stars this bot as the parent (main) bot; the others lose the star. */
+  readonly main?: true;
 }
 
 export type BotSettingsPatchResult =
   | { readonly ok: true; readonly patch: BotSettingsPatch }
   | { readonly ok: false; readonly error: string };
 
-const FIELDS = new Set(["preferredModel", "dailyTokenCap", "modelPath"]);
+const FIELDS = new Set(["preferredModel", "dailyTokenCap", "modelPath", "main"]);
 const MAX_TEXT = 512;
 const MAX_CAP = 1_000_000_000;
 
@@ -41,6 +43,7 @@ export function parseBotSettingsPatch(body: unknown): BotSettingsPatchResult {
     preferredModel?: { readonly instanceId: string; readonly model: string } | null;
     dailyTokenCap?: number | null;
     modelPath?: string | null;
+    main?: true;
   } = {};
 
   if ("preferredModel" in input) {
@@ -86,6 +89,12 @@ export function parseBotSettingsPatch(body: unknown): BotSettingsPatchResult {
       }
       patch.modelPath = path;
     }
+  }
+
+  if ("main" in input) {
+    // There is always one parent bot, so the star moves; it cannot be cleared.
+    if (input.main !== true) return { ok: false, error: "main can only be true." };
+    patch.main = true;
   }
 
   return { ok: true, patch };

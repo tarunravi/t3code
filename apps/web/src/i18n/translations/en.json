@@ -13126,5 +13126,14 @@
   "5bf6efee457c1b5b": "Provider instance",
   "81bddfd460705bf9": "Daily token cap",
   "d35dc6b3aa0aebd2": "No cap",
-  "477afddef551719f": "Avatar model path"
+  "477afddef551719f": "Avatar model path",
+  "231d1b35284eabe7": "Voice mode",
+  "085f3d64c434cafd": "Bots",
+  "3cd0337d52f98f3d": "New thread with {name}",
+  "045741aa62df51f8": "All",
+  "a737bf00b83219f7": "{name} is the parent bot",
+  "4b4714345eda052a": "Make {name} the parent bot",
+  "f2ff336e6fc89c8d": "{name} voice mode",
+  "bc05ea4b9fb5332b": "Press the microphone in the composer and talk, or type below.",
+  "37b84080ae64546b": "Show chat"
 }
