@@ -15,6 +15,7 @@ import { BotMascot } from "../bots/BotMascot";
 import { BotSettingsForm } from "../bots/BotSettingsForm";
 import { sameBotModel, useBotModelChoices, type BotModelRef } from "../bots/botModels";
 import { loadBotRegistry, useBotRegistry, type BotCard } from "../bots/botRegistry";
+import { mainFirst } from "../bots/botSidebar.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -262,7 +263,7 @@ function BotListSection({ bots }: { readonly bots: readonly BotCard[] }) {
           description={gt("Bots appear here once the server has started them.")}
         />
       ) : null}
-      {bots.map((bot) => (
+      {mainFirst(bots).map((bot) => (
         <SettingsRow
           key={bot.id}
           className="cursor-pointer hover:bg-accent/40"
@@ -321,11 +322,19 @@ function BotDetail({ bot }: { readonly bot: BotCard }) {
   return (
     <SettingsSection
       title={bot.name}
-      icon={<BotMascot shape={bot.shape} color={bot.color} size={20} />}
-      titleAction={
-        <Button size="icon-sm" variant="ghost-muted" aria-label={gt("Back to bots")} onClick={back}>
-          <ArrowLeftIcon />
-        </Button>
+      icon={
+        <>
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            className="-ms-2"
+            aria-label={gt("Back to bots")}
+            onClick={back}
+          >
+            <ArrowLeftIcon />
+          </Button>
+          <BotMascot shape={bot.shape} color={bot.color} size={20} />
+        </>
       }
     >
       <BotSettingsForm key={bot.id} bot={bot} layout="page" onDone={back} />

@@ -7,6 +7,7 @@ import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 
 import { ProviderModelPicker } from "../chat/ProviderModelPicker.tsx";
+import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout.tsx";
 import { BotLookPicker } from "./BotLookPicker.tsx";
 import { BotMascot } from "./BotMascot.tsx";
 import { sameBotModel, useBotModelChoices, type BotModelRef } from "./botModels.ts";
@@ -70,7 +71,7 @@ export function BotSettingsForm(props: {
     <form
       className={cn(
         "flex flex-col",
-        page ? "gap-3 px-3 py-3 text-sm sm:px-4 [&_input]:max-w-sm" : "gap-1.5 px-3 pb-3 text-xs",
+        page ? "gap-3 px-3 py-3 text-sm sm:px-4 [&>label]:max-w-md" : "gap-1.5 px-3 pb-3 text-xs",
       )}
       aria-label={gt("{name} settings", { name: bot.name })}
       onSubmit={(event) => {
@@ -101,6 +102,7 @@ export function BotSettingsForm(props: {
               instanceEntries={choices.entries}
               modelOptionsByInstance={choices.optionsFor(shownModel)}
               popupAlign="start"
+              {...(page ? { triggerClassName: SETTINGS_PICKER_TRIGGER_CLASSNAME } : {})}
               triggerAriaLabel={gt("{name}'s model", { name: bot.name })}
               {...(preferred === null ? { triggerLabel: defaultLabel } : {})}
               onInstanceModelChange={(instanceId, model) => setPreferred({ instanceId, model })}

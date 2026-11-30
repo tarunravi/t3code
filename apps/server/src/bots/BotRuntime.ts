@@ -148,15 +148,13 @@ const usableProvider = (provider: ServerProvider) =>
   provider.models.length > 0;
 
 /**
- * On a fresh install the default selection can name a provider that is not set
- * up (Codex with no CLI). Then the first usable provider is picked instead,
- * Grok first, on its default model. Null when nothing is usable yet.
+ * The first usable provider, in registry order, on its default model: what a new
+ * thread gets when no default model is set. Null when nothing is usable yet.
  */
 export const firstUsableSelection = (
   providers: ReadonlyArray<ServerProvider>,
 ): ModelSelection | null => {
-  const usable = providers.filter(usableProvider);
-  const provider = usable.find((entry) => entry.instanceId === "grok") ?? usable[0];
+  const provider = providers.find(usableProvider);
   if (provider === undefined) return null;
   const model =
     provider.models.find((entry) => entry.isDefault === true) ??
@@ -219,13 +217,16 @@ export const resolveBotModelSelection = (input: {
     ...(settings.bots.parentModelSelection === null ? [] : [settings.bots.parentModelSelection]),
     ...settings.bots.fallbackModelSelections,
   ];
+  const configuredDefault = resolveNewThreadModelSelection({
+    defaultSelection: settings.defaultModelSelection,
+    fallbackSelection: settings.fallbackModelSelection,
+    providers,
+    now,
+  }).selection;
+  // Without a configured default, a new thread starts on the first usable provider's default
+  // model, not on the text-generation model.
   const defaultSelection =
-    resolveNewThreadModelSelection({
-      defaultSelection: settings.defaultModelSelection,
-      fallbackSelection: settings.fallbackModelSelection,
-      providers,
-      now,
-    }).selection ?? settings.textGenerationModelSelection;
+    configuredDefault ?? firstUsableSelection(providers) ?? settings.textGenerationModelSelection;
   const first = candidates[0] ?? defaultSelection;
   if (providers.length === 0 || stillChecking(providers)) return first;
   const usable = candidates.find((candidate) => selectionUsable(providers, candidate, now));

@@ -157,7 +157,12 @@ export function BotsSidebarSection(props: {
   };
 
   return (
-    <section className="flex flex-col" aria-label={gt("Bots")} data-bots-section>
+    <section
+      // Cancels the fixed header's bottom inset so "Threads" stacks right under the bots.
+      className="-mb-[var(--sidebar-content-inset)] flex flex-col"
+      aria-label={gt("Bots")}
+      data-bots-section
+    >
       {/* Same box as the Settled header, so the count and chevron line up with it. */}
       <div className="group/bots-header relative mx-0.5 h-8">
         <CollapsibleSectionHeader

@@ -36,13 +36,16 @@ function provider(id: string, overrides: Partial<ServerProvider> = {}): ServerPr
 }
 
 describe("a fresh install's bot model", () => {
-  it("prefers Grok on its default model when Codex is not installed", () => {
+  it("takes the first usable provider on its default model, with no Grok preference", () => {
     const pick = firstUsableSelection([
       provider("codex", { installed: false, status: "error" }),
       provider("claude"),
       provider("grok"),
     ]);
-    assert.deepStrictEqual(pick, { instanceId: ProviderInstanceId.make("grok"), model: "grok-b" });
+    assert.deepStrictEqual(pick, {
+      instanceId: ProviderInstanceId.make("claude"),
+      model: "claude-b",
+    });
   });
 
   it("takes any usable provider when Grok is not set up", () => {
@@ -157,6 +160,20 @@ describe("bot model order", () => {
     assert.deepStrictEqual(
       pick(null, settings({ parentModelSelection: select("claude", "claude-a") }), []),
       select("claude", "claude-a"),
+    );
+  });
+});
+
+describe("a bot without any configured default", () => {
+  it("runs on the first usable provider's default model, not the text-generation model", () => {
+    assert.deepStrictEqual(
+      resolveBotModelSelection({
+        bot: { preferredModel: null },
+        settings: DEFAULT_SERVER_SETTINGS,
+        providers: [provider("codex", { enabled: false }), provider("claudeAgent")],
+        now: Date.parse("2026-11-30T12:00:00.000Z"),
+      }),
+      { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claudeAgent-b" },
     );
   });
 });
