@@ -26,6 +26,23 @@ export interface PetThreadObservation {
 }
 
 /**
+ * The sidebar status, with a failed run counted as a failure even when the
+ * runtime went idle (as the notifier does), until you open the thread after it
+ * (as the sidebar does).
+ */
+export function petSidebarStatus(input: {
+  readonly status: string;
+  readonly runFailed: boolean;
+  readonly threadFailed: boolean;
+  readonly failureSeen: boolean;
+}): string {
+  let status = input.status;
+  if (status === "ready" && (input.runFailed || input.threadFailed)) status = "failed";
+  if (status === "failed" && input.runFailed && input.failureSeen) status = "ready";
+  return status;
+}
+
+/**
  * What a thread's sidebar status means for the pet. A finished turn only counts
  * as "ready" until you have seen it; after that the pet goes back to idle.
  */

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   petEventFor,
+  petSidebarStatus,
   petStateFor,
   pickPetBot,
   summarizePetBot,
@@ -32,6 +33,19 @@ describe("petStateFor", () => {
     expect(petStateFor({ ...base, status: "ready", unseenCompletion: true })).toBe("ready");
     expect(petStateFor({ ...base, status: "ready" })).toBe("idle");
     expect(petStateFor({ ...base, status: "offline" })).toBe("idle");
+  });
+});
+
+describe("petSidebarStatus", () => {
+  it("counts a failed run as a failure until the thread is opened after it", () => {
+    const base = { runFailed: false, threadFailed: false, failureSeen: false };
+    expect(petSidebarStatus({ ...base, status: "ready" })).toBe("ready");
+    expect(petSidebarStatus({ ...base, status: "ready", runFailed: true })).toBe("failed");
+    expect(petSidebarStatus({ ...base, status: "ready", threadFailed: true })).toBe("failed");
+    expect(petSidebarStatus({ ...base, status: "ready", runFailed: true, failureSeen: true })).toBe(
+      "ready",
+    );
+    expect(petSidebarStatus({ ...base, status: "working", runFailed: true })).toBe("working");
   });
 });
 

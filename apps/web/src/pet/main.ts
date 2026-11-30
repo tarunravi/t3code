@@ -74,13 +74,18 @@ function overFigure(x: number, y: number): boolean {
 
 function showBubble() {
   if (signal === null) return;
+  // A resting pet says nothing unless you hover over it.
+  if (signal.state === "idle" && !hovering) {
+    bubble.classList.remove("shown");
+    return;
+  }
   bubble.textContent = signal.status;
   bubble.dataset.state = signal.state;
   bubble.classList.add("shown");
   if (bubbleTimer !== null) clearTimeout(bubbleTimer);
   bubbleTimer = null;
-  // A question or a failure keeps its bubble until it is dealt with.
-  if (signal.state === "needs-input" || signal.state === "blocked" || hovering) return;
+  // A question, a failure or a finished turn keeps its bubble until you deal with it.
+  if (signal.state !== "working" || hovering) return;
   bubbleTimer = setTimeout(() => {
     bubble.classList.remove("shown");
     bubbleTimer = null;
@@ -219,7 +224,7 @@ document.addEventListener("pointermove", (event) => {
   setInteractive(over);
   if (over !== hovering) {
     hovering = over;
-    if (over) showBubble();
+    showBubble();
   }
 });
 

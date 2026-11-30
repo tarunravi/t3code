@@ -27,14 +27,16 @@ import { useCaretGaze } from "./useCaretGaze.ts";
 
 /** Longest caption under the avatar. The full reply is in the chat. */
 const CAPTION_CHARS = 280;
+/** With the chat column beside the stage, the caption is only a glance at the reply. */
+const SHORT_CAPTION_CHARS = 120;
 /** A reply older than this when its turn settles is history, not something to say. */
 const FRESH_REPLY_MS = 30_000;
 /** Wait after a turn settles before speaking its last reply. */
 const SETTLE_MS = 700;
 
-function caption(text: string): string {
+function caption(text: string, limit = CAPTION_CHARS): string {
   const flat = plainText(text);
-  return flat.length <= CAPTION_CHARS ? flat : `${flat.slice(0, CAPTION_CHARS - 1)}…`;
+  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}…`;
 }
 
 /**
@@ -224,7 +226,10 @@ export function BotStage(props: {
   }, [busy, inputRef]);
 
   if (!active) return null;
-  const line = latest === null ? null : caption(latest.text);
+  const line =
+    latest === null
+      ? null
+      : caption(latest.text, props.chatShown === true ? SHORT_CAPTION_CHARS : CAPTION_CHARS);
   const status = speaking
     ? gt("Speaking")
     : hearing

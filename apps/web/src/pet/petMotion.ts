@@ -39,7 +39,7 @@ const KEEP_PLAYED = 32;
 export const PET_IDLE_DRAW_MS = 60_000;
 /** Working bounce: hops per second and height as a share of the figure. */
 const BOUNCE_HZ = 1.6;
-const BOUNCE_LIFT = 0.035;
+const BOUNCE_LIFT = 0.05;
 
 export const INITIAL_PET_MOTION: PetMotionState = {
   state: "idle",
@@ -175,7 +175,7 @@ export function petFrame(machine: PetMotionState, now: number, reducedMotion: bo
   const shot = machine.oneShot;
   if (shot !== null) {
     const elapsed = now - shot.startedAt;
-    if (shot.kind === "celebrate") return jump(elapsed, 0.18) ?? jump(elapsed - 950, 0.08) ?? REST;
+    if (shot.kind === "celebrate") return jump(elapsed, 0.16) ?? jump(elapsed - 950, 0.07) ?? REST;
     if (shot.kind === "ask") return jump(elapsed, 0.06) ?? REST;
     const t = Math.min(1, elapsed / 400);
     return {

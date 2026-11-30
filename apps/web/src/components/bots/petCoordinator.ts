@@ -21,7 +21,9 @@ import { m } from "~/i18n/messages";
 import { environmentSummaries } from "~/state/presentation";
 import { environmentShell } from "~/state/shell";
 
-import { hasUnseenCompletion, resolveSidebarRowStatus } from "../Sidebar.logic";
+import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
+
+import { hasUnseenCompletion, resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { activityOf } from "./botPose.ts";
 import {
   currentBotRegistry,
@@ -31,6 +33,7 @@ import {
 } from "./botRegistry.ts";
 import {
   petEventFor,
+  petSidebarStatus,
   petStateFor,
   pickPetBot,
   summarizePetBot,
@@ -61,7 +64,12 @@ function observe(
   raw: OrchestrationV2ThreadShell,
 ): PetThreadObservation & { readonly limited: boolean } {
   const thread = presentThreadShell(environmentId, raw, null);
-  const status = resolveSidebarRowStatus(thread);
+  const status = petSidebarStatus({
+    status: resolveSidebarThreadStatus(thread),
+    runFailed: thread.latestRun?.status === "failed",
+    threadFailed: raw.status === "failed",
+    failureSeen: !hasUnseenRunFailure(thread),
+  });
   const state = petStateFor({
     status,
     live: activityIsLive(activityOf(raw)),

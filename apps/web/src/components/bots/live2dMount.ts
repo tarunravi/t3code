@@ -110,7 +110,7 @@ interface Live2DModelLike {
 /** How much of the figure's height fits the dock: 1.7 shows about the top 59%. */
 const UPPER_BODY_ZOOM = 1.7;
 /** Full framing leaves this share of the height above the head, so a jump stays inside. */
-const FULL_HEADROOM = 0.24;
+const FULL_HEADROOM = 0.18;
 /** pixi-live2d-display's MotionPriority.FORCE: interrupts the idle loop and any one-shot. */
 const MOTION_PRIORITY_FORCE = 3;
 
