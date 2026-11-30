@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Desktop pet</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --pet-bubble-bg: rgba(255, 255, 255, 0.94);
+        --pet-bubble-fg: #1f2328;
+        --pet-bubble-border: rgba(0, 0, 0, 0.12);
+        --pet-attention: #d97706;
+        --pet-failed: #dc2626;
+        --pet-done: #16a34a;
+        --pet-working: #6366f1;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --pet-bubble-bg: rgba(32, 33, 36, 0.94);
+          --pet-bubble-fg: #f2f2f2;
+          --pet-bubble-border: rgba(255, 255, 255, 0.14);
+        }
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        user-select: none;
+        -webkit-user-select: none;
+        font:
+          12px/16px -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+      }
+      #pet-stage {
+        position: absolute;
+        inset: 0;
+      }
+      #pet-bubble {
+        position: absolute;
+        top: 6px;
+        left: 50%;
+        max-width: 176px;
+        transform: translate(-50%, -4px);
+        padding: 4px 10px 4px 8px;
+        border: 1px solid var(--pet-bubble-border);
+        border-radius: 999px;
+        background: var(--pet-bubble-bg);
+        color: var(--pet-bubble-fg);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 0.2s ease,
+          transform 0.2s ease;
+      }
+      #pet-bubble.shown {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+      #pet-bubble::before {
+        content: "";
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        margin-right: 6px;
+        border-radius: 50%;
+        vertical-align: 1px;
+        background: var(--pet-bubble-fg);
+        opacity: 0.4;
+      }
+      #pet-bubble[data-state="working"]::before {
+        background: var(--pet-working);
+        opacity: 1;
+      }
+      #pet-bubble[data-state="ready"]::before {
+        background: var(--pet-done);
+        opacity: 1;
+      }
+      #pet-bubble[data-state="needs-input"]::before {
+        background: var(--pet-attention);
+        opacity: 1;
+      }
+      #pet-bubble[data-state="blocked"]::before {
+        background: var(--pet-failed);
+        opacity: 1;
+      }
+      #pet-badge {
+        position: absolute;
+        right: 10px;
+        bottom: 12px;
+        min-width: 18px;
+        padding: 1px 5px;
+        border-radius: 999px;
+        background: var(--pet-working);
+        color: #fff;
+        font-weight: 600;
+        font-size: 11px;
+        text-align: center;
+        pointer-events: none;
+      }
+      #pet-fallback {
+        position: absolute;
+        left: 50%;
+        bottom: 16px;
+        width: 96px;
+        height: 96px;
+        transform: translateX(-50%);
+        border-radius: 50%;
+        background: var(--pet-color, #7c8cff);
+        color: #fff;
+        font-size: 40px;
+        font-weight: 700;
+        line-height: 96px;
+        text-align: center;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #pet-bubble {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body role="img">
+    <div id="pet-stage"></div>
+    <div id="pet-fallback" hidden></div>
+    <div id="pet-bubble" role="status" aria-live="polite"></div>
+    <div id="pet-badge" hidden></div>
+    <script type="module" src="/src/pet/main.ts"></script>
+  </body>
+</html>

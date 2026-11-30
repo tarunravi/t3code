@@ -26,6 +26,11 @@ export interface BotCard {
   /** The mascot: a shape id and a palette colour id, already normalised by the server. */
   readonly shape: string;
   readonly color: string;
+  /** Opens with the character in the middle and the chat beside it. */
+  readonly characterMode?: boolean;
+  /** Whether the desktop pet shows this bot (resolved), and the stored choice (null follows Character Mode). */
+  readonly pet?: boolean;
+  readonly configuredPet?: boolean | null;
 }
 
 let cards: readonly BotCard[] = [];
@@ -66,6 +71,8 @@ export interface BotSettingsInput {
   readonly voice?: string | null;
   readonly shape?: string | null;
   readonly color?: string | null;
+  readonly characterMode?: boolean | null;
+  readonly pet?: boolean | null;
 }
 
 /** `PATCH /api/bots/<handle>`. Resolves to an error message, or null when saved. */
@@ -117,6 +124,17 @@ export async function createBot(input: {
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** The current bot list, for code outside React. */
+export function currentBotRegistry(): readonly BotCard[] {
+  return cards;
+}
+
+/** Hears every reload of the bot list. */
+export function subscribeBotRegistry(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 export function useBotRegistry(): readonly BotCard[] {

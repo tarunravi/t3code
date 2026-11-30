@@ -52,6 +52,10 @@ export const StoredBot = Schema.Struct({
   /** Mascot shape and palette colour ids; absent or null uses the bot's seeded fallback. */
   shape: Schema.optional(Schema.NullOr(Schema.String)),
   color: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Character Mode; absent or null is off. */
+  characterMode: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  /** Desktop pet; absent or null follows Character Mode, false opts out. */
+  pet: Schema.optional(Schema.NullOr(Schema.Boolean)),
   coreScriptUrl: Schema.NullOr(Schema.String),
   characterState: Schema.Literals(["idle", "thinking", "speaking", "error"]),
   createdAt: Schema.String,
@@ -173,6 +177,8 @@ export class BotStore extends Context.Service<
           | "voice"
           | "shape"
           | "color"
+          | "characterMode"
+          | "pet"
         >
       >,
     ) => Effect.Effect<StoredBot | null, BotStoreError>;
@@ -328,6 +334,8 @@ const make = Effect.gen(function* () {
         | "voice"
         | "shape"
         | "color"
+        | "characterMode"
+        | "pet"
       >
     >,
   ) {

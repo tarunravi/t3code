@@ -32,6 +32,7 @@ const provider = (instanceId: string, models: ReadonlyArray<{ slug: string; name
 
 const mocks = vi.hoisted(() => ({
   saved: [] as Array<unknown>,
+  botSaves: [] as Array<[string, unknown]>,
   settings: { current: null as unknown },
 }));
 
@@ -101,6 +102,10 @@ vi.mock("../bots/botRegistry", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../bots/botRegistry")>()),
   useBotRegistry: () => bots,
   loadBotRegistry: async () => {},
+  saveBotSettings: async (handle: string, input: unknown) => {
+    mocks.botSaves.push([handle, input]);
+    return null;
+  },
 }));
 
 it("shows the bot defaults and each bot's model, and saves a fallback chain in order", async () => {
@@ -161,4 +166,20 @@ it("opens a bot's own settings with its model picker on the default", async () =
   await expect.element(screen.getByRole("button", { name: "Back to bots" })).toBeVisible();
   // Nothing is saved until Save.
   expect(screen.getByRole("button", { name: "Use default" }).query()).toBeNull();
+});
+
+it("turns on Character Mode for one bot, and hides the desktop pet outside the desktop app", async () => {
+  mocks.botSaves.length = 0;
+  await using screen = await render(<BotsSettings bot="kai" />);
+  const form = page.getByRole("form", { name: "Kai settings" });
+  const characterMode = form.getByRole("switch", { name: "Character Mode" });
+  await expect.element(characterMode).not.toBeChecked();
+  expect(form.getByRole("switch", { name: "Desktop pet" }).query()).toBeNull();
+  await characterMode.click();
+  await expect.element(characterMode).toBeChecked();
+  await screen.getByRole("button", { name: "Save" }).click();
+  await vi.waitFor(() => expect(mocks.botSaves).toHaveLength(1));
+  expect(mocks.botSaves[0]?.[0]).toBe("kai");
+  expect(mocks.botSaves[0]?.[1]).toMatchObject({ characterMode: true });
+  expect(mocks.botSaves[0]?.[1]).not.toHaveProperty("pet");
 });

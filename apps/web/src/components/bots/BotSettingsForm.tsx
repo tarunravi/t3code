@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 
 import { ProviderModelPicker } from "../chat/ProviderModelPicker.tsx";
@@ -34,6 +35,11 @@ export function BotSettingsForm(props: {
   const [voice, setVoice] = useState(bot.configuredVoice ?? "");
   const [shape, setShape] = useState(bot.shape);
   const [color, setColor] = useState(bot.color);
+  const [characterMode, setCharacterMode] = useState(bot.characterMode === true);
+  // Null follows Character Mode; the switch shows the resolved value.
+  const [pet, setPet] = useState<boolean | null>(bot.configuredPet ?? null);
+  const petShown = pet ?? characterMode;
+  const desktop = typeof window !== "undefined" && window.desktopBridge !== undefined;
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -58,6 +64,8 @@ export function BotSettingsForm(props: {
       voice: voice.trim() === "" ? null : voice.trim().toLowerCase(),
       ...(shape === bot.shape ? {} : { shape }),
       ...(color === bot.color ? {} : { color }),
+      ...(characterMode === (bot.characterMode === true) ? {} : { characterMode }),
+      ...(pet === (bot.configuredPet ?? null) ? {} : { pet }),
     });
     setSaving(false);
     if (failure !== null) {
@@ -143,6 +151,45 @@ export function BotSettingsForm(props: {
           onChange={(event) => setVoice(event.currentTarget.value)}
         />
       </label>
+      <label className="flex items-center justify-between gap-3">
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span>{gt("Character Mode")}</span>
+          <span className="text-muted-foreground">
+            {gt("Opens {name} with the character in the middle and the chat beside it.", {
+              name: bot.name,
+            })}
+          </span>
+        </span>
+        <Switch
+          size="sm"
+          checked={characterMode}
+          onCheckedChange={(checked) => setCharacterMode(Boolean(checked))}
+          aria-label={gt("Character Mode")}
+          data-bot-character-mode
+        />
+      </label>
+      {desktop ? (
+        <label className="flex items-center justify-between gap-3">
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span>{gt("Desktop pet")}</span>
+            <span className="text-muted-foreground">
+              {gt("Shows {name} on your desktop while you are away from this chat.", {
+                name: bot.name,
+              })}
+            </span>
+          </span>
+          <Switch
+            size="sm"
+            checked={petShown}
+            // Back in step with Character Mode drops the override, so the pet follows it again.
+            onCheckedChange={(checked) =>
+              setPet(Boolean(checked) === characterMode ? null : Boolean(checked))
+            }
+            aria-label={gt("Desktop pet")}
+            data-bot-pet
+          />
+        </label>
+      ) : null}
       {error === null ? null : <p className="text-destructive">{error}</p>}
       <div className="flex justify-end gap-1 pt-1">
         <Button type="button" variant="ghost" size="compact" onClick={props.onDone}>

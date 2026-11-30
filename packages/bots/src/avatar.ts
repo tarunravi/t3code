@@ -114,10 +114,53 @@ export function poseForActivity(
     return { character, expression: "thinking", motion: "idle", mouthOpen };
   }
   if (character === "speaking") {
-    return { character, expression: "happy", motion: "idle", mouthOpen };
+    // A finished reply waves (a rig without a Wave nods); the motion plays once per change.
+    return { character, expression: "happy", motion: "wave", mouthOpen };
   }
   if (activity.lastActivityAtMs !== null && nowMs - activity.lastActivityAtMs >= SLEEPY_AFTER_MS) {
     return { character: "idle", expression: "sleepy", motion: "idle", mouthOpen };
   }
   return { character: "idle", expression: "neutral", motion: "idle", mouthOpen };
+}
+
+/**
+ * What a pose expression looks like on a rig that lacks it. The bundled rigs ship
+ * neutral, smile, happy, sad, angry, surprised, blush, smug and sleepy; asking
+ * for a missing name used to fail silently and keep the last face.
+ */
+const EXPRESSION_FALLBACKS: Readonly<Record<AvatarExpression, readonly string[]>> = {
+  neutral: ["neutral"],
+  thinking: ["smug", "neutral"],
+  focused: ["neutral"],
+  happy: ["happy", "smile"],
+  worried: ["sad", "surprised"],
+  questioning: ["surprised", "neutral"],
+  surprised: ["surprised"],
+  apologetic: ["sad", "neutral"],
+  sleepy: ["sleepy", "neutral"],
+  smug: ["smug", "smile"],
+};
+
+/**
+ * The rig expression to show for `expression`: the name itself when the rig has
+ * it, else the closest one it has, else null. An empty list means the rig's
+ * expressions are unknown, so the first fallback is tried.
+ */
+export function rigExpressionFor(expression: string, available: readonly string[]): string | null {
+  const has = (name: string) => available.length === 0 || available.includes(name);
+  if (available.includes(expression)) return expression;
+  const fallbacks = isAvatarExpression(expression) ? EXPRESSION_FALLBACKS[expression] : [];
+  return fallbacks.find(has) ?? (available.length === 0 ? expression : null);
+}
+
+/**
+ * The motion group to play for a pose motion, or null for none. "idle" is the
+ * rig's own loop; a rig without a Wave nods instead; nothing animates "typing".
+ */
+export function rigMotionFor(motion: string, groups: readonly string[]): string | null {
+  if (motion === "wave") {
+    if (groups.includes("Wave")) return "Wave";
+    return groups.includes("Nod") ? "Nod" : null;
+  }
+  return null;
 }

@@ -13403,5 +13403,14 @@
   "0def9003f188bc9f": "{name} está respondendo…",
   "4a7ff2019afd7e20": "{name} não respondeu.",
   "99a26765e83894fa": "Conversa entre {first} e {second}",
-  "ec4fce4158f31066": "Fechar chat"
+  "ec4fce4158f31066": "Fechar chat",
+  "aecba76fd1f9fc10": "Mostrar {name}",
+  "56145533b60db061": "{name} está no centro da janela.",
+  "87b7ab6001d5f976": "Modo personagem",
+  "6cbca47edf6fb145": "Abre {name} com o personagem no centro e o chat ao lado.",
+  "766088af3b9b26d3": "Mascote na área de trabalho",
+  "2305ae31421104ae": "Mostra {name} na sua área de trabalho enquanto você não está neste chat.",
+  "0954e04a52635abd": "Ocultar chat",
+  "d25661576338fcf0": "Precisa de você",
+  "513b1d5230e9d307": "modo personagem mascote área de trabalho flutuante companheiro live2d character mode desktop pet"
 }

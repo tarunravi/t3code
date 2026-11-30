@@ -1134,6 +1134,80 @@ export type DesktopCodexSpeechTranscribeInput = typeof DesktopCodexSpeechTranscr
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const DesktopPetStateSchema = Schema.Literals([
+  "idle",
+  "working",
+  "needs-input",
+  "blocked",
+  "ready",
+]);
+export type DesktopPetState = typeof DesktopPetStateSchema.Type;
+
+const PetText = (max: number) => Schema.String.check(Schema.isMaxLength(max));
+
+/**
+ * What the desktop pet shows: the most urgent Character Mode bot, how it is
+ * doing, and the one-shot event that just happened. The main window computes
+ * it; the pet window only draws it.
+ */
+export const DesktopPetSignalSchema = Schema.Struct({
+  botHandle: PetText(64),
+  botName: PetText(80),
+  modelUrl: Schema.NullOr(PetText(2048)),
+  coreScriptUrl: PetText(2048),
+  /** Whether the model and Core need the local bearer token. */
+  authenticated: Schema.Boolean,
+  shape: PetText(32),
+  color: PetText(32),
+  environmentId: PetText(256),
+  threadId: PetText(256),
+  state: DesktopPetStateSchema,
+  /** A one-shot to play once, keyed so a resend never replays it. */
+  event: Schema.NullOr(
+    Schema.Struct({
+      kind: Schema.Literals(["done", "failed", "needs-input"]),
+      id: PetText(512),
+    }),
+  ),
+  /** The short status line, already in the user's language. */
+  status: PetText(200),
+  /** Other Character Mode bots that are busy or waiting, for a "+N" badge. */
+  others: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99 })),
+  /** Whether the main window shows this bot's chat, so the pet can step aside. */
+  viewing: Schema.Boolean,
+});
+export type DesktopPetSignal = typeof DesktopPetSignalSchema.Type;
+
+/** What the pet window hears from the main process. */
+export interface DesktopPetPageState {
+  readonly signal: DesktopPetSignal | null;
+  /** False while the pet is hidden, so the page stops drawing. */
+  readonly visible: boolean;
+}
+
+/** The pet window's bridge (`window.petBridge`), exposed by its own preload. */
+export interface DesktopPetBridge {
+  onState: (listener: (state: DesktopPetPageState) => void) => () => void;
+  /** Says the page is listening, so the current state is sent. */
+  ready: () => void;
+  /** True while the pointer is over the figure; outside it, clicks fall through. */
+  setInteractive: (interactive: boolean) => void;
+  dragStart: () => void;
+  dragMove: () => void;
+  dragEnd: () => void;
+  /** Opens the bot's chat in the main window. */
+  open: () => void;
+  menu: () => void;
+  /** The local bearer token for the model files, or null. */
+  getAssetAuth: () => Promise<string | null>;
+}
+
+/** Where clicking the pet takes the main window. */
+export interface DesktopPetOpenThread {
+  readonly environmentId: string;
+  readonly threadId: string;
+}
+
 export interface DesktopBridge {
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
@@ -1151,6 +1225,10 @@ export interface DesktopBridge {
    * only the main process can spend a notification click's activation token.
    */
   revealWindow: () => Promise<void>;
+  /** Shows or updates the desktop pet; null hides it. */
+  setPetSignal?: (signal: DesktopPetSignal | null) => Promise<void>;
+  /** Hears a click on the pet, which asks the window to open that bot's thread. */
+  onPetOpenThread?: (listener: (target: DesktopPetOpenThread) => void) => () => void;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so

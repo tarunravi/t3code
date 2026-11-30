@@ -13411,5 +13411,14 @@
   "0def9003f188bc9f": "{name} is replying…",
   "4a7ff2019afd7e20": "{name} didn't reply.",
   "99a26765e83894fa": "Conversation between {first} and {second}",
-  "ec4fce4158f31066": "Close chat"
+  "ec4fce4158f31066": "Close chat",
+  "aecba76fd1f9fc10": "Show {name}",
+  "56145533b60db061": "{name} is in the middle of the window.",
+  "87b7ab6001d5f976": "Character Mode",
+  "6cbca47edf6fb145": "Opens {name} with the character in the middle and the chat beside it.",
+  "766088af3b9b26d3": "Desktop pet",
+  "2305ae31421104ae": "Shows {name} on your desktop while you are away from this chat.",
+  "0954e04a52635abd": "Hide chat",
+  "d25661576338fcf0": "Needs you",
+  "513b1d5230e9d307": "character mode desktop pet floating companion live2d"
 }

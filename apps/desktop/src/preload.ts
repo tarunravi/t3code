@@ -138,6 +138,18 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return () => ipcRenderer.removeListener(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
   },
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
+  setPetSignal: (signal) => ipcRenderer.invoke(IpcChannels.PET_SET_SIGNAL_CHANNEL, signal),
+  onPetOpenThread: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, target: unknown) => {
+      if (typeof target !== "object" || target === null) return;
+      const { environmentId, threadId } = target as Record<string, unknown>;
+      if (typeof environmentId === "string" && typeof threadId === "string") {
+        listener({ environmentId, threadId });
+      }
+    };
+    ipcRenderer.on(IpcChannels.PET_OPEN_THREAD_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.PET_OPEN_THREAD_CHANNEL, handler);
+  },
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);

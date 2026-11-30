@@ -229,6 +229,7 @@ import { isEditableFocused } from "../lib/editableFocus";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { shortcutLabelForCommand } from "../keybindings";
 import { cn } from "~/lib/utils";
+import { Button } from "./ui/button";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
@@ -413,7 +414,8 @@ import { observeResize } from "~/lib/observeResize";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { BotChatHeader, BotChatTimeline, useBotChat } from "./bots/BotChatView";
-import { BotStage, useBotStageActive } from "./bots/BotStage";
+import { BotStage, useBotStageMode } from "./bots/BotStage";
+import { setCharacterChat, useBotView } from "./bots/botViewStore";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
@@ -3268,13 +3270,22 @@ export default function ChatView(props: ChatViewProps) {
     void onSend(undefined, "auto", "foreground", { annotation, image });
   };
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
-  const botStageActive = useBotStageActive(serverThread?.source ?? null);
+  const botStageMode = useBotStageMode(serverThread?.source ?? null);
+  const botStageActive = botStageMode !== "off";
   // A bot's own thread reads as a chat with the bot; every other thread keeps the timeline.
   const botChatCandidate = useBotChat(serverThread?.source ?? null);
   const botChat = embedded || serverThread === null ? null : botChatCandidate;
+  // Character Mode: the character fills the middle and the chat and composer sit in a column
+  // beside it. A narrow window has no room for both, so there the chat covers the character.
+  const { characterChat } = useBotView();
+  const characterLayout = botStageMode === "character" && botChat !== null;
+  const characterChatShown = characterLayout && (characterChat ?? !shouldUsePlanSidebarSheet);
+  const characterColumn = characterChatShown && !shouldUsePlanSidebarSheet;
   // The bot's character opens as a right-panel tab the first time its chat shows on this panel.
   // A narrow window would lay the panel over the chat, so there it waits for the panel toggle.
-  const botChatThreadRef = botChat === null || shouldUsePlanSidebarSheet ? null : activeThreadRef;
+  // Character Mode already shows the character in the middle, and one avatar per page is enough.
+  const botChatThreadRef =
+    botChat === null || shouldUsePlanSidebarSheet || characterLayout ? null : activeThreadRef;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- adds the character tab to the panel store when a bot chat opens
   useEffect(() => {
     if (botChatThreadRef === null) return;
@@ -3711,7 +3722,11 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
-        <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div
+          className="relative flex min-h-0 min-w-0 flex-1"
+          // Character Mode's chat column and the composer under it share this width.
+          style={{ "--bot-character-chat-width": "clamp(340px, 38%, 460px)" } as CSSProperties}
+        >
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,
@@ -3756,6 +3771,7 @@ export default function ChatView(props: ChatViewProps) {
               className={cn(
                 "relative flex min-h-0 flex-1 flex-col bg-background",
                 botStageActive && "isolate",
+                characterColumn && "flex-row",
               )}
             >
               {embedded || serverThread === null ? null : (
@@ -3763,135 +3779,165 @@ export default function ChatView(props: ChatViewProps) {
                   thread={serverThread.source}
                   threadRef={activeThreadRef}
                   onSendText={sendVoiceTextStable}
+                  chatShown={characterChatShown}
+                  bottomInset={characterChatShown ? 0 : composerReservedHeight}
+                  hidden={characterChatShown && !characterColumn}
                 />
               )}
-              {botChat !== null && serverThread !== null ? (
-                <BotChatTimeline
-                  bot={botChat}
-                  thread={serverThread.source}
-                  threadRef={activeThreadRef}
-                  cwd={gitCwd ?? undefined}
-                  bottomInset={composerReservedHeight}
-                />
-              ) : (
-                <WorkspaceMutationIdContext value={workspaceMutationId}>
-                  <ThreadTimeline
-                    pendingApprovals={pendingApprovals}
-                    heldApprovalRequestIds={heldApprovalRequestIds}
-                    respondingRequestIds={respondingRequestIds}
-                    onRespondToApproval={onRespondToApprovalStable}
-                    canOperateThread={canOperateThread}
-                    threadDetailRef={routeThreadDetailRef}
-                    entriesInput={timelineEntriesInput}
-                    draftEntries={isServerThread ? null : draftTimelineEntries}
-                    activeThreadKey={activeThreadKey}
-                    syncing={threadSyncPhase !== null}
-                    detailLoading={threadDetailLoading}
-                    citationRequest={citationRequest}
-                    citationHistory={citationHistory}
-                    onCiteAssistantText={citeAssistantTextStable}
-                    onReplyToResponse={replyToResponseStable}
-                    {...(activeProject && !runsOutsideHostCheckout
-                      ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
-                      : {})}
-                    isWorking={isWorking}
-                    runlessWorkActive={runlessWorkStartedAt !== null}
-                    isCompacting={isCompacting}
-                    awaitingUser={
-                      activePendingApproval !== null
-                        ? "approval"
-                        : activePendingUserInput !== null ||
-                            // A secret request has no runtime request; the shell carries it.
-                            activeThreadShell?.hasPendingUserInput === true
-                          ? "input"
-                          : null
-                    }
-                    awaitingRequestId={
-                      activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
-                    }
-                    activeTurnStartedAt={activeWorkStartedAt}
-                    providerStartingLabel={
-                      providerStartingRun?.providerStartingLabelMsg
-                        ? messages(providerStartingRun.providerStartingLabelMsg)
-                        : null
-                    }
-                    providerStarting={
-                      providerStartingRun?.providerStartingLabelMsg
-                        ? (providerStartingRun.providerStarting ?? null)
-                        : null
-                    }
-                    worktreeSetup={worktreeSetup}
-                    onCancelWorktreeSetup={onCancelWorktreeSetupStable}
-                    retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
-                    onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
-                    {...(draftId
-                      ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
-                      : {})}
-                    {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
-                    isPreparingWorktree={isPreparingWorktree}
-                    footer={timelineFooter}
-                    listRef={legendListRef}
-                    runs={serverProjection?.runs ?? []}
-                    latestRun={activeActivityRun}
-                    usageLimitRunId={usageLimitRunId}
-                    announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
-                    detailBehindShell={isDetailBehindShell(
-                      activeLatestRun,
-                      activeThreadShell?.latestRun ?? null,
-                    )}
-                    runningRunId={activeRunningTurnId}
-                    turnDiffSummaries={turnDiffSummaries}
-                    activeThreadEnvironmentId={
-                      displayedThreadRef?.environmentId ?? activeThread.environmentId
-                    }
-                    routeThreadKey={displayedTimelineKey}
-                    displayThreadKey={displayedTimelineKey}
-                    announceTurnStatus={!isProviderSubagent}
-                    onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
-                    // A fork would promote the side chat.
-                    {...(embedded ? {} : { onForkFromRun: onForkFromRunStable })}
-                    onOpenThread={onOpenRelatedThreadStable}
-                    parentThreadLink={parentThreadLink}
-                    workflowOpening={workflowOpening}
-                    supportsConversationRollback={supportsConversationRollback}
-                    threadStartCheckpointAvailable={threadStartCheckpointAvailable}
-                    availableRevertTurnCounts={availableRevertTurnCounts}
-                    onRevertToTurnCount={onRevertTimelineTurnStable}
-                    onUseArtifactTemplate={insertArtifactTemplateStable}
-                    onSendAppMessage={sendAppMessageStable}
-                    isRevertingCheckpoint={isRevertingCheckpoint}
-                    onImageExpand={onExpandTimelineImageStable}
-                    onFileOpen={openFileAttachmentStable}
-                    onFileDownload={downloadFileAttachmentStable}
-                    markdownCwd={gitCwd ?? undefined}
-                    resolvedTheme={resolvedTheme}
-                    timestampFormat={timestampFormat}
-                    workspaceRoot={activeWorkspaceRoot}
-                    skills={timelineSkills}
-                    anchorMessageId={timelineAnchorMessageId}
-                    onAnchorReady={onTimelineAnchorReadyStable}
-                    onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
-                    contentInsetEndAdjustment={composerTimelineInset}
-                    liveFollowEnabled={timelineLiveFollowEnabled}
-                    onIsAtEndChange={onIsAtEndChangeStable}
-                    onViewportAttach={attachTimelineViewport}
-                    onFooterGrow={onTimelineFooterGrowStable}
-                    hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
-                    emptyPlaceholderInset={composerReservedHeight}
-                    topFadeEnabled={!hasTimelineTopBanner}
-                    {...(threadHistoryControls === undefined
-                      ? {}
-                      : { historyControls: threadHistoryControls })}
-                  />
-                </WorkspaceMutationIdContext>
-              )}
+              {characterChatShown && !characterColumn ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="absolute top-2 right-3 z-10"
+                  data-bot-show-character
+                  onClick={() => setCharacterChat(false)}
+                >
+                  {gt("Show {name}", { name: botChat.name })}
+                </Button>
+              ) : null}
+              {characterLayout && !characterChatShown ? null : (
+                <div
+                  className={
+                    characterColumn
+                      ? "relative flex min-h-0 w-[var(--bot-character-chat-width)] shrink-0 flex-col border-l border-border"
+                      : "contents"
+                  }
+                  data-bot-character-chat={characterColumn ? "" : undefined}
+                >
+                  {botChat !== null && serverThread !== null ? (
+                    <BotChatTimeline
+                      bot={botChat}
+                      thread={serverThread.source}
+                      threadRef={activeThreadRef}
+                      cwd={gitCwd ?? undefined}
+                      bottomInset={composerReservedHeight}
+                    />
+                  ) : (
+                    <WorkspaceMutationIdContext value={workspaceMutationId}>
+                      <ThreadTimeline
+                        pendingApprovals={pendingApprovals}
+                        heldApprovalRequestIds={heldApprovalRequestIds}
+                        respondingRequestIds={respondingRequestIds}
+                        onRespondToApproval={onRespondToApprovalStable}
+                        canOperateThread={canOperateThread}
+                        threadDetailRef={routeThreadDetailRef}
+                        entriesInput={timelineEntriesInput}
+                        draftEntries={isServerThread ? null : draftTimelineEntries}
+                        activeThreadKey={activeThreadKey}
+                        syncing={threadSyncPhase !== null}
+                        detailLoading={threadDetailLoading}
+                        citationRequest={citationRequest}
+                        citationHistory={citationHistory}
+                        onCiteAssistantText={citeAssistantTextStable}
+                        onReplyToResponse={replyToResponseStable}
+                        {...(activeProject && !runsOutsideHostCheckout
+                          ? {
+                              onRunShellCommand:
+                                parentPanel?.runShellCommand ?? runShellCommandStable,
+                            }
+                          : {})}
+                        isWorking={isWorking}
+                        runlessWorkActive={runlessWorkStartedAt !== null}
+                        isCompacting={isCompacting}
+                        awaitingUser={
+                          activePendingApproval !== null
+                            ? "approval"
+                            : activePendingUserInput !== null ||
+                                // A secret request has no runtime request; the shell carries it.
+                                activeThreadShell?.hasPendingUserInput === true
+                              ? "input"
+                              : null
+                        }
+                        awaitingRequestId={
+                          activePendingApproval?.requestId ??
+                          activePendingUserInput?.requestId ??
+                          null
+                        }
+                        activeTurnStartedAt={activeWorkStartedAt}
+                        providerStartingLabel={
+                          providerStartingRun?.providerStartingLabelMsg
+                            ? messages(providerStartingRun.providerStartingLabelMsg)
+                            : null
+                        }
+                        providerStarting={
+                          providerStartingRun?.providerStartingLabelMsg
+                            ? (providerStartingRun.providerStarting ?? null)
+                            : null
+                        }
+                        worktreeSetup={worktreeSetup}
+                        onCancelWorktreeSetup={onCancelWorktreeSetupStable}
+                        retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
+                        onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
+                        {...(draftId
+                          ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
+                          : {})}
+                        {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
+                        isPreparingWorktree={isPreparingWorktree}
+                        footer={timelineFooter}
+                        listRef={legendListRef}
+                        runs={serverProjection?.runs ?? []}
+                        latestRun={activeActivityRun}
+                        usageLimitRunId={usageLimitRunId}
+                        announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
+                        detailBehindShell={isDetailBehindShell(
+                          activeLatestRun,
+                          activeThreadShell?.latestRun ?? null,
+                        )}
+                        runningRunId={activeRunningTurnId}
+                        turnDiffSummaries={turnDiffSummaries}
+                        activeThreadEnvironmentId={
+                          displayedThreadRef?.environmentId ?? activeThread.environmentId
+                        }
+                        routeThreadKey={displayedTimelineKey}
+                        displayThreadKey={displayedTimelineKey}
+                        announceTurnStatus={!isProviderSubagent}
+                        onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
+                        // A fork would promote the side chat.
+                        {...(embedded ? {} : { onForkFromRun: onForkFromRunStable })}
+                        onOpenThread={onOpenRelatedThreadStable}
+                        parentThreadLink={parentThreadLink}
+                        workflowOpening={workflowOpening}
+                        supportsConversationRollback={supportsConversationRollback}
+                        threadStartCheckpointAvailable={threadStartCheckpointAvailable}
+                        availableRevertTurnCounts={availableRevertTurnCounts}
+                        onRevertToTurnCount={onRevertTimelineTurnStable}
+                        onUseArtifactTemplate={insertArtifactTemplateStable}
+                        onSendAppMessage={sendAppMessageStable}
+                        isRevertingCheckpoint={isRevertingCheckpoint}
+                        onImageExpand={onExpandTimelineImageStable}
+                        onFileOpen={openFileAttachmentStable}
+                        onFileDownload={downloadFileAttachmentStable}
+                        markdownCwd={gitCwd ?? undefined}
+                        resolvedTheme={resolvedTheme}
+                        timestampFormat={timestampFormat}
+                        workspaceRoot={activeWorkspaceRoot}
+                        skills={timelineSkills}
+                        anchorMessageId={timelineAnchorMessageId}
+                        onAnchorReady={onTimelineAnchorReadyStable}
+                        onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
+                        contentInsetEndAdjustment={composerTimelineInset}
+                        liveFollowEnabled={timelineLiveFollowEnabled}
+                        onIsAtEndChange={onIsAtEndChangeStable}
+                        onViewportAttach={attachTimelineViewport}
+                        onFooterGrow={onTimelineFooterGrowStable}
+                        hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                        emptyPlaceholderInset={composerReservedHeight}
+                        topFadeEnabled={!hasTimelineTopBanner}
+                        {...(threadHistoryControls === undefined
+                          ? {}
+                          : { historyControls: threadHistoryControls })}
+                      />
+                    </WorkspaceMutationIdContext>
+                  )}
 
-              {showScrollToBottom && !isThreadFindActive && botChat === null && (
-                <ScrollToEndButton
-                  bottom={scrollToEndClearance + 4}
-                  summary={scrollToEndSummary}
-                  onScrollToEnd={() => scrollToEnd(true)}
-                />
+                  {showScrollToBottom && !isThreadFindActive && botChat === null && (
+                    <ScrollToEndButton
+                      bottom={scrollToEndClearance + 4}
+                      summary={scrollToEndSummary}
+                      onScrollToEnd={() => scrollToEnd(true)}
+                    />
+                  )}
+                </div>
               )}
             </div>
 
@@ -3910,7 +3956,10 @@ export default function ChatView(props: ChatViewProps) {
               className={
                 isDraftHeroState
                   ? "pointer-events-none absolute inset-0 z-20 flex flex-col before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
-                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
+                  : characterColumn
+                    ? // Character Mode keeps the composer under the chat column, beside the character.
+                      "pointer-events-none absolute right-0 bottom-0 z-20 w-[var(--bot-character-chat-width)] pt-1.5 sm:pt-2"
+                    : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">

@@ -13403,5 +13403,14 @@
   "0def9003f188bc9f": "{name} antwortet…",
   "4a7ff2019afd7e20": "{name} hat nicht geantwortet.",
   "99a26765e83894fa": "Unterhaltung zwischen {first} und {second}",
-  "ec4fce4158f31066": "Chat schließen"
+  "ec4fce4158f31066": "Chat schließen",
+  "aecba76fd1f9fc10": "{name} anzeigen",
+  "56145533b60db061": "{name} ist in der Mitte des Fensters.",
+  "87b7ab6001d5f976": "Charaktermodus",
+  "6cbca47edf6fb145": "Öffnet {name} mit dem Charakter in der Mitte und dem Chat daneben.",
+  "766088af3b9b26d3": "Desktop-Begleiter",
+  "2305ae31421104ae": "Zeigt {name} auf deinem Desktop, solange du nicht in diesem Chat bist.",
+  "0954e04a52635abd": "Chat ausblenden",
+  "d25661576338fcf0": "Braucht dich",
+  "513b1d5230e9d307": "charaktermodus desktop begleiter haustier schwebend live2d character mode desktop pet"
 }

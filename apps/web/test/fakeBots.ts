@@ -6,6 +6,7 @@ export function fakeBot(input: {
   readonly main?: boolean;
   readonly shape?: string;
   readonly color?: string;
+  readonly characterMode?: boolean;
 }) {
   return {
     id: input.id,
@@ -22,5 +23,8 @@ export function fakeBot(input: {
     dailyTokenCap: null,
     shape: input.shape ?? "teardrop",
     color: input.color ?? "brown",
+    characterMode: input.characterMode ?? false,
+    pet: input.characterMode ?? false,
+    configuredPet: null,
   };
 }

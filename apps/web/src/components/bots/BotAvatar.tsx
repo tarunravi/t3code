@@ -1,4 +1,4 @@
-import type { AvatarPose } from "@t3tools/bots/avatar";
+import { rigMotionFor, type AvatarPose } from "@t3tools/bots/avatar";
 import { avatarModelUrlPath } from "@t3tools/bots/avatarModel";
 import { useEffect, useRef, useState } from "react";
 
@@ -113,9 +113,19 @@ export function BotAvatar(props: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the current expression onto the mounted model
   useEffect(() => {
+    // Also runs once the model mounts, so its first face is the current one.
+    if (!live) return;
     handleRef.current?.setExpression(pose.expression);
     handleRef.current?.setMouth(pose.mouthOpen);
-  }, [pose.expression, pose.mouthOpen, handleRef]);
+  }, [pose.expression, pose.mouthOpen, handleRef, live]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays the pose's motion once on the mounted model when it changes
+  useEffect(() => {
+    const handle = handleRef.current;
+    if (!live || handle === null) return;
+    const group = rigMotionFor(pose.motion, handle.motionGroups);
+    if (group !== null) void handle.playMotion(group);
+  }, [pose.motion, handleRef, live]);
 
   const stage = props.size === "stage";
   return (

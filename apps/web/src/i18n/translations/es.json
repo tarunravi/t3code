@@ -13398,5 +13398,14 @@
   "0def9003f188bc9f": "{name} está respondiendo…",
   "4a7ff2019afd7e20": "{name} no respondió.",
   "99a26765e83894fa": "Conversación entre {first} y {second}",
-  "ec4fce4158f31066": "Cerrar chat"
+  "ec4fce4158f31066": "Cerrar chat",
+  "aecba76fd1f9fc10": "Mostrar a {name}",
+  "56145533b60db061": "{name} está en el centro de la ventana.",
+  "87b7ab6001d5f976": "Modo personaje",
+  "6cbca47edf6fb145": "Abre a {name} con el personaje en el centro y el chat al lado.",
+  "766088af3b9b26d3": "Mascota de escritorio",
+  "2305ae31421104ae": "Muestra a {name} en tu escritorio mientras no estás en este chat.",
+  "0954e04a52635abd": "Ocultar chat",
+  "d25661576338fcf0": "Te necesita",
+  "513b1d5230e9d307": "modo personaje mascota escritorio flotante compañero live2d character mode desktop pet"
 }

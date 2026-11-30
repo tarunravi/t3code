@@ -1,13 +1,19 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { characterFromActivity, poseForActivity, type ThreadActivity } from "./avatar.ts";
+import {
+  characterFromActivity,
+  poseForActivity,
+  rigExpressionFor,
+  rigMotionFor,
+  type ThreadActivity,
+} from "./avatar.ts";
 import { contractDiffViolations, persistenceTouched } from "./seam.ts";
 import { hatchRoutineId, parseHatchRoutineId } from "./hatch.ts";
 import { avatarFileAllowed, parseBotHttpPath } from "./httpPath.ts";
 import { mouthOpenFromSamples } from "./lipSync.ts";
 import { memoryKind, nightlyReviewProposal, tidyMemory } from "./memoryPath.ts";
 import { mentionedHandles } from "./mentions.ts";
-import { parseBotSettingsPatch } from "./settings.ts";
+import { botPetEnabled, parseBotSettingsPatch } from "./settings.ts";
 import {
   botVoice,
   charIndexAt,
@@ -72,6 +78,41 @@ describe("bot avatar", () => {
     assert.strictEqual(
       poseForActivity({ ...idle, lastActivityAtMs: now - 11 * 60_000 }, now).expression,
       "sleepy",
+    );
+  });
+
+  it("maps pose expressions the rigs lack onto ones they have", () => {
+    const rig = [
+      "neutral",
+      "smile",
+      "happy",
+      "sad",
+      "angry",
+      "surprised",
+      "blush",
+      "smug",
+      "sleepy",
+    ];
+    assert.strictEqual(rigExpressionFor("happy", rig), "happy");
+    assert.strictEqual(rigExpressionFor("thinking", rig), "smug");
+    assert.strictEqual(rigExpressionFor("focused", rig), "neutral");
+    assert.strictEqual(rigExpressionFor("worried", rig), "sad");
+    assert.strictEqual(rigExpressionFor("questioning", rig), "surprised");
+    assert.strictEqual(rigExpressionFor("apologetic", rig), "sad");
+    assert.strictEqual(rigExpressionFor("angry", rig), "angry");
+    assert.isNull(rigExpressionFor("thinking", ["blush"]));
+    assert.strictEqual(rigExpressionFor("thinking", []), "smug");
+  });
+
+  it("plays Wave where the rig has one, a nod where not, and nothing for idle", () => {
+    assert.strictEqual(rigMotionFor("wave", ["Idle", "Nod", "Wave"]), "Wave");
+    assert.strictEqual(rigMotionFor("wave", ["Idle", "Nod"]), "Nod");
+    assert.isNull(rigMotionFor("wave", ["Idle"]));
+    assert.isNull(rigMotionFor("idle", ["Idle", "Wave"]));
+    assert.isNull(rigMotionFor("typing", ["Idle", "Wave"]));
+    assert.strictEqual(
+      poseForActivity({ ...idle, assistantFinishedAtMs: 99_000 }, 100_000).motion,
+      "wave",
     );
   });
 
@@ -296,6 +337,23 @@ describe("bot settings patch", () => {
       patch: { main: true },
     });
     assert.isFalse(parseBotSettingsPatch({ main: false }).ok);
+  });
+
+  it("takes Character Mode and the pet as booleans or null", () => {
+    assert.deepStrictEqual(parseBotSettingsPatch({ characterMode: true, pet: null }), {
+      ok: true,
+      patch: { characterMode: true, pet: null },
+    });
+    assert.isFalse(parseBotSettingsPatch({ characterMode: "on" }).ok);
+    assert.isFalse(parseBotSettingsPatch({ pet: 1 }).ok);
+  });
+
+  it("turns the pet on with Character Mode unless it is explicitly off", () => {
+    assert.isFalse(botPetEnabled({}));
+    assert.isTrue(botPetEnabled({ characterMode: true }));
+    assert.isTrue(botPetEnabled({ characterMode: true, pet: null }));
+    assert.isFalse(botPetEnabled({ characterMode: true, pet: false }));
+    assert.isTrue(botPetEnabled({ characterMode: false, pet: true }));
   });
 });
 

@@ -17,6 +17,10 @@ export interface BotSettingsPatch {
   readonly shape?: string | null;
   /** A palette id or a hex, which snaps to the nearest palette colour. Null goes back to the bot's own. */
   readonly color?: string | null;
+  /** Opens the bot with its character in the middle and the chat beside it. Null turns it off. */
+  readonly characterMode?: boolean | null;
+  /** The desktop pet. Null follows Character Mode; false hides the pet even in Character Mode. */
+  readonly pet?: boolean | null;
 }
 
 export type BotSettingsPatchResult =
@@ -31,6 +35,8 @@ const FIELDS = new Set([
   "voice",
   "shape",
   "color",
+  "characterMode",
+  "pet",
 ]);
 const MAX_TEXT = 512;
 const MAX_LOOK = 32;
@@ -65,6 +71,8 @@ export function parseBotSettingsPatch(body: unknown): BotSettingsPatchResult {
     voice?: string | null;
     shape?: string | null;
     color?: string | null;
+    characterMode?: boolean | null;
+    pet?: boolean | null;
   } = {};
 
   if ("preferredModel" in input) {
@@ -136,7 +144,25 @@ export function parseBotSettingsPatch(body: unknown): BotSettingsPatchResult {
     patch[field] = value;
   }
 
+  for (const field of ["characterMode", "pet"] as const) {
+    if (!(field in input)) continue;
+    const value = input[field];
+    if (value !== null && typeof value !== "boolean") {
+      return { ok: false, error: `${field} is true, false or null.` };
+    }
+    patch[field] = value;
+  }
+
   return { ok: true, patch };
+}
+
+/** Whether the bot's desktop pet is on: it follows Character Mode unless turned off. */
+export function botPetEnabled(bot: {
+  readonly characterMode?: boolean | null | undefined;
+  readonly pet?: boolean | null | undefined;
+}): boolean {
+  if (bot.pet === false) return false;
+  return bot.pet === true || bot.characterMode === true;
 }
 
 function lookText(value: unknown): string | null {

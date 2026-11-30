@@ -241,3 +241,46 @@ it("credits bot-to-bot messages: Messaged line, a side conversation, and Message
   const kaiSide = page.getByRole("dialog", { name: "Conversation between Lumi and Kai" });
   await expect.element(kaiSide.getByText("Green. Two flaky tests retried.")).toBeVisible();
 });
+
+it("Character Mode puts the character in the middle with the chat and composer in a column beside it", async () => {
+  const seeded = threadWithHistory("kai-chat", 1);
+  const kai = { ...seeded, managedByBotId: "bot-kai" };
+  using _environment = installFakeEnvironment([kai], {
+    bots: [fakeBot({ id: "bot-kai", name: "Kai", threadId: kai.id, characterMode: true })],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1728, 994);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${kai.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+
+  const stage = page.getByRole("region", { name: "Kai's character" });
+  await expect.element(stage).toBeVisible();
+  expect(stage.element().getAttribute("data-bot-stage")).toBe("character");
+  const chat = page.getByRole("region", { name: "Conversation with Kai" });
+  await expect.element(chat.getByText("kai-chat: question 0")).toBeVisible();
+  // The chat column and the composer sit to the right of the character.
+  const column = document.querySelector("[data-bot-character-chat]");
+  const composer = document.querySelector('[data-chat-composer-overlay="true"]');
+  expect(column).not.toBeNull();
+  const stageBox = stage.element().getBoundingClientRect();
+  const columnBox = column!.getBoundingClientRect();
+  const composerBox = composer!.getBoundingClientRect();
+  expect(columnBox.left).toBeGreaterThanOrEqual(stageBox.right - 1);
+  expect(Math.abs(composerBox.left - columnBox.left)).toBeLessThan(2);
+  expect(composerBox.width).toBeLessThan(500);
+  // One avatar per page: the right-panel character tab does not open.
+  expect(document.querySelectorAll("[data-bot-character-panel]").length).toBe(0);
+
+  // Hiding the chat gives the character the whole width, composer underneath.
+  await page.getByRole("button", { name: "Hide chat" }).click();
+  await expect.element(page.getByRole("button", { name: "Show chat" })).toBeVisible();
+  expect(document.querySelector("[data-bot-character-chat]")).toBeNull();
+  await page.getByRole("button", { name: "Show chat" }).click();
+  await expect.element(chat.getByText("kai-chat: question 0")).toBeVisible();
+});

@@ -1,4 +1,5 @@
 import { VISEME_PARAMS, VOWEL_VISEMES, type VowelViseme } from "@t3tools/bots/voice";
+import { rigExpressionFor } from "@t3tools/bots/avatar";
 import { MOUTH_FORM_PARAM, MOUTH_OPEN_PARAM } from "@t3tools/bots/lipSync";
 
 import {
@@ -21,8 +22,49 @@ export interface GazePoint {
   readonly y: number;
 }
 
+/**
+ * Procedural movement for one frame, on top of the rig's motions. `parameters`
+ * are added to the rig's values before physics runs, so hair and cloth follow.
+ * `lift` raises the figure by that fraction of its height; `squash` scales it
+ * vertically (1 is none).
+ */
+export interface ProceduralFrame {
+  readonly parameters?: Readonly<Record<string, number>>;
+  readonly lift?: number;
+  readonly squash?: number;
+}
+
+/** A figure's box in CSS pixels inside the container. */
+export interface FigureBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * `upper-body` is the VTuber crop the chat uses. `full` shows the whole figure,
+ * bottom-anchored with headroom for a jump, for the desktop pet.
+ */
+export type Live2DFraming = "upper-body" | "full";
+
 export interface Live2DHandle {
+  /** Shows the pose expression, or the closest one the rig has. */
   readonly setExpression: (name: string) => void;
+  /**
+   * Plays a motion group by name (`Wave`, `Nod`) over the idle loop. Resolves
+   * false when the rig has no such group or the motion did not start.
+   */
+  readonly playMotion: (group: string) => Promise<boolean>;
+  /** The rig's motion groups, for example to check that it can wave. */
+  readonly motionGroups: readonly string[];
+  /** Read every frame after motions, before physics. Null stops it. */
+  readonly setProceduralSource: (source: (() => ProceduralFrame | null) | null) => void;
+  /** The drawn figure's box, for hit-testing. */
+  readonly figureBounds: () => FigureBounds | null;
+  /** Stops drawing and animating until resumed, so a hidden or idle figure costs nothing. */
+  readonly setPaused: (paused: boolean) => void;
+  readonly setMaxFps: (fps: number) => void;
   readonly setMouth: (open: number) => void;
   /**
    * Read every frame after motions run, so speech wins over the idle motion's
@@ -46,9 +88,17 @@ interface CoreModelLike {
 
 interface Live2DModelLike {
   expression?: (name: string) => unknown;
-  motion?: (group: string) => unknown;
+  motion?: (group: string, index?: number, priority?: number) => Promise<boolean> | unknown;
+  autoUpdate?: boolean;
   internalModel?: {
-    coreModel?: CoreModelLike;
+    coreModel?: CoreModelLike & {
+      addParameterValueById?: (id: string, value: number) => void;
+    };
+    settings?: {
+      expressions?: ReadonlyArray<{ readonly Name?: string; readonly name?: string }>;
+      motions?: Readonly<Record<string, unknown>>;
+    };
+    updateNaturalMovements?: (dt: number, now: number) => void;
     originalWidth?: number;
     getDrawableIDs?: () => string[];
     getDrawableBounds?: (index: number) => { x: number; y: number; width: number; height: number };
@@ -59,6 +109,10 @@ interface Live2DModelLike {
 
 /** How much of the figure's height fits the dock: 1.7 shows about the top 59%. */
 const UPPER_BODY_ZOOM = 1.7;
+/** Full framing leaves this share of the height above the head, so a jump stays inside. */
+const FULL_HEADROOM = 0.24;
+/** pixi-live2d-display's MotionPriority.FORCE: interrupts the idle loop and any one-shot. */
+const MOTION_PRIORITY_FORCE = 3;
 
 const HEAD_PART = /Part(?:Face|Head)$/u;
 const HEAD_DRAWABLE = /face|head|eye|brow|nose|mouth/iu;
@@ -107,6 +161,23 @@ function faceCentreX(model: Live2DModelLike): number | null {
     right = Math.max(right, box.x + box.width);
   }
   return Number.isFinite(left) && Number.isFinite(right) ? (left + right) / 2 : null;
+}
+
+/**
+ * Starts a rig motion group over the idle loop. False when the rig has no such
+ * group or the motion did not start; a rig error never escapes.
+ */
+export async function startRigMotion(
+  model: Pick<Live2DModelLike, "motion">,
+  groups: readonly string[],
+  group: string,
+): Promise<boolean> {
+  if (!groups.includes(group)) return false;
+  try {
+    return (await model.motion?.(group, 0, MOTION_PRIORITY_FORCE)) === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Fetches a protected asset, e.g. with the desktop bearer token that tags cannot send. */
@@ -257,6 +328,8 @@ export async function mountLive2D(input: {
   readonly fetchModelFile?: AssetFetch | undefined;
   /** Hears why the mount gave up, so the caller can log the real cause. */
   readonly onFailure?: ((failure: Live2DFailure) => void) | undefined;
+  /** Defaults to the upper-body crop. */
+  readonly framing?: Live2DFraming;
 }): Promise<Live2DHandle | null> {
   const coreFailure = await loadScript(input.coreScriptUrl, input.fetchCoreScript);
   if (coreFailure !== null) {
@@ -312,22 +385,59 @@ export async function mountLive2D(input: {
     const internalWidth = model.internalModel?.originalWidth ?? 0;
     const face = faceCentreX(model);
     const naturalHeight = model.height;
-    // VTuber framing: head to hips fills the height, centred on the face, top-aligned.
-    // The rest of the figure is clipped by the container.
+    const full = input.framing === "full";
+    let baseX = 0;
+    let baseY = 0;
+    let baseScale = 1;
+    let procedural: (() => ProceduralFrame | null) | null = null;
+    // Upper body: head to hips fills the height, centred on the face, top-aligned; the container
+    // clips the rest. Full: the whole figure stands on the bottom edge with headroom for a jump.
     const fitFigure = () => {
       const width = Math.max(1, input.container.clientWidth);
       const height = Math.max(1, input.container.clientHeight);
       app.renderer.resize(width, height);
-      model.scale.set((height * UPPER_BODY_ZOOM) / naturalHeight);
+      baseScale = full
+        ? (height * (1 - FULL_HEADROOM)) / naturalHeight
+        : (height * UPPER_BODY_ZOOM) / naturalHeight;
+      model.scale.set(baseScale);
       const shift =
         face === null || internalWidth <= 0
           ? 0
           : (face - internalWidth / 2) * (model.width / internalWidth);
-      model.position.set(width / 2 - shift, height * 0.02);
+      baseX = width / 2 - shift;
+      baseY = full ? height - naturalHeight * baseScale : height * 0.02;
+      model.position.set(baseX, baseY);
     };
     fitFigure();
     app.stage.addChild(model as never);
     input.container.appendChild(canvas);
+    const expressionNames = (model.internalModel?.settings?.expressions ?? [])
+      .map((entry) => entry.Name ?? entry.name)
+      .filter((name): name is string => typeof name === "string");
+    const motionGroups = Object.keys(model.internalModel?.settings?.motions ?? {});
+    // Procedural offsets go in after the rig saves its parameters and before physics, like the
+    // gaze: physics sees them, so hair and cloth follow, and they never accumulate across frames.
+    const internal = model.internalModel;
+    const naturalMovements = internal?.updateNaturalMovements?.bind(internal);
+    if (internal !== undefined && naturalMovements !== undefined) {
+      internal.updateNaturalMovements = (dt, now) => {
+        naturalMovements(dt, now);
+        const frame = procedural?.();
+        const core = internal.coreModel;
+        for (const [id, value] of Object.entries(frame?.parameters ?? {})) {
+          core?.addParameterValueById?.(id, value);
+        }
+        const lift = frame?.lift ?? 0;
+        const squash = frame?.squash ?? 1;
+        const scaled = model as unknown as {
+          scale: { set: (x: number, y: number) => void };
+        };
+        scaled.scale.set(baseScale * (2 - squash), baseScale * squash);
+        // Squash keeps the feet on the ground: the top comes down, the bottom stays.
+        const drawnHeight = naturalHeight * baseScale;
+        model.position.set(baseX, baseY + drawnHeight * (1 - squash) - drawnHeight * lift);
+      };
+    }
     let gazeSource: (() => GazePoint | null) | null = null;
     let mouthSource: (() => MouthFrame | null) | null = null;
     model.internalModel?.on?.("beforeModelUpdate", () => {
@@ -354,7 +464,30 @@ export async function mountLive2D(input: {
       },
       resize: fitFigure,
       setExpression: (name) => {
-        model.expression?.(name);
+        const shown = rigExpressionFor(name, expressionNames);
+        if (shown !== null) model.expression?.(shown);
+      },
+      motionGroups,
+      playMotion: (group) => startRigMotion(model, motionGroups, group),
+      setProceduralSource: (source) => {
+        procedural = source;
+      },
+      figureBounds: () => {
+        const bounds = (
+          model as unknown as {
+            getBounds?: () => { x: number; y: number; width: number; height: number };
+          }
+        ).getBounds?.();
+        if (bounds === undefined || !(bounds.width > 0)) return null;
+        return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+      },
+      setPaused: (paused) => {
+        model.autoUpdate = !paused;
+        if (paused) app.ticker.stop();
+        else app.ticker.start();
+      },
+      setMaxFps: (fps) => {
+        app.ticker.maxFPS = fps;
       },
       setMouth: (open) => {
         model.internalModel?.coreModel?.setParameterValueById?.(MOUTH_OPEN_PARAM, open);

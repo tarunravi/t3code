@@ -13410,5 +13410,14 @@
   "0def9003f188bc9f": "{name} svarar…",
   "4a7ff2019afd7e20": "{name} svarade inte.",
   "99a26765e83894fa": "Konversation mellan {first} och {second}",
-  "ec4fce4158f31066": "Stäng chatten"
+  "ec4fce4158f31066": "Stäng chatten",
+  "aecba76fd1f9fc10": "Visa {name}",
+  "56145533b60db061": "{name} är mitt i fönstret.",
+  "87b7ab6001d5f976": "Karaktärsläge",
+  "6cbca47edf6fb145": "Öppnar {name} med karaktären i mitten och chatten bredvid.",
+  "766088af3b9b26d3": "Skrivbordsdjur",
+  "2305ae31421104ae": "Visar {name} på skrivbordet när du inte är i den här chatten.",
+  "0954e04a52635abd": "Dölj chatten",
+  "d25661576338fcf0": "Behöver dig",
+  "513b1d5230e9d307": "karaktärsläge skrivbordsdjur flytande följeslagare live2d character mode desktop pet"
 }

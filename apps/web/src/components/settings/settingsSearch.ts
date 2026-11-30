@@ -1182,7 +1182,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "bots",
     title: msg("Bots"),
     to: "/settings/bots",
-    searchTerms: [msg("lumi kai look voice daily token cap preferred model avatar")],
+    searchTerms: [
+      msg("lumi kai look voice daily token cap preferred model avatar"),
+      msg("character mode desktop pet floating companion live2d"),
+    ],
   },
   {
     id: "agent-browser-access",

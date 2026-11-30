@@ -39,6 +39,9 @@ interface PresentedBot {
   readonly threadId: string | null;
   readonly shape: string;
   readonly color: string;
+  readonly characterMode: boolean;
+  readonly pet: boolean;
+  readonly configuredPet: boolean | null;
 }
 
 const orchestrator = Effect.gen(function* () {
@@ -198,6 +201,29 @@ it.live("patches a seeded bot's shape and colour, and null goes back to its own 
     assert.strictEqual(cleared.body?.bot?.color, seeded.body?.bot?.color);
 
     assert.strictEqual((yield* request("/api/bots/kai", patch({ shape: 3 }))).status, 400);
+  }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.live("patches Character Mode and the pet, and the pet follows Character Mode", () =>
+  Effect.gen(function* () {
+    const request = yield* serveBots([AuthOrchestrationReadScope, AuthSettingsWriteScope]);
+    const seeded = yield* request("/api/bots/lumi");
+    assert.deepInclude(seeded.body?.bot, { characterMode: false, pet: false, configuredPet: null });
+
+    const on = yield* request("/api/bots/lumi", patch({ characterMode: true }));
+    assert.deepInclude(on.body?.bot, { characterMode: true, pet: true, configuredPet: null });
+
+    const optedOut = yield* request("/api/bots/lumi", patch({ pet: false }));
+    assert.deepInclude(optedOut.body?.bot, {
+      characterMode: true,
+      pet: false,
+      configuredPet: false,
+    });
+
+    const cleared = yield* request("/api/bots/lumi", patch({ characterMode: null, pet: null }));
+    assert.deepInclude(cleared.body?.bot, { characterMode: false, pet: false });
+
+    assert.strictEqual((yield* request("/api/bots/lumi", patch({ pet: "yes" }))).status, 400);
   }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
 );
 

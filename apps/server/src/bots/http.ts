@@ -1,7 +1,7 @@
 import { avatarModelPath } from "@t3tools/bots/avatarModel";
 import { parseBotHttpPath } from "@t3tools/bots/httpPath";
 import { normalizeColor, normalizeShape } from "@t3tools/bots/look";
-import { parseBotSettingsPatch, parseNewBotInput } from "@t3tools/bots/settings";
+import { botPetEnabled, parseBotSettingsPatch, parseNewBotInput } from "@t3tools/bots/settings";
 import { botVoice, MAX_SPOKEN_CHARS, MAX_VOICE_INPUT_BYTES, spokenText } from "@t3tools/bots/voice";
 import {
   AuthOrchestrationOperateScope,
@@ -61,6 +61,9 @@ const botCard = (bot: BotStore.StoredBot) => ({
   // Seeded by the handle, so a bot without a stored look shows the same one everywhere.
   shape: normalizeShape(bot.shape, bot.handle),
   color: normalizeColor(bot.color, bot.handle).id,
+  characterMode: bot.characterMode === true,
+  configuredPet: bot.pet ?? null,
+  pet: botPetEnabled(bot),
 });
 
 const NO_STORE = {

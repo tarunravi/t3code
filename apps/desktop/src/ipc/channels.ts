@@ -158,3 +158,8 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+export const PET_SET_SIGNAL_CHANNEL = "desktop:pet-set-signal";
+export const PET_OPEN_THREAD_CHANNEL = "desktop:pet-open-thread";
+export const PET_STATE_CHANNEL = "desktop:pet-state";
+export const PET_ACTION_CHANNEL = "desktop:pet-action";
+export const PET_GET_AUTH_CHANNEL = "desktop:pet-get-auth";
