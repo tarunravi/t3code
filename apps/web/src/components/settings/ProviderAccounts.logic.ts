@@ -1,0 +1,100 @@
+import {
+  deriveAvailableInstanceId,
+  deriveInstanceId,
+} from "@t3tools/client-runtime/provider-instance-ids";
+import {
+  defaultInstanceIdForDriver,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type ServerProvider,
+  type ServerProviderAuthStatus,
+} from "@t3tools/contracts";
+
+export interface ProviderAccount {
+  readonly instanceId: ProviderInstanceId;
+  readonly label: string;
+  readonly email: string | null;
+  readonly authStatus: ServerProviderAuthStatus;
+  readonly enabled: boolean;
+  /** The driver's default instance resets to its defaults instead of going away. */
+  readonly isDefault: boolean;
+}
+
+export interface ModelAccountChoice {
+  readonly slug: string;
+  readonly name: string;
+  /** Null when the model bills from all accounts. */
+  readonly instanceId: ProviderInstanceId | null;
+}
+
+/**
+ * A driver's accounts, one per instance, and the account each model bills from. Only enabled
+ * accounts can bill a model, so only their models are listed.
+ */
+export function providerAccounts(
+  driver: ProviderDriverKind,
+  providers: ReadonlyArray<ServerProvider>,
+  routes: Readonly<Record<string, ProviderInstanceId>>,
+): {
+  readonly accounts: ReadonlyArray<ProviderAccount>;
+  readonly billable: ReadonlyArray<ProviderAccount>;
+  readonly models: ReadonlyArray<ModelAccountChoice>;
+} {
+  const instances = providers.filter((provider) => provider.driver === driver);
+  // Instance names label accounts; emails stay hidden until revealed.
+  const nameOf = (provider: ServerProvider) => provider.displayName?.trim() || provider.instanceId;
+  const nameCounts = new Map<string, number>();
+  for (const provider of instances) {
+    nameCounts.set(nameOf(provider), (nameCounts.get(nameOf(provider)) ?? 0) + 1);
+  }
+  const accounts = instances.map((provider) => {
+    const name = nameOf(provider);
+    return {
+      instanceId: provider.instanceId,
+      label: nameCounts.get(name) === 1 ? name : `${name} (${provider.instanceId})`,
+      email: provider.auth.email?.trim() || null,
+      authStatus: provider.auth.status,
+      enabled: provider.enabled,
+      isDefault: provider.instanceId === defaultInstanceIdForDriver(driver),
+    };
+  });
+  const billable = accounts.filter((account) => account.enabled);
+  const modelNames = new Map<string, string>();
+  for (const provider of instances) {
+    if (!provider.enabled) continue;
+    for (const model of provider.models) {
+      if (!modelNames.has(model.slug)) modelNames.set(model.slug, model.name);
+    }
+  }
+  // A pin whose model no account lists any more stays visible, so it can be cleared.
+  for (const slug of Object.keys(routes)) {
+    if (!modelNames.has(slug)) modelNames.set(slug, slug);
+  }
+  const known = new Set(billable.map((account) => account.instanceId));
+  const models = [...modelNames].map(([slug, name]) => {
+    const instanceId = Object.hasOwn(routes, slug) ? routes[slug] : undefined;
+    return {
+      slug,
+      name,
+      instanceId: instanceId !== undefined && known.has(instanceId) ? instanceId : null,
+    };
+  });
+  return { accounts, billable, models };
+}
+
+/** The id and label of another account of a driver, named "<Driver> - <name>". */
+export function newProviderAccount(
+  driver: ProviderDriverKind,
+  driverLabel: string,
+  name: string,
+  existingIds: ReadonlySet<string>,
+): { readonly instanceId: string; readonly displayName: string } {
+  return {
+    instanceId: deriveAvailableInstanceId(
+      (label) => deriveInstanceId(driver, label) || `${driver}_account`,
+      name,
+      existingIds,
+    ),
+    displayName: `${driverLabel} - ${name.trim()}`,
+  };
+}

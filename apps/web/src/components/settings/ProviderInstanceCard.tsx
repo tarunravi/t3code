@@ -769,7 +769,8 @@ interface ProviderInstanceCardProps {
   readonly headerAction?: ReactNode | undefined;
   readonly setup?: ReactNode;
   readonly runtime?: ReactNode;
-  readonly modelAccounts?: ReactNode;
+  /** A multi-account driver's accounts and model billing, shown under the instance setup. */
+  readonly accounts?: ReactNode;
   readonly hiddenModels: ReadonlyArray<string>;
   readonly favoriteModels: ReadonlyArray<string>;
   readonly modelOrder: ReadonlyArray<string>;
@@ -844,7 +845,7 @@ export function ProviderInstanceCard({
   headerAction,
   setup,
   runtime,
-  modelAccounts,
+  accounts,
   hiddenModels,
   favoriteModels,
   modelOrder,
@@ -1504,6 +1505,8 @@ export function ProviderInstanceCard({
         </SettingsSection>
       ) : null}
 
+      {accounts}
+
       {instance.driver === "codex" && readCodexSetupMode(instance.config) === "managed" ? (
         <div
           inert={readOnly}
@@ -1554,7 +1557,6 @@ export function ProviderInstanceCard({
           />
         </div>
       </SettingsSection>
-      {modelAccounts}
       {environmentId !== undefined && liveProvider?.driver === "acpRegistry" ? (
         <AcpSessionManagementSection
           environmentId={environmentId}

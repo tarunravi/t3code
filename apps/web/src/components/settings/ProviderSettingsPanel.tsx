@@ -20,6 +20,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   defaultInstanceIdForDriver,
+  MULTI_ACCOUNT_DRIVERS,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
   PROVIDER_DISPLAY_NAMES,
@@ -104,7 +105,7 @@ import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
-import { AntigravityModelAccountsSection } from "./AntigravityModelAccountsSection";
+import { ProviderAccountsSection } from "./ProviderAccountsSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
@@ -597,9 +598,9 @@ export function EnvironmentProviderSettings({
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.projectProviderInstanceOverrides === true,
   );
-  const supportsAntigravityModelAccounts = useAtomValue(
+  const supportsModelAccounts = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
-    (config) => config?.environment.capabilities.antigravityModelAccounts === true,
+    (config) => config?.environment.capabilities.modelAccounts === true,
   );
   const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -1025,14 +1026,28 @@ export function EnvironmentProviderSettings({
         modelPreferences={settings.providerModelPreferences?.[row.instanceId]}
         favorites={favorites}
         actions={actions}
-        modelAccounts={
-          mode === "editor" && row.driver === "antigravity" && supportsAntigravityModelAccounts ? (
-            <AntigravityModelAccountsSection
+        accounts={
+          mode === "editor" && MULTI_ACCOUNT_DRIVERS.has(row.driver) ? (
+            <ProviderAccountsSection
+              environmentId={environmentId}
+              environmentLabel={environmentLabel}
+              driver={row.driver}
               providers={serverProviders}
-              routes={settings.antigravityModelAccounts}
+              routes={settings.modelAccounts[row.driver] ?? {}}
+              selectedInstanceId={row.instanceId}
               readOnly={readOnly}
+              supportsBilling={supportsModelAccounts}
+              onSelect={setSelectedInstanceId}
+              onRemove={(account) => {
+                const instance = settings.providerInstances?.[account.instanceId];
+                if (account.isDefault || instance === undefined) {
+                  void resetDefaultInstance(row.driver);
+                } else {
+                  void deleteInstance(account.instanceId, instance);
+                }
+              }}
               onRouteChange={(model, instanceId) =>
-                updateSettings({ antigravityModelAccounts: { [model]: instanceId } })
+                updateSettings({ modelAccounts: { [row.driver]: { [model]: instanceId } } })
               }
             />
           ) : undefined
@@ -1326,7 +1341,7 @@ function ProviderInstanceRow({
   modelPreferences,
   favorites,
   actions,
-  modelAccounts,
+  accounts,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
@@ -1349,7 +1364,7 @@ function ProviderInstanceRow({
     | undefined;
   readonly favorites: UnifiedSettings["favorites"];
   readonly actions: ProviderInstanceRowActions;
-  readonly modelAccounts: ReactNode;
+  readonly accounts: ReactNode;
 }) {
   const gt = useGT();
   const allProjects = useProjects();
@@ -1418,7 +1433,7 @@ function ProviderInstanceRow({
         ) : undefined
       }
       canWriteSettings={canWriteSettings}
-      modelAccounts={modelAccounts}
+      accounts={accounts}
       setup={
         mode === "editor" && driver === "antigravity" ? (
           <ProviderSetupSection

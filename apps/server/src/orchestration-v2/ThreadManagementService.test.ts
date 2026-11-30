@@ -220,7 +220,7 @@ it.effect(
 );
 
 it.effect(
-  "the dispatch chokepoint checks the Antigravity account a model is routed to, not the picked one",
+  "the dispatch chokepoint checks the account a model is pinned to, not the picked one",
   () => {
     const projectId = ProjectId.make("project:thread-management:chokepoint");
     const threadId = ThreadId.make("thread:thread-management:chokepoint");
@@ -233,7 +233,13 @@ it.effect(
         Layer.mock(Orchestrator.OrchestratorV2)({
           getThreadRecords: () =>
             Effect.succeed({
-              thread: { id: threadId, projectId, deletedAt: null },
+              thread: {
+                id: threadId,
+                projectId,
+                deletedAt: null,
+                modelSelection: { instanceId: picked, model: "gemini-4-hydrogen" },
+                lineage: { parentThreadId: null },
+              },
             } as unknown as OrchestrationV2ThreadProjection),
           dispatch: (command) =>
             Effect.sync(() => {
@@ -251,7 +257,9 @@ it.effect(
           projectSettingsOverrides: {
             [projectId]: { providerInstances: { [picked]: { enabled: false } } },
           },
-          antigravityModelAccounts: { "gemini-4-hydrogen": routed },
+          modelAccounts: {
+            [ProviderDriverKind.make("antigravity")]: { "gemini-4-hydrogen": routed },
+          },
         }),
       ),
       Layer.provideMerge(layerReceiptsTest),

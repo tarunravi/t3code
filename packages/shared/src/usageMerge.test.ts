@@ -2,6 +2,7 @@ import {
   USAGE_CONTRACT_VERSION,
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
+  ProviderInstanceId,
   type UsageBucket,
   type UsageDay,
   type UsageProviderKind,
@@ -45,6 +46,7 @@ function summary(
     volumeId?: string;
     physicalSourceId?: string;
     distinctSessions?: number;
+    instanceId?: ProviderInstanceId;
   }[],
   contractVersion: number = USAGE_CONTRACT_VERSION,
 ): UsageSummary {
@@ -71,6 +73,7 @@ function summary(
       malformedRecords: 0,
       distinctSessions: source.distinctSessions ?? 1,
       message: null,
+      ...(source.instanceId === undefined ? {} : { instanceId: source.instanceId }),
     })),
     pricing: { status: "fresh", source: "litellm", fetchedAt: null, knownModels: 10 },
     scanDurationMs: 1,
@@ -115,6 +118,45 @@ describe("mergeUsage", () => {
       ["opencode", 10],
     ]);
     expect(merged.duplicateSources).toHaveLength(1);
+  });
+
+  it("splits usage by the account each source reads", () => {
+    const personal = ProviderInstanceId.make("antigravity");
+    const work = ProviderInstanceId.make("antigravity_work");
+    const source = (homePath: string, instanceId?: ProviderInstanceId) => ({
+      provider: "antigravity" as const,
+      hostId: "mac",
+      homePath,
+      ...(instanceId === undefined ? {} : { instanceId }),
+    });
+    const merged = mergeUsage(
+      [
+        environment(
+          "mac",
+          summary(
+            [
+              bucket({ provider: "antigravity", sourcePath: "/profiles/a", costUsd: 6 }),
+              bucket({
+                provider: "antigravity",
+                sourcePath: "/profiles/a",
+                day: "2026-08-08" as UsageDay,
+                costUsd: 6,
+              }),
+              bucket({ provider: "antigravity", sourcePath: "/profiles/b", costUsd: 4 }),
+              bucket({ provider: "antigravity", sourcePath: "/shared", costUsd: 4 }),
+            ],
+            [source("/profiles/a", personal), source("/profiles/b", work), source("/shared")],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(
+      merged.accounts.map((account) => [account.instanceId, account.costUsd, account.costShare]),
+    ).toEqual([
+      [personal, 12, 0.6],
+      [work, 4, 0.2],
+    ]);
   });
 
   it("counts a shared transcript directory once", () => {

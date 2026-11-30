@@ -78,6 +78,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import { UsageAccountBreakdown } from "./UsageAccountBreakdown";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -651,7 +652,10 @@ function UsageOverview({
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const [breakdown, setBreakdown] = useState<"model" | "time">("model");
+  const [chosenBreakdown, setBreakdown] = useState<"model" | "time" | "account">("model");
+  // Only drivers that read usage per account fill the account view.
+  const breakdown =
+    chosenBreakdown === "account" && merged.accounts.length === 0 ? "model" : chosenBreakdown;
   const shownHourly = shownWindow.resolution === "hour";
   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
@@ -920,12 +924,15 @@ function UsageOverview({
             value={[breakdown]}
             onValueChange={(next) => {
               const value = next[0];
-              if (value === "model" || value === "time") setBreakdown(value);
+              if (value === "model" || value === "time" || value === "account") setBreakdown(value);
             }}
           >
             {(
               [
                 { value: "model", label: gt("Model") },
+                ...(merged.accounts.length > 0
+                  ? [{ value: "account", label: gt("Account") } as const]
+                  : []),
                 { value: "time", label: shownHourly ? gt("Hour") : gt("Day") },
               ] as const
             ).map((option) => (
@@ -936,7 +943,23 @@ function UsageOverview({
           </ToggleGroup>
         </div>
 
-        {breakdown === "model" ? (
+        {breakdown === "account" ? (
+          <UsageAccountBreakdown
+            accounts={merged.accounts}
+            metric={metric}
+            environmentLabels={
+              selectedEnvironments.length > 1
+                ? new Map(
+                    selectedEnvironments.map((environment) => [
+                      environment.environmentId,
+                      environment.label,
+                    ]),
+                  )
+                : null
+            }
+            figureClassName={(account) => figureClass(loadingProviders.has(account.provider))}
+          />
+        ) : breakdown === "model" ? (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-right text-xs text-muted-foreground">

@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { antigravityModelAccounts } from "./AntigravityModelAccounts.logic";
+import { newProviderAccount, providerAccounts } from "./ProviderAccounts.logic";
 
 const model = (slug: string, name: string): ServerProviderModel => ({
   slug,
@@ -37,13 +37,21 @@ const work = provider({
   models: [model("gemini-4-hydrogen", "Gemini Hydrogen"), model("gemini-4-argon", "Gemini Argon")],
 });
 
-describe("antigravityModelAccounts", () => {
-  it("labels each enabled account by instance name and lists every model once", () => {
-    const { accounts, models } = antigravityModelAccounts(
+const antigravity = ProviderDriverKind.make("antigravity");
+
+describe("providerAccounts", () => {
+  it("lists the driver's accounts, bills only from enabled ones, and lists every model once", () => {
+    const off = provider({
+      instanceId: ProviderInstanceId.make("off"),
+      displayName: "Old",
+      enabled: false,
+    });
+    const { accounts, billable, models } = providerAccounts(
+      antigravity,
       [
         personal,
         work,
-        provider({ instanceId: ProviderInstanceId.make("off"), enabled: false }),
+        off,
         provider({
           instanceId: ProviderInstanceId.make("codex"),
           driver: ProviderDriverKind.make("codex"),
@@ -51,9 +59,28 @@ describe("antigravityModelAccounts", () => {
       ],
       { "gemini-4-hydrogen": work.instanceId },
     );
-    expect(accounts).toEqual([
-      { instanceId: personal.instanceId, label: "Antigravity" },
-      { instanceId: work.instanceId, label: "Work" },
+    expect(accounts.map((account) => account.instanceId)).toEqual([
+      personal.instanceId,
+      work.instanceId,
+      off.instanceId,
+    ]);
+    expect(billable).toEqual([
+      {
+        instanceId: personal.instanceId,
+        label: "Antigravity",
+        email: "me@gmail.com",
+        authStatus: "authenticated",
+        enabled: true,
+        isDefault: true,
+      },
+      {
+        instanceId: work.instanceId,
+        label: "Work",
+        email: "me@work.example",
+        authStatus: "authenticated",
+        enabled: true,
+        isDefault: false,
+      },
     ]);
     expect(models).toEqual([
       { slug: "gemini-4-neon", name: "Gemini Neon", instanceId: null },
@@ -63,7 +90,8 @@ describe("antigravityModelAccounts", () => {
   });
 
   it("tells apart accounts whose instances share a name", () => {
-    const { accounts } = antigravityModelAccounts(
+    const { accounts } = providerAccounts(
+      antigravity,
       [personal, { ...work, displayName: "Antigravity" }],
       {},
     );
@@ -73,8 +101,8 @@ describe("antigravityModelAccounts", () => {
     ]);
   });
 
-  it("keeps a stale route visible and shows a route to a missing account as unrouted", () => {
-    const { models } = antigravityModelAccounts([personal], {
+  it("keeps a stale pin visible and shows a pin to a missing account as all accounts", () => {
+    const { models } = providerAccounts(antigravity, [personal], {
       "gemini-4-carbon": personal.instanceId,
       "gemini-4-neon": ProviderInstanceId.make("removed"),
     });
@@ -82,5 +110,24 @@ describe("antigravityModelAccounts", () => {
       { slug: "gemini-4-carbon", name: "gemini-4-carbon", instanceId: personal.instanceId },
     ]);
     expect(models.find((entry) => entry.slug === "gemini-4-neon")?.instanceId).toBeNull();
+  });
+});
+
+describe("newProviderAccount", () => {
+  it("names the account after the driver and picks an id no instance has", () => {
+    expect(
+      newProviderAccount(antigravity, "Antigravity", " Work ", new Set(["antigravity"])),
+    ).toEqual({ instanceId: "antigravity_work", displayName: "Antigravity - Work" });
+    expect(
+      newProviderAccount(
+        ProviderDriverKind.make("cursor"),
+        "Cursor",
+        "Work",
+        new Set(["cursor_work", "cursor_work_2"]),
+      ).instanceId,
+    ).toBe("cursor_work_3");
+    expect(newProviderAccount(antigravity, "Antigravity", "日本", new Set()).instanceId).toBe(
+      "antigravity_account",
+    );
   });
 });

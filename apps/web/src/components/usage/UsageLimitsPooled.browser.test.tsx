@@ -103,3 +103,53 @@ describe("UsageLimitsPooled next refill", () => {
     await expect.element(screen.getByText(/^↻ \+\d+%$/)).not.toBeInTheDocument();
   });
 });
+
+describe("UsageLimitsPooled multi-account drivers", () => {
+  it("totals Cursor accounts, then gives each account its own block with its email", async () => {
+    const cursor = (instanceId: string, email: string, usedPercent: number): ServerProvider => ({
+      ...managedChatGpt(instanceId, "Cursor"),
+      driver: ProviderDriverKind.make("cursor"),
+      auth: { status: "authenticated", email },
+      usageLimits: {
+        checkedAt,
+        windows: [
+          {
+            id: "apiPercentUsed",
+            label: "API",
+            kind: "monthly",
+            usedPercent,
+            resetsAt: "2026-11-01T00:00:00.000Z",
+          },
+        ],
+      },
+    });
+    const presentations = new Map([
+      [
+        EnvironmentId.make("desk"),
+        {
+          entry: { target: { label: "Desk" } },
+          serverConfig: {
+            providers: [
+              cursor("cursor", "ada@example.com", 20),
+              cursor("cursor_work", "grace@example.com", 60),
+            ],
+          },
+        },
+      ],
+    ]);
+    await using screen = await render(
+      <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+    );
+
+    await expect.element(screen.getByText("All accounts · 2")).toBeVisible();
+    const headings = screen.getByRole("heading", { level: 2 }).elements();
+    expect(headings.map((heading) => heading.textContent?.includes("All accounts"))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(
+      screen.getByRole("button", { name: "Toggle account email visibility" }).elements(),
+    ).toHaveLength(2);
+  });
+});

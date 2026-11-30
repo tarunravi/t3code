@@ -1664,10 +1664,14 @@ export const ServerSettings = Schema.Struct({
   textGenerators: Schema.Record(ProviderInstanceId, TextGeneratorConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
-  /** Antigravity model slug to the Antigravity instance, one per Google account, that runs it. */
-  antigravityModelAccounts: Schema.Record(TrimmedNonEmptyString, ProviderInstanceId).pipe(
-    Schema.withDecodingDefault(Effect.succeed({})),
-  ),
+  /**
+   * Per driver, a model slug to the one instance (account) that bills it. A model without an entry
+   * bills from all of the driver's accounts: each thread sticks to one, chosen by headroom.
+   */
+  modelAccounts: Schema.Record(
+    ProviderDriverKind,
+    Schema.Record(TrimmedNonEmptyString, ProviderInstanceId),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   secretProviders: Schema.Record(SecretProviderId, SecretProviderConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -1748,7 +1752,10 @@ export const resolveProjectProviderInstanceEnabled = (
     : isUnconfiguredDefaultInstanceEnabled(instanceId);
 };
 
-const ANTIGRAVITY_DRIVER = ProviderDriverKind.make("antigravity");
+/** Drivers whose instances are accounts of one service, so any of them can bill a model. */
+export const MULTI_ACCOUNT_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
+  ["antigravity", "cursor"].map((driver) => ProviderDriverKind.make(driver)),
+);
 
 const configuredInstance = (
   settings: Pick<ServerSettings, "providerInstances">,
@@ -1758,35 +1765,72 @@ const configuredInstance = (
     ? settings.providerInstances[instanceId]
     : undefined;
 
+/** The multi-account driver an instance belongs to; an unconfigured default instance counts. */
+export const multiAccountDriverOf = (
+  settings: Pick<ServerSettings, "providerInstances">,
+  instanceId: ProviderInstanceId,
+): ProviderDriverKind | undefined => {
+  const driver =
+    configuredInstance(settings, instanceId)?.driver ??
+    [...MULTI_ACCOUNT_DRIVERS].find((kind) => defaultInstanceIdForDriver(kind) === instanceId);
+  return driver !== undefined && MULTI_ACCOUNT_DRIVERS.has(driver) ? driver : undefined;
+};
+
+/** The account a model is pinned to, or undefined when it bills from all accounts. */
+export const modelAccountRoute = (
+  settings: Pick<ServerSettings, "modelAccounts">,
+  driver: ProviderDriverKind,
+  model: string,
+): ProviderInstanceId | undefined => {
+  const routes = Object.hasOwn(settings.modelAccounts, driver)
+    ? settings.modelAccounts[driver]
+    : undefined;
+  return routes !== undefined && Object.hasOwn(routes, model) ? routes[model] : undefined;
+};
+
 /**
- * Moves an Antigravity selection to the instance its model is routed to. A route to a missing,
- * non-Antigravity instance, or one disabled for the project, is ignored, so the selected
- * instance runs it.
+ * Moves a selection to the account its model is pinned to. A pin to a missing instance, one of
+ * another driver, or one disabled for the project is ignored, so the selected instance runs it.
  */
-export const routeAntigravityModelSelection = (
+export const routePinnedModelAccount = (
   settings: Pick<
     ServerSettings,
-    "providerInstances" | "projectSettingsOverrides" | "antigravityModelAccounts"
+    "providerInstances" | "projectSettingsOverrides" | "modelAccounts"
   >,
   projectId: ProjectId | null,
   selection: ModelSelection,
 ): ModelSelection => {
-  const targetId = Object.hasOwn(settings.antigravityModelAccounts, selection.model)
-    ? settings.antigravityModelAccounts[selection.model]
-    : undefined;
-  if (targetId === undefined || targetId === selection.instanceId) return selection;
-  const sourceDriver =
-    configuredInstance(settings, selection.instanceId)?.driver ??
-    (selection.instanceId === defaultInstanceIdForDriver(ANTIGRAVITY_DRIVER)
-      ? ANTIGRAVITY_DRIVER
-      : undefined);
-  const target = configuredInstance(settings, targetId);
-  return sourceDriver === ANTIGRAVITY_DRIVER &&
-    target?.driver === ANTIGRAVITY_DRIVER &&
+  const driver = multiAccountDriverOf(settings, selection.instanceId);
+  const targetId =
+    driver === undefined ? undefined : modelAccountRoute(settings, driver, selection.model);
+  if (driver === undefined || targetId === undefined || targetId === selection.instanceId) {
+    return selection;
+  }
+  return configuredInstance(settings, targetId)?.driver === driver &&
     resolveProjectProviderInstanceEnabled(settings, projectId, targetId)
     ? { ...selection, instanceId: targetId }
     : selection;
 };
+
+/**
+ * Settings files saved before `modelAccounts` kept Antigravity's routes in
+ * `antigravityModelAccounts`. Folds them in before decoding; routes already in the new map win.
+ */
+export const foldLegacyModelAccounts = (file: unknown): unknown => {
+  if (file === null || typeof file !== "object" || Array.isArray(file)) return file;
+  const { antigravityModelAccounts: legacy, ...rest } = file as Record<string, unknown>;
+  if (legacy === undefined) return file;
+  if (legacy === null || typeof legacy !== "object" || Array.isArray(legacy)) return rest;
+  const current = isPlainRecord(rest.modelAccounts) ? rest.modelAccounts : {};
+  const antigravity = isPlainRecord(current.antigravity) ? current.antigravity : {};
+  return {
+    ...rest,
+    modelAccounts: { ...current, antigravity: { ...legacy, ...antigravity } },
+  };
+};
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** The text generator a selection names, if any; it takes precedence over a provider instance. */
 export const textGeneratorForSelection = (
@@ -2108,7 +2152,14 @@ export const ServerSettingsPatch = Schema.Struct({
   textGenerators: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, Schema.NullOr(TextGeneratorConfig)),
   ),
-  // Merge per model; null removes a route.
+  // Merge per driver and model; null returns a model to all accounts.
+  modelAccounts: Schema.optionalKey(
+    Schema.Record(
+      ProviderDriverKind,
+      Schema.Record(TrimmedNonEmptyString, Schema.NullOr(ProviderInstanceId)),
+    ),
+  ),
+  /** Older clients' Antigravity routes; applied to `modelAccounts.antigravity`. */
   antigravityModelAccounts: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(ProviderInstanceId)),
   ),
@@ -2168,6 +2219,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "secretProviders" ||
       // A server is a command T3 runs for every agent, like a provider binary.
       key === "mcpServers" ||
+      key === "modelAccounts" ||
       key === "antigravityModelAccounts"
     ) {
       changesProviders = true;

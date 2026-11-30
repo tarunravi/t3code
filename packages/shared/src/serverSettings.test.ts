@@ -101,7 +101,29 @@ describe("serverSettings helpers", () => {
     expect([on.idleCompaction, on.compactIdleThreads]).toEqual(["beforeCacheExpires", true]);
   });
 
-  it("adds and clears Antigravity model routes one model at a time", () => {
+  it("adds and clears model pins one model at a time, per driver", () => {
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const cursor = ProviderDriverKind.make("cursor");
+    const accountA = ProviderInstanceId.make("antigravity");
+    const accountB = ProviderInstanceId.make("antigravity_work");
+    const cursorWork = ProviderInstanceId.make("cursor_work");
+    const pinned = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      modelAccounts: {
+        [antigravity]: { "gemini-4-neon": accountA, "gemini-4-hydrogen": accountB },
+        [cursor]: { "composer-2": cursorWork },
+      },
+    });
+    const cleared = applyServerSettingsPatch(pinned, {
+      modelAccounts: {
+        [antigravity]: { "gemini-4-hydrogen": null },
+        [cursor]: { "composer-2": null },
+      },
+    });
+    expect(cleared.modelAccounts).toEqual({ [antigravity]: { "gemini-4-neon": accountA } });
+  });
+
+  it("applies an older client's Antigravity routes to modelAccounts", () => {
+    const antigravity = ProviderDriverKind.make("antigravity");
     const accountA = ProviderInstanceId.make("antigravity");
     const accountB = ProviderInstanceId.make("antigravity_work");
     const routed = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
@@ -110,9 +132,10 @@ describe("serverSettings helpers", () => {
     expect(
       applyServerSettingsPatch(routed, {
         antigravityModelAccounts: { "gemini-4-hydrogen": null },
-      }).antigravityModelAccounts,
-    ).toEqual({ "gemini-4-neon": accountA });
+      }).modelAccounts,
+    ).toEqual({ [antigravity]: { "gemini-4-neon": accountA } });
   });
+
   it("changes a cleanup rule without replacing the machine's other rules", () => {
     const enabled = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       storageCleanup: { worktreeAfterDays: 8, worktreeOnMerge: true, logsAfterDays: 30 },

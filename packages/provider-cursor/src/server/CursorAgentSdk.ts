@@ -62,6 +62,8 @@ export function isCursorUsageLimitError(cause: unknown): boolean {
   return (
     Reflect.get(error, "name") === "RateLimitError" ||
     Reflect.get(error, "status") === 429 ||
+    // Payment Required: the plan or team spend cap is used up.
+    Reflect.get(error, "status") === 402 ||
     (typeof code === "string" && CURSOR_USAGE_LIMIT_CODE.test(code))
   );
 }

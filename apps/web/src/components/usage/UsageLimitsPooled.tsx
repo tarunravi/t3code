@@ -13,6 +13,7 @@ import {
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { T, Var, useGT, useMessages } from "gt-react";
+import { MULTI_ACCOUNT_DRIVERS } from "@t3tools/contracts";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
@@ -653,6 +654,7 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
       : pool.account?.displayName;
   const windows = displayLimitWindows(pool);
   const m = useMessages();
+  const gt = useGT();
   return (
     <section className="flex flex-col gap-3">
       <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -664,10 +666,27 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
           iconClassName="size-4 text-foreground/80"
         />
         {label}
+        {pool.summary ? (
+          <span className="truncate font-normal text-muted-foreground">
+            {gt("All accounts · {count}", {
+              count: pool.accounts.length,
+              $context: "limits summed over every account of a provider",
+            })}
+          </span>
+        ) : null}
         {accountName ? (
           <span className="truncate font-normal text-muted-foreground">{accountName}</span>
         ) : null}
         {pool.account?.email ? <AccountChip email={pool.account.email} /> : null}
+        {pool.account?.email && MULTI_ACCOUNT_DRIVERS.has(pool.driver) ? (
+          <RedactedSensitiveText
+            value={pool.account.email}
+            ariaLabel={gt("Toggle account email visibility")}
+            revealTooltip={gt("Click to reveal email")}
+            hideTooltip={gt("Click to hide email")}
+            className="truncate font-normal"
+          />
+        ) : null}
       </h2>
       {windows.map((window) => {
         const details =

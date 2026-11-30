@@ -141,6 +141,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   usageModelAliases: Schema.optionalKey(Schema.Boolean),
   /** Honors `antigravityModelAccounts`; older servers drop the patch and never route models. */
   antigravityModelAccounts: Schema.optionalKey(Schema.Boolean),
+  /** Honors `modelAccounts`: per-model account pins, and threads sticking to one account. */
+  modelAccounts: Schema.optionalKey(Schema.Boolean),
   threadPinning: Schema.optionalKey(Schema.Boolean),
   threadPinReorder: Schema.optionalKey(Schema.Boolean),
   threadActiveReorder: Schema.optionalKey(Schema.Boolean),

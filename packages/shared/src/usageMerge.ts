@@ -1,6 +1,7 @@
 import {
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
+  type ProviderInstanceId,
   type UsageBucket,
   type UsageProviderKind,
   type UsageSource,
@@ -86,6 +87,17 @@ export interface UsageContractMismatch {
   readonly contractVersion: number;
 }
 
+/** One account's share of the window, for drivers that read usage per account. */
+export interface AccountTotals {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+  readonly provider: UsageProviderKind;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly costShare: number;
+  readonly tokenShare: number;
+}
+
 export interface MergedUsage {
   readonly costUsd: number;
   readonly uncachedInputTokens: number;
@@ -98,6 +110,7 @@ export interface MergedUsage {
   readonly sessions: number;
   readonly providers: readonly ProviderTotals[];
   readonly models: readonly ModelTotals[];
+  readonly accounts: readonly AccountTotals[];
   readonly daily: readonly DailyTotals[];
   readonly hourly: readonly HourlyTotals[];
   readonly costQuality: CostQuality;
@@ -311,6 +324,7 @@ const EMPTY_MERGED: MergedUsage = {
   sessions: 0,
   providers: [],
   models: [],
+  accounts: [],
   daily: [],
   hourly: [],
   costQuality: {
@@ -412,6 +426,16 @@ export function mergeUsage(
     }
   >();
   const contributingEnvironments: EnvironmentId[] = [];
+  const accountAccumulator = new Map<
+    string,
+    {
+      readonly environmentId: EnvironmentId;
+      readonly instanceId: ProviderInstanceId;
+      readonly provider: UsageProviderKind;
+      costUsd: number;
+      totalTokens: number;
+    }
+  >();
 
   for (const environment of current) {
     const { buckets, sessionsByProvider } = ownedContribution(
@@ -422,6 +446,18 @@ export function mergeUsage(
       sourceKey,
     );
     if (buckets.length > 0) contributingEnvironments.push(environment.environmentId);
+    const sourceInstances = new Map(
+      environment.summary.sources.flatMap((source) =>
+        source.instanceId === undefined
+          ? []
+          : [
+              [
+                `${source.fingerprint.provider}\u0000${source.fingerprint.resolvedHomePath}`,
+                source.instanceId,
+              ] as const,
+            ],
+      ),
+    );
 
     for (const [providerKind, providerSessions] of sessionsByProvider) {
       sessions += providerSessions;
@@ -438,6 +474,23 @@ export function mergeUsage(
 
     for (const bucket of buckets) {
       const tokens = bucketTokens(bucket);
+      const instanceId =
+        bucket.sourcePath === undefined
+          ? undefined
+          : sourceInstances.get(`${bucket.provider}\u0000${bucket.sourcePath}`);
+      if (instanceId !== undefined) {
+        const key = `${environment.environmentId}\u0000${instanceId}`;
+        const account = accountAccumulator.get(key) ?? {
+          environmentId: environment.environmentId,
+          instanceId,
+          provider: bucket.provider,
+          costUsd: 0,
+          totalTokens: 0,
+        };
+        account.costUsd += bucket.costUsd;
+        account.totalTokens += tokens;
+        accountAccumulator.set(key, account);
+      }
 
       costUsd += bucket.costUsd;
       cacheSavingsUsd += bucket.cacheSavingsUsd;
@@ -568,6 +621,14 @@ export function mergeUsage(
     }))
     .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens);
 
+  const accounts: AccountTotals[] = [...accountAccumulator.values()]
+    .map((totals) => ({
+      ...totals,
+      costShare: costUsd === 0 ? 0 : totals.costUsd / costUsd,
+      tokenShare: totalTokens === 0 ? 0 : totals.totalTokens / totalTokens,
+    }))
+    .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens);
+
   const daily: DailyTotals[] = [...dailyAccumulator.entries()]
     .map(([day, totals]) => ({
       day,
@@ -593,6 +654,7 @@ export function mergeUsage(
     sessions,
     providers,
     models,
+    accounts,
     daily,
     hourly,
     costQuality: {

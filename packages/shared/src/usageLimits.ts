@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  MULTI_ACCOUNT_DRIVERS,
   type ModelSelection,
   type ServerSettings,
   type ProjectId,
@@ -74,6 +75,48 @@ export function exhaustedUsageWindow(
     default:
       return exhausted[0];
   }
+}
+
+/**
+ * How much of the allowance that gates a model is spent, from 0 to 100; 0 when no window reports
+ * it. Ranks a driver's accounts by headroom, so it reads the windows `exhaustedUsageWindow` checks.
+ */
+export function modelUsagePercent(provider: ServerProvider, now: number, model: string): number {
+  const live = (provider.usageLimits?.windows ?? []).filter(
+    (window) =>
+      (window.modelIds === undefined || window.modelIds.includes(model)) &&
+      (window.providerIds === undefined ||
+        window.providerIds.includes(model.split("/")[0] ?? "")) &&
+      (!window.resetsAt ||
+        !Number.isFinite(Date.parse(window.resetsAt)) ||
+        Date.parse(window.resetsAt) > now),
+  );
+  const used = (window: ServerProviderUsageWindow | undefined) =>
+    Math.max(0, Math.min(100, window?.usedPercent ?? 0));
+  if (provider.driver === "cursor") {
+    const api = live.find((window) => window.id === "apiPercentUsed");
+    const auto = live.find((window) => window.id === "autoPercentUsed");
+    // Auto models spill over to the API allowance, so they stop only when both are spent.
+    return /^(auto|default|grok|composer)/.test(model)
+      ? auto && api
+        ? Math.min(used(auto), used(api))
+        : used(auto ?? api)
+      : used(api);
+  }
+  const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
+  const gating =
+    provider.driver === "antigravity"
+      ? live.filter((window) => {
+          const pool = window.id.match(/^(gemini|claude|gpt|3p)-/)?.[1];
+          return (
+            pool === undefined ||
+            family === undefined ||
+            pool === family ||
+            (pool === "3p" && (family === "claude" || family === "gpt"))
+          );
+        })
+      : live;
+  return Math.max(0, ...gating.map(used));
 }
 
 export function resolveNewThreadModelSelection(input: {
@@ -552,6 +595,8 @@ export interface LimitPool {
   readonly driver: ServerProvider["driver"];
   /** The one account of a pool that is not shared across accounts. */
   readonly account: LimitAccount | null;
+  /** Totals a multi-account driver's accounts, which also get a pool each. */
+  readonly summary: boolean;
   readonly accounts: readonly LimitAccount[];
   readonly windows: readonly LimitPoolWindow[];
 }
@@ -603,21 +648,33 @@ const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
   other: 3,
 };
 
-// Antigravity accounts are not interchangeable: model routes pin each model to one account.
-const POOLS_PER_ACCOUNT: ReadonlySet<string> = new Set(["antigravity"]);
+// A multi-account driver's accounts are separate allowances that threads stick to, so each
+// account gets its own pool, after one that totals them.
+const POOLS_PER_ACCOUNT: ReadonlySet<string> = MULTI_ACCOUNT_DRIVERS;
 
 export function collectLimitPools(
   accounts: readonly LimitAccount[],
   now: number,
 ): readonly LimitPool[] {
   const byPool = new Map<string, LimitAccount[]>();
-  for (const account of accounts) {
-    const key = POOLS_PER_ACCOUNT.has(account.driver)
-      ? `${account.driver}:${account.key}`
-      : account.driver;
+  const add = (key: string, account: LimitAccount) => {
     const list = byPool.get(key);
     if (list) list.push(account);
     else byPool.set(key, [account]);
+  };
+  const perAccountCounts = new Map<string, number>();
+  for (const account of accounts) {
+    if (POOLS_PER_ACCOUNT.has(account.driver)) {
+      perAccountCounts.set(account.driver, (perAccountCounts.get(account.driver) ?? 0) + 1);
+    }
+  }
+  for (const account of accounts) {
+    if (!POOLS_PER_ACCOUNT.has(account.driver)) {
+      add(account.driver, account);
+      continue;
+    }
+    if ((perAccountCounts.get(account.driver) ?? 0) > 1) add(`${account.driver}:all`, account);
+    add(`${account.driver}:${account.key}`, account);
   }
   return [...byPool].map(([key, members]) => {
     const driver = members[0]!.driver;
@@ -639,10 +696,12 @@ export function collectLimitPools(
         accountSortName(left).localeCompare(accountSortName(right)) ||
         left.key.localeCompare(right.key),
     );
+    const summary = key === `${driver}:all`;
     return {
       key,
       driver,
-      account: POOLS_PER_ACCOUNT.has(driver) ? members[0]! : null,
+      account: POOLS_PER_ACCOUNT.has(driver) && !summary ? members[0]! : null,
+      summary,
       accounts: sorted,
       windows: poolWindows(sorted, now),
     };

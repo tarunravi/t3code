@@ -87,9 +87,13 @@ const make = Effect.gen(function* () {
     // No allowed instance means nothing to count, not even T3's own Antigravity profiles.
     if (instances.length === 0) return [];
     const roots: Array<string> = [];
+    // Each profile is one instance's Google account; history on shared roots names no account.
+    const rootInstances = new Map<string, ProviderInstanceId>();
     for (const instance of instances) roots.push(...(yield* dataRoots(instance.environment)));
     for (const { instanceId } of instances) {
-      roots.push(path.join(yield* profileDirectory(instanceId), "antigravity-acp"));
+      const root = path.join(yield* profileDirectory(instanceId), "antigravity-acp");
+      roots.push(root);
+      rootInstances.set(root, instanceId);
     }
     const unreadProfiles = new Set<string>();
     for (const instanceId of unreadInstanceIds)
@@ -104,6 +108,7 @@ const make = Effect.gen(function* () {
       if (!unreadProfiles.has(profileDir)) roots.push(path.join(profileDir, "antigravity-acp"));
     }
     const conversationDirs = new Set<string>();
+    const dirInstances = new Map<string, ProviderInstanceId>();
     for (const root of roots) {
       const resolvedRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
       const nested = path.join(resolvedRoot, "conversations");
@@ -112,7 +117,10 @@ const make = Effect.gen(function* () {
         .pipe(Effect.catchCause(() => Effect.succeed(false))))
         ? nested
         : resolvedRoot;
-      conversationDirs.add(yield* fileSystem.realPath(dir).pipe(Effect.orElseSucceed(() => dir)));
+      const conversationDir = yield* fileSystem.realPath(dir).pipe(Effect.orElseSucceed(() => dir));
+      conversationDirs.add(conversationDir);
+      const instanceId = rootInstances.get(root);
+      if (instanceId !== undefined) dirInstances.set(conversationDir, instanceId);
     }
     const result = yield* readAntigravityUsage([...conversationDirs], windowStartMs, cache).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -126,8 +134,10 @@ const make = Effect.gen(function* () {
       const failed = result.errors.some(
         (error) => error === dir || error.startsWith(`${dir}${path.sep}`),
       );
+      const instanceId = dirInstances.get(dir);
       scanned.push({
         dir,
+        ...(instanceId === undefined ? {} : { instanceId }),
         files: !exists && !failed ? null : result.files.filter((file) => file.root === dir),
         status: failed ? "partial" : "ok",
         ...(failed ? { message: "Some Antigravity history could not be read." } : {}),

@@ -570,3 +570,18 @@ describe("CursorAgentSdkRunner", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 });
+
+describe("isCursorUsageLimitError", () => {
+  it("counts rate limits and spent plans as usage limits, not other HTTP errors", () => {
+    const failure = (status: number) => Object.assign(new Error("request failed"), { status });
+    assert.isTrue(CursorAgentSdk.isCursorUsageLimitError(failure(429)));
+    assert.isTrue(CursorAgentSdk.isCursorUsageLimitError(failure(402)));
+    assert.isTrue(
+      CursorAgentSdk.isCursorUsageLimitError(
+        Object.assign(new Error("limit"), { code: "PRO_USER_USAGE_LIMIT" }),
+      ),
+    );
+    assert.isFalse(CursorAgentSdk.isCursorUsageLimitError(failure(500)));
+    assert.isFalse(CursorAgentSdk.isCursorUsageLimitError(failure(401)));
+  });
+});

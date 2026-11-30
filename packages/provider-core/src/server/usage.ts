@@ -89,6 +89,8 @@ export interface ProviderUsageInstance<Config> {
 
 export interface ProviderUsageScan {
   readonly dir: string;
+  /** The instance whose account this source reads, so usage can be split by account. */
+  readonly instanceId?: ProviderInstanceId;
   readonly volumeId?: string;
   readonly hostId?: string;
   readonly status?: UsageSource["status"];

@@ -307,6 +307,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect(
+    "keeps Antigravity model routes saved under the old key, and saves them under the new one",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          `{ "antigravityModelAccounts": { "gemini-4-hydrogen": "antigravity_work" } }`,
+        );
+
+        const antigravity = ProviderDriverKind.make("antigravity");
+        const routes = {
+          [antigravity]: { "gemini-4-hydrogen": ProviderInstanceId.make("antigravity_work") },
+        };
+        assert.deepEqual((yield* service.getSettings).modelAccounts, routes);
+        yield* service.updateSettings({ autoResumeLimitedThreads: true });
+        const persisted = JSON.parse(yield* fs.readFileString(config.settingsPath));
+        assert.deepEqual(persisted.modelAccounts, routes);
+        assert.notProperty(persisted, "antigravityModelAccounts");
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("tells clients it reads idle compaction modes before any settings are saved", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;
