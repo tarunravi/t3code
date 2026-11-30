@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off
 import type {
+  BotId,
   UsageBucket,
   UsageCategoryCost,
   UsageDay,
@@ -75,6 +76,8 @@ export interface AggregateOptions {
   readonly resolution?: UsageResolution;
   readonly sinceTimeMs?: number;
   readonly untilTimeMs?: number;
+  /** The bot a provider session spent for, so buckets split by bot; omitted, nothing is a bot's. */
+  readonly botForSession?: (sessionId: string) => BotId | undefined;
 }
 
 export function usageTimestampFilter(
@@ -251,6 +254,7 @@ export class UsageAggregator {
     readonly provider: string;
     readonly model: string;
     readonly source: string;
+    readonly bot: string;
     readonly bucket: MutableBucket;
   } | null = null;
   #duplicatesDropped = 0;
@@ -322,7 +326,9 @@ export class UsageAggregator {
       this.#hourlyWindow === null
         ? -1
         : Math.floor((record.timestampMs - this.#hourlyWindow.sinceTimeMs) / HOUR_MS);
-    return this.#bucketFor(day, hourIndex, record.provider, record.model, source);
+    const bot =
+      record.sessionId.length === 0 ? "" : (this.#options.botForSession?.(record.sessionId) ?? "");
+    return this.#bucketFor(day, hourIndex, record.provider, record.model, source, bot);
   }
 
   #accumulate(bucket: MutableBucket, record: UsageRecord): void {
@@ -387,6 +393,7 @@ export class UsageAggregator {
     provider: string,
     model: string,
     source: string,
+    bot: string,
   ): MutableBucket {
     const last = this.#lastBucket;
     if (
@@ -395,14 +402,15 @@ export class UsageAggregator {
       last.hourIndex === hourIndex &&
       last.provider === provider &&
       last.model === model &&
-      last.source === source
+      last.source === source &&
+      last.bot === bot
     ) {
       return last.bucket;
     }
     const window = this.#hourlyWindow;
     const hourStart =
       window === null ? "" : new Date(window.sinceTimeMs + hourIndex * HOUR_MS).toISOString();
-    const key = `${day}\u0000${hourStart}\u0000${provider}\u0000${model}\u0000${source}`;
+    const key = `${day}\u0000${hourStart}\u0000${provider}\u0000${model}\u0000${source}\u0000${bot}`;
     let bucket = this.#buckets.get(key);
     if (bucket === undefined) {
       bucket = {
@@ -421,7 +429,7 @@ export class UsageAggregator {
       };
       this.#buckets.set(key, bucket);
     }
-    this.#lastBucket = { day, hourIndex, provider, model, source, bucket };
+    this.#lastBucket = { day, hourIndex, provider, model, source, bot, bucket };
     return bucket;
   }
 
@@ -432,7 +440,7 @@ export class UsageAggregator {
     this.#seen.clear();
     const buckets: UsageBucket[] = [];
     for (const [key, bucket] of this.#buckets) {
-      const [day = "", hourStart = "", provider = "", model = "", sourcePath = ""] =
+      const [day = "", hourStart = "", provider = "", model = "", sourcePath = "", botId = ""] =
         key.split("\u0000");
       const category = bucket.categoryCostUsd;
       const fastCostUsd = roundUsd(bucket.fastCostUsd);
@@ -444,6 +452,7 @@ export class UsageAggregator {
         provider: provider as UsageBucket["provider"],
         model,
         ...(sourcePath === "" ? {} : { sourcePath }),
+        ...(botId === "" ? {} : { botId: botId as BotId }),
         totals: { ...bucket.totals },
         costUsd: bucket.costUsd,
         cacheSavingsUsd: bucket.cacheSavingsUsd,

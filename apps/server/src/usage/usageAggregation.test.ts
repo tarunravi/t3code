@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { BotId } from "@t3tools/contracts";
 
 import { resolveModelAliases, UsageAggregator } from "./usageAggregation.ts";
 import type { RateTable } from "./usagePricing.ts";
@@ -312,5 +313,33 @@ describe("resolveModelAliases", () => {
       ["shared", "example-model"],
       ["validAfterLoops", "example-model"],
     ]);
+  });
+
+  it("splits buckets by the bot each session spent for", () => {
+    const lumi = BotId.make("bot-lumi");
+    const bots = new Map([
+      ["bot-session", lumi],
+      ["helper-session", lumi],
+    ]);
+    const aggregator = new UsageAggregator({
+      timeZone: "UTC",
+      sinceDay: "2026-08-01",
+      untilDay: "2026-08-31",
+      rates,
+      botForSession: (sessionId) => bots.get(sessionId),
+    });
+    aggregator.add(record({ sessionId: "bot-session" }));
+    aggregator.add(record({ sessionId: "helper-session" }));
+    aggregator.add(record({ sessionId: "human-session" }));
+    aggregator.add(record({ sessionId: "" }));
+    const { buckets } = aggregator.finish();
+
+    expect(buckets.map((bucket) => [bucket.botId, bucket.records, bucket.sessions])).toEqual(
+      expect.arrayContaining([
+        [lumi, 2, 2],
+        [undefined, 2, 1],
+      ]),
+    );
+    expect(buckets).toHaveLength(2);
   });
 });

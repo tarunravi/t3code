@@ -1,8 +1,16 @@
 import { enumerateHourStarts, formatHourShort, makeWindow } from "@t3tools/shared/usageFormat";
-import type { ModelTotals } from "@t3tools/shared/usageMerge";
+import type { AccountTotals, BotTotals, ModelTotals } from "@t3tools/shared/usageMerge";
 import { describe, expect, it } from "vite-plus/test";
 
-import { breakdownHourLabel, cacheHitRate, costPerMillionTokens } from "./usageBreakdown";
+import { BotId, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+
+import {
+  availableBreakdowns,
+  breakdownHourLabel,
+  cacheHitRate,
+  costPerMillionTokens,
+  shownBreakdown,
+} from "./usageBreakdown";
 
 const model = (
   name: string,
@@ -75,5 +83,37 @@ describe("breakdownHourLabel", () => {
     expect(hours.map((hour) => breakdownHourLabel(hour, hours, window.timeZone, true))).toEqual(
       hours.map((hour) => formatHourShort(hour, window.timeZone, true)),
     );
+  });
+});
+
+describe("availableBreakdowns", () => {
+  const share = { costUsd: 1, totalTokens: 1, costShare: 0.5, tokenShare: 0.5 };
+  const notABot: BotTotals = { environmentId: null, botId: null, ...share };
+  const lumi: BotTotals = {
+    environmentId: EnvironmentId.make("desk"),
+    botId: BotId.make("lumi"),
+    ...share,
+  };
+  const account: AccountTotals = {
+    environmentId: EnvironmentId.make("desk"),
+    instanceId: ProviderInstanceId.make("antigravity"),
+    provider: "antigravity",
+    ...share,
+  };
+
+  it("offers the Bot tab only when some bot spent usage", () => {
+    expect(availableBreakdowns({ accounts: [], bots: [] })).toEqual(["model", "time"]);
+    expect(availableBreakdowns({ accounts: [], bots: [notABot] })).toEqual(["model", "time"]);
+    expect(availableBreakdowns({ accounts: [account], bots: [notABot, lumi] })).toEqual([
+      "model",
+      "account",
+      "bot",
+      "time",
+    ]);
+  });
+
+  it("falls back to the model view when the chosen tab has no rows", () => {
+    expect(shownBreakdown("bot", ["model", "bot", "time"])).toBe("bot");
+    expect(shownBreakdown("bot", ["model", "time"])).toBe("model");
   });
 });

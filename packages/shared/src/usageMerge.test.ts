@@ -1,6 +1,7 @@
 import {
   USAGE_CONTRACT_VERSION,
   USAGE_MERGE_COMPATIBLE_SINCE,
+  BotId,
   type EnvironmentId,
   ProviderInstanceId,
   type UsageBucket,
@@ -157,6 +158,41 @@ describe("mergeUsage", () => {
       [personal, 12, 0.6],
       [work, 4, 0.2],
     ]);
+  });
+
+  it("splits usage by bot, with one row for everything no bot spent", () => {
+    const lumi = BotId.make("bot-lumi");
+    const kai = BotId.make("bot-kai");
+    const merged = mergeUsage(
+      [
+        environment(
+          "mac",
+          summary(
+            [
+              bucket({ botId: lumi, costUsd: 5 }),
+              bucket({ botId: lumi, day: "2026-08-08" as UsageDay, costUsd: 1 }),
+              bucket({ botId: kai, costUsd: 2 }),
+              bucket({ costUsd: 2 }),
+            ],
+            [{ provider: "claude", hostId: "mac", homePath: "/Users/t/.claude" }],
+          ),
+        ),
+        environment(
+          "linux",
+          summary(
+            [bucket({ costUsd: 10 })],
+            [{ provider: "claude", hostId: "linux", homePath: "/home/t/.claude" }],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(merged.bots.map((bot) => [bot.environmentId, bot.botId, bot.costUsd])).toEqual([
+      [null, null, 12],
+      ["mac", lumi, 6],
+      ["mac", kai, 2],
+    ]);
+    expect(merged.bots[1]?.costShare).toBe(0.3);
   });
 
   it("counts a shared transcript directory once", () => {

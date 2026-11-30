@@ -15,6 +15,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { mergeUsage } from "@t3tools/shared/usageMerge";
 import {
+  BotId,
   EnvironmentId,
   ProviderDriverKind,
   type ProviderInstanceConfig,
@@ -45,6 +46,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as CodexUsageHistory from "./CodexUsageHistory.ts";
+import * as UsageBotAttribution from "./UsageBotAttribution.ts";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -256,7 +258,11 @@ const layerService = (input: {
     Layer.provideMerge(AntigravityUsage.layer),
     Layer.provideMerge(MuseUsageHome.layer),
     Layer.provideMerge(ProviderHostLive.layer),
-    Layer.provideMerge(CodexUsageHistory.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+    Layer.provideMerge(
+      Layer.mergeAll(CodexUsageHistory.layer, UsageBotAttribution.layer).pipe(
+        Layer.provideMerge(Sqlite.layerMemory),
+      ),
+    ),
     Layer.provideMerge(Layer.mock(BackgroundPolicy.BackgroundPolicy)({})),
     Layer.provideMerge(
       Layer.mock(ServerSecretStore.ServerSecretStore)({
@@ -2414,6 +2420,65 @@ describe("UsageService", () => {
           1,
         );
       }),
+  );
+
+  it.effect("attributes bot threads and the helpers they delegate to their bot", () =>
+    Effect.gen(function* () {
+      const { settings, home, transcript } = yield* setup;
+      yield* Effect.promise(() =>
+        NodeFSP.writeFile(
+          transcript,
+          claudeLine(1, 100, "claude-fable-5", "bot-session") +
+            claudeLine(2, 200, "claude-fable-5", "helper-session") +
+            claudeLine(3, 400, "claude-fable-5", "human-session"),
+        ),
+      );
+      const summary = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const thread = (id: string, payload: object) =>
+          sql`
+            INSERT INTO orchestration_v2_projection_threads (
+              thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+              created_at, updated_at, payload_json
+            ) VALUES (
+              ${id}, 'project', 'title', 'claudeAgent', 'full-access', 'default',
+              '2026-08-01T00:00:00Z', '2026-08-01T00:00:00Z', ${JSON.stringify(payload)}
+            )
+          `;
+        const providerThread = (id: string, threadId: string, nativeId: string) =>
+          sql`
+            INSERT INTO orchestration_v2_projection_provider_threads (
+              provider_thread_id, thread_id, provider, status, updated_at, payload_json
+            ) VALUES (
+              ${id}, ${threadId}, 'claudeAgent', 'idle', '2026-08-01T00:00:00Z',
+              ${JSON.stringify({ nativeThreadRef: { driver: "claudeAgent", nativeId } })}
+            )
+          `;
+        yield* thread("bot-main:lumi", {
+          managedByBotId: "lumi",
+          lineage: { parentThreadId: null },
+        });
+        yield* thread("helper", { lineage: { parentThreadId: "bot-main:lumi" } });
+        yield* thread("human", { lineage: { parentThreadId: null } });
+        yield* providerThread("pt-bot", "bot-main:lumi", "bot-session");
+        yield* providerThread("pt-helper", "helper", "helper-session");
+        yield* providerThread("pt-human", "human", "human-session");
+        const service = yield* UsageService.make;
+        return yield* service.readSummary(WINDOW);
+      }).pipe(Effect.provide(layerService({ prefix: "usage-service-bots", home, settings })));
+
+      const bots = mergeUsage(
+        [{ environmentId: EnvironmentId.make("local"), label: "local", summary }],
+        summary.contractVersion,
+      ).bots;
+      assert.deepStrictEqual(
+        bots.map((bot) => [bot.botId, bot.totalTokens]),
+        [
+          [null, 410],
+          [BotId.make("lumi"), 320],
+        ],
+      );
+    }),
   );
 
   it.effect("counts unpriced tokens from the unpriced records of a mixed model", () =>

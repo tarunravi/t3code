@@ -2,6 +2,7 @@ import type { UsageTokenTotals } from "@t3tools/contracts";
 import {
   isModelCostUnknown,
   type CategoryCost,
+  type MergedUsage,
   type ModelTotals,
   type SpeedCost,
 } from "@t3tools/shared/usageMerge";
@@ -10,6 +11,31 @@ import { formatDateTimeShort, formatHourShort } from "@t3tools/shared/usageForma
 import { msg } from "gt-react";
 
 import type { ShareSegment } from "./UsageShareBar";
+
+export type UsageBreakdownView = "model" | "account" | "bot" | "time";
+
+/**
+ * The breakdown tabs this usage fills, in tab order. Account needs a driver that reads usage per
+ * account and Bot needs usage some bot spent, so servers that predate either show neither.
+ */
+export function availableBreakdowns(
+  merged: Pick<MergedUsage, "accounts" | "bots">,
+): readonly UsageBreakdownView[] {
+  return [
+    "model",
+    ...(merged.accounts.length > 0 ? (["account"] as const) : []),
+    ...(merged.bots.some((bot) => bot.botId !== null) ? (["bot"] as const) : []),
+    "time",
+  ];
+}
+
+/** The chosen tab while it has rows, else the model view. */
+export function shownBreakdown(
+  chosen: UsageBreakdownView,
+  available: readonly UsageBreakdownView[],
+): UsageBreakdownView {
+  return available.includes(chosen) ? chosen : "model";
+}
 
 // A 24-hour window across spring-forward opens and closes on the same wall hour; date those two rows.
 export function breakdownHourLabel(

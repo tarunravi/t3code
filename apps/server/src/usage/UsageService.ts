@@ -41,6 +41,7 @@ import type {
   TranscriptUsageFormat,
   UsageRecord,
 } from "@t3tools/provider-core/server/usage";
+import * as UsageBotAttribution from "./UsageBotAttribution.ts";
 import {
   canonicalModelFilter,
   resolveModelAliases,
@@ -198,6 +199,7 @@ export const make = Effect.gen(function* () {
     });
   const hostname = yield* HostProcess.Hostname;
   const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
+  const botAttribution = yield* UsageBotAttribution.UsageBotAttribution;
 
   const fileCache: ScanCache = new Map();
   // Reads from concurrent windows can still hold the original record after it is corrected.
@@ -1056,6 +1058,7 @@ export const make = Effect.gen(function* () {
 
     const summaryPricing = pricing();
 
+    const sessionBots = yield* botAttribution.read;
     const aggregator = new UsageAggregator({
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
@@ -1066,6 +1069,7 @@ export const make = Effect.gen(function* () {
       priceOverrides,
       modelAliases,
       rateModel: (provider, model) => providerRateModels.get(provider)?.(model),
+      botForSession: (sessionId) => sessionBots.get(sessionId),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
     });
 

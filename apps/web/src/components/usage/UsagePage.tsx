@@ -77,20 +77,25 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
+import { useBotRegistry } from "../bots/botRegistry";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageAccountBreakdown } from "./UsageAccountBreakdown";
+import { UsageBotBreakdown } from "./UsageBotBreakdown";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageShareBar } from "./UsageShareBar";
 import {
+  availableBreakdowns,
   breakdownHourLabel,
   costTypeSegments,
   modelShare,
+  shownBreakdown,
   sortModelsByTokens,
   speedCostSegments,
   tokenTypeSegments,
+  type UsageBreakdownView,
 } from "./usageBreakdown";
 import {
   METRIC_OPTIONS,
@@ -652,10 +657,10 @@ function UsageOverview({
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const [chosenBreakdown, setBreakdown] = useState<"model" | "time" | "account">("model");
-  // Only drivers that read usage per account fill the account view.
-  const breakdown =
-    chosenBreakdown === "account" && merged.accounts.length === 0 ? "model" : chosenBreakdown;
+  const [chosenBreakdown, setBreakdown] = useState<UsageBreakdownView>("model");
+  const botCards = useBotRegistry();
+  const breakdowns = availableBreakdowns(merged);
+  const breakdown = shownBreakdown(chosenBreakdown, breakdowns);
   const shownHourly = shownWindow.resolution === "hour";
   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
@@ -923,27 +928,44 @@ function UsageOverview({
             variant="segmented"
             value={[breakdown]}
             onValueChange={(next) => {
-              const value = next[0];
-              if (value === "model" || value === "time" || value === "account") setBreakdown(value);
+              const chosen = breakdowns.find((view) => view === next[0]);
+              if (chosen !== undefined) setBreakdown(chosen);
             }}
           >
-            {(
-              [
-                { value: "model", label: gt("Model") },
-                ...(merged.accounts.length > 0
-                  ? [{ value: "account", label: gt("Account") } as const]
-                  : []),
-                { value: "time", label: shownHourly ? gt("Hour") : gt("Day") },
-              ] as const
-            ).map((option) => (
-              <Toggle key={option.value} value={option.value}>
-                {option.label}
+            {breakdowns.map((view) => (
+              <Toggle key={view} value={view}>
+                {view === "model"
+                  ? gt("Model")
+                  : view === "account"
+                    ? gt("Account")
+                    : view === "bot"
+                      ? gt("Bot")
+                      : shownHourly
+                        ? gt("Hour")
+                        : gt("Day")}
               </Toggle>
             ))}
           </ToggleGroup>
         </div>
 
-        {breakdown === "account" ? (
+        {breakdown === "bot" ? (
+          <UsageBotBreakdown
+            bots={merged.bots}
+            cards={botCards}
+            metric={metric}
+            environmentLabels={
+              selectedEnvironments.length > 1
+                ? new Map(
+                    selectedEnvironments.map((environment) => [
+                      environment.environmentId,
+                      environment.label,
+                    ]),
+                  )
+                : null
+            }
+            figureClassName={figureClass(loadingProviders.size > 0)}
+          />
+        ) : breakdown === "account" ? (
           <UsageAccountBreakdown
             accounts={merged.accounts}
             metric={metric}

@@ -1,5 +1,6 @@
 import {
   USAGE_MERGE_COMPATIBLE_SINCE,
+  type BotId,
   type EnvironmentId,
   type ProviderInstanceId,
   type UsageBucket,
@@ -98,6 +99,19 @@ export interface AccountTotals {
   readonly tokenShare: number;
 }
 
+/**
+ * One bot's share of the window, or with a null bot everything no bot spent. Bot ids are per
+ * environment, so a bot row names its environment; the non-bot row spans them all.
+ */
+export interface BotTotals {
+  readonly environmentId: EnvironmentId | null;
+  readonly botId: BotId | null;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly costShare: number;
+  readonly tokenShare: number;
+}
+
 export interface MergedUsage {
   readonly costUsd: number;
   readonly uncachedInputTokens: number;
@@ -111,6 +125,7 @@ export interface MergedUsage {
   readonly providers: readonly ProviderTotals[];
   readonly models: readonly ModelTotals[];
   readonly accounts: readonly AccountTotals[];
+  readonly bots: readonly BotTotals[];
   readonly daily: readonly DailyTotals[];
   readonly hourly: readonly HourlyTotals[];
   readonly costQuality: CostQuality;
@@ -325,6 +340,7 @@ const EMPTY_MERGED: MergedUsage = {
   providers: [],
   models: [],
   accounts: [],
+  bots: [],
   daily: [],
   hourly: [],
   costQuality: {
@@ -436,6 +452,15 @@ export function mergeUsage(
       totalTokens: number;
     }
   >();
+  const botAccumulator = new Map<
+    string,
+    {
+      readonly environmentId: EnvironmentId | null;
+      readonly botId: BotId | null;
+      costUsd: number;
+      totalTokens: number;
+    }
+  >();
 
   for (const environment of current) {
     const { buckets, sessionsByProvider } = ownedContribution(
@@ -491,6 +516,17 @@ export function mergeUsage(
         account.totalTokens += tokens;
         accountAccumulator.set(key, account);
       }
+      const botKey =
+        bucket.botId === undefined ? "" : `${environment.environmentId}\u0000${bucket.botId}`;
+      const bot = botAccumulator.get(botKey) ?? {
+        environmentId: bucket.botId === undefined ? null : environment.environmentId,
+        botId: bucket.botId ?? null,
+        costUsd: 0,
+        totalTokens: 0,
+      };
+      bot.costUsd += bucket.costUsd;
+      bot.totalTokens += tokens;
+      botAccumulator.set(botKey, bot);
 
       costUsd += bucket.costUsd;
       cacheSavingsUsd += bucket.cacheSavingsUsd;
@@ -629,6 +665,14 @@ export function mergeUsage(
     }))
     .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens);
 
+  const bots: BotTotals[] = [...botAccumulator.values()]
+    .map((totals) => ({
+      ...totals,
+      costShare: costUsd === 0 ? 0 : totals.costUsd / costUsd,
+      tokenShare: totalTokens === 0 ? 0 : totals.totalTokens / totalTokens,
+    }))
+    .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens);
+
   const daily: DailyTotals[] = [...dailyAccumulator.entries()]
     .map(([day, totals]) => ({
       day,
@@ -655,6 +699,7 @@ export function mergeUsage(
     providers,
     models,
     accounts,
+    bots,
     daily,
     hourly,
     costQuality: {
