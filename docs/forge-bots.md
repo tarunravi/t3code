@@ -26,7 +26,16 @@ Open the pairing URL the server prints (`http://localhost:5733/pair#token=...`).
 - serves their avatars from the bundled library, nothing to copy,
 - downloads Live2D Cubism Core once from `cubism.live2d.com` into `<T3 home>/bots/.cubism/`.
 
-For a built server instead of dev mode: `pnpm build`, then `pnpm start`. On Linux the desktop app's build needs `libsecret-1-dev` and `pkg-config`; the server and web builds do not.
+Then set up a coding agent if T3 did not find one: Settings, Providers, Add provider (Grok is off on a fresh install; pick Grok and it uses the Grok CLI on your PATH). Lumi's and Kai's threads switch to it the next time the page loads, as long as you have not messaged them yet.
+
+For a built server instead of dev mode:
+
+```bash
+pnpm exec vp run --filter t3 --filter @t3tools/web build
+node apps/server/dist/bin.mjs serve --port 3773
+```
+
+`pnpm build` also builds the desktop app, which on Linux needs `libsecret-1-dev` and `pkg-config`.
 
 ## Try it
 
