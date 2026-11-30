@@ -1,9 +1,12 @@
+import { VISEME_PARAMS, VOWEL_VISEMES, type VowelViseme } from "@t3tools/bots/voice";
 import { MOUTH_FORM_PARAM, MOUTH_OPEN_PARAM } from "@t3tools/bots/lipSync";
 
 /** Mouth for the current frame: `open` 0..1, `form` -1 (round) to 1 (wide). */
 export interface MouthFrame {
   readonly open: number;
   readonly form: number;
+  /** Weight of each Cubism vowel shape (ParamA, ParamI, ...), 0 to 1. */
+  readonly vowels?: Readonly<Record<VowelViseme, number>>;
 }
 
 export interface Live2DHandle {
@@ -174,6 +177,10 @@ export async function mountLive2D(input: {
       const core = model.internalModel?.coreModel;
       core?.setParameterValueById?.(MOUTH_OPEN_PARAM, frame.open);
       core?.setParameterValueById?.(MOUTH_FORM_PARAM, frame.form);
+      if (frame.vowels === undefined) return;
+      for (const vowel of VOWEL_VISEMES) {
+        core?.setParameterValueById?.(VISEME_PARAMS[vowel], frame.vowels[vowel]);
+      }
     });
     return {
       setMouthSource: (source) => {
