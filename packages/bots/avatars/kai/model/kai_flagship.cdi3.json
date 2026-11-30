@@ -662,10 +662,6 @@
     },
     {
       "Id": "ArtMeshFace",
-      "Name": "face line"
-    },
-    {
-      "Id": "ArtMeshFace2",
       "Name": "face"
     },
     {
@@ -730,10 +726,6 @@
     },
     {
       "Id": "ArtMeshNeck",
-      "Name": "neck shadow"
-    },
-    {
-      "Id": "ArtMeshNeck2",
       "Name": "neck"
     },
     {
@@ -761,7 +753,7 @@
       "Name": "back hair"
     },
     {
-      "Id": "ArtMeshNeck3",
+      "Id": "ArtMeshNeck2",
       "Name": "neck under"
     },
     {
