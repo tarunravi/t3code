@@ -1,0 +1,12 @@
+# Bundled bot avatars
+
+Live2D models for the seeded bots, served at `/api/bots/<handle>/avatar/model/...` when the bot's own `<T3 home>/bots/<handle>/avatar/` has no file of that name.
+
+| Bot  | Source run                                          |
+| ---- | --------------------------------------------------- |
+| lumi | Forge rig lane `lumi-m`, run `lumim_27` (`lumi_t3`) |
+| kai  | Forge rig lane `kai`, run `p19` (`kai_flagship`)    |
+
+Each `model/model3.json` is the run's `<name>.model3.json`, renamed. Only files it references are kept. The art is Tarun's own generated characters.
+
+Live2D Cubism Core is not in the repo. The server fetches it from Live2D on first use. See `docs/forge-bots.md`.
