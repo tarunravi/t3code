@@ -189,7 +189,9 @@ function onState(state: DesktopPetPageState) {
   const changed = signal?.state !== next.state || signal?.status !== next.status;
   signal = next;
   machine = applyPetSignal(machine, next, performance.now());
-  document.body.setAttribute("aria-label", next.botName);
+  stage.setAttribute("aria-label", next.botName);
+  // The window title names the bot and its state, for assistive tech and window lists.
+  document.title = `${next.botName}: ${next.status}`;
   badge.textContent = next.others > 0 ? `+${next.others}` : "";
   badge.hidden = next.others === 0;
   void mountFigure(next);

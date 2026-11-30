@@ -21,8 +21,6 @@ import { m } from "~/i18n/messages";
 import { environmentSummaries } from "~/state/presentation";
 import { environmentShell } from "~/state/shell";
 
-import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
-
 import { hasUnseenCompletion, resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { activityOf } from "./botPose.ts";
 import {
@@ -68,11 +66,10 @@ function observe(
     status: resolveSidebarThreadStatus(thread),
     runFailed: thread.latestRun?.status === "failed",
     threadFailed: raw.status === "failed",
-    // Without a failed run to date it, the failure is as old as the thread's last change.
+    // A failure is as old as the thread's last change: a failed run often has no completion
+    // time, and its start time is before you left the chat.
     failureSeen:
-      thread.latestRun?.status === "failed"
-        ? !hasUnseenRunFailure(thread)
-        : (Date.parse(thread.lastVisitedAt ?? "") || 0) >= (Date.parse(thread.updatedAt) || 0),
+      (Date.parse(thread.lastVisitedAt ?? "") || 0) >= (Date.parse(thread.updatedAt) || 0),
   });
   const state = petStateFor({
     status,
