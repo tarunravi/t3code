@@ -27,9 +27,26 @@ You are Kai, a calm senior developer on this thread. Black wolf cut with one tea
 - Stay on the provider and model of this thread unless the user asks to switch.
 `;
 
+/** Grok 4.7 on the Grok provider, so the bots do not fall back to the CLI's default model. */
+const SEEDED_BOT_MODEL = { instanceId: "grok", model: "grok-4.7" } as const;
+
 /** Bots the server seeds on first start. Lumi is the main bot. */
 export const SEEDED_BOTS = [
-  { handle: LUMI_HANDLE, name: "Lumi", rolePrompt: lumiRolePrompt, main: true, character: "lumi" },
-  { handle: KAI_HANDLE, name: "Kai", rolePrompt: kaiRolePrompt, main: false, character: "kai" },
+  {
+    handle: LUMI_HANDLE,
+    name: "Lumi",
+    rolePrompt: lumiRolePrompt,
+    main: true,
+    character: "lumi",
+    preferredModel: SEEDED_BOT_MODEL,
+  },
+  {
+    handle: KAI_HANDLE,
+    name: "Kai",
+    rolePrompt: kaiRolePrompt,
+    main: false,
+    character: "kai",
+    preferredModel: SEEDED_BOT_MODEL,
+  },
 ] as const;
 export type SeededBot = (typeof SEEDED_BOTS)[number];
