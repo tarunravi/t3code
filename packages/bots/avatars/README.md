@@ -5,7 +5,7 @@ Live2D models for the seeded bots, served at `/api/bots/<handle>/avatar/model/..
 | Bot  | Source run (final, overnight 2026-11-30)                                                       |
 | ---- | ---------------------------------------------------------------------------------------------- |
 | lumi | Forge rig lane `lumi-m`, run `lumim_32` (`lumi_t3`), vtuber-forge d269e28, 30 degree head turn |
-| kai  | Forge rig lane `kai`, run `p22` (`kai_flagship`), vtuber-forge d269e28                         |
+| kai  | Forge rig lane `kai`, run `p22` (`kai_flagship`), vtuber-forge d269e28; moc3 p22b: coat backing follows the coat hem on body sway |
 
 Each `model/model3.json` is the run's `<name>.model3.json`, renamed. Only files it references are kept. The art is Tarun's own generated characters.
 
