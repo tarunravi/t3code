@@ -1,6 +1,12 @@
 import { VISEME_PARAMS, VOWEL_VISEMES, type VowelViseme } from "@t3tools/bots/voice";
 import { MOUTH_FORM_PARAM, MOUTH_OPEN_PARAM } from "@t3tools/bots/lipSync";
 
+import {
+  failedUrl,
+  preloadedFilesMiddleware,
+  type PreloadedFiles,
+} from "./live2dPreloadedFiles.ts";
+
 /** Mouth for the current frame: `open` 0..1, `form` -1 (round) to 1 (wide). */
 export interface MouthFrame {
   readonly open: number;
@@ -99,6 +105,8 @@ export type AssetFetch = (url: string) => Promise<Response>;
 export interface Live2DFailure {
   readonly stage: "core" | "model";
   readonly message: string;
+  /** The file that failed, scheme and path only. */
+  readonly url?: string;
 }
 
 function errorMessage(error: unknown): string {
@@ -160,35 +168,59 @@ function loadScript(src: string, fetchAsset: AssetFetch | undefined): Promise<st
   });
 }
 
-async function fetchBlobUrl(fetchAsset: AssetFetch, url: string): Promise<string> {
-  const response = await fetchAsset(url);
-  if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
-  return URL.createObjectURL(await response.blob());
+async function fetchFile(fetchAsset: AssetFetch, url: string): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetchAsset(url);
+  } catch (error) {
+    throw Object.assign(new Error(`fetch failed: ${errorMessage(error)}`), { url });
+  }
+  if (!response.ok) {
+    throw Object.assign(new Error(`${response.status} ${response.statusText}`.trim()), { url });
+  }
+  return response;
 }
 
+const preloadedFiles: PreloadedFiles = new WeakMap();
+let preloadedLoaderInstalled = false;
+
 /**
- * Model settings whose every file points at a blob of its authenticated fetch. The Live2D loader
- * fetches files with XHR and textures with `<img>`, and neither can send a bearer token.
+ * Model settings whose files were all fetched with the authenticated fetch. The Live2D loader
+ * fetches files with XHR and textures with `<img>`, and neither can send a bearer token, so a
+ * loader middleware serves the fetched bytes and textures load from blob URLs that skip the
+ * library's URL resolver.
  */
 async function loadAuthenticatedModelSettings(
   modelUrl: string,
   fetchAsset: AssetFetch,
   objectUrls: string[],
 ) {
-  const { Cubism4ModelSettings } = await import("pixi-live2d-display/cubism4");
-  const response = await fetchAsset(modelUrl);
-  if (!response.ok) throw new Error(`${modelUrl}: ${response.status} ${response.statusText}`);
-  const json = (await response.json()) as Record<string, unknown>;
+  const { Cubism4ModelSettings, Live2DLoader } = await import("pixi-live2d-display/cubism4");
+  if (!preloadedLoaderInstalled) {
+    Live2DLoader.middlewares.unshift(preloadedFilesMiddleware(preloadedFiles) as never);
+    preloadedLoaderInstalled = true;
+  }
+  const json = (await (await fetchFile(fetchAsset, modelUrl)).json()) as Record<string, unknown>;
   const settings = new Cubism4ModelSettings({ ...json, url: modelUrl } as never);
-  const blobUrls = new Map<string, string>();
+  const textures = new Set(settings.textures);
+  const bytes = new Map<string, ArrayBuffer>();
+  const textureUrls = new Map<string, string>();
   await Promise.all(
     [...new Set(settings.getDefinedFiles())].map(async (file) => {
-      const blobUrl = await fetchBlobUrl(fetchAsset, settings.resolveURL(file));
-      objectUrls.push(blobUrl);
-      blobUrls.set(file, blobUrl);
+      const response = await fetchFile(fetchAsset, settings.resolveURL(file));
+      if (textures.has(file)) {
+        const objectUrl = URL.createObjectURL(await response.blob());
+        objectUrls.push(objectUrl);
+        textureUrls.set(file, objectUrl);
+      } else {
+        bytes.set(file, await response.arrayBuffer());
+      }
     }),
   );
-  settings.replaceFiles((file) => blobUrls.get(file) ?? file);
+  preloadedFiles.set(settings, bytes);
+  const resolveModelUrl = settings.resolveURL.bind(settings);
+  // Only textures still resolve to a URL; everything else is answered by the middleware.
+  settings.resolveURL = (path: string) => textureUrls.get(path) ?? resolveModelUrl(path);
   return settings;
 }
 
@@ -309,7 +341,12 @@ export async function mountLive2D(input: {
   } catch (error) {
     revokeObjectUrls();
     console.warn("The bot avatar could not load; keeping the placeholder.", error);
-    input.onFailure?.({ stage: "model", message: errorMessage(error) });
+    const url = failedUrl(error);
+    input.onFailure?.({
+      stage: "model",
+      message: errorMessage(error),
+      ...(url === undefined ? {} : { url }),
+    });
     return null;
   }
 }

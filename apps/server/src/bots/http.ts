@@ -274,7 +274,7 @@ const listen = Effect.fn("BotHttp.listen")(
 const MAX_AVATAR_ERROR_CHARS = 2000;
 
 /**
- * `POST /api/bots/<handle>/avatar-error` with `{ stage, message }` records why the renderer
+ * `POST /api/bots/<handle>/avatar-error` with `{ stage, message, url? }` records why the renderer
  * kept the placeholder face. The desktop renderer's console is not saved, so this is the only
  * place a packaged app's Live2D failure shows up.
  */
@@ -295,6 +295,7 @@ const reportAvatarError = Effect.fn("BotHttp.reportAvatarError")(function* (
     bot: bot.handle,
     stage: field("stage") ?? "unknown",
     message: field("message") ?? "no message",
+    url: field("url") ?? "none",
   });
   return HttpServerResponse.empty({ status: 204, headers: NO_STORE });
 });
