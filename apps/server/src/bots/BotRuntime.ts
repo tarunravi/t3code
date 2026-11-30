@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { DEV_REPLAY_INSTANCE_ID } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -76,8 +77,9 @@ export const ensureSeededBots = Effect.fn("BotRuntime.ensureSeededBots")(functio
   return bots;
 });
 
-/** A provider a new bot thread can run on right now. */
+/** A provider a new bot thread can run on right now. Dev servers' replay agent never counts. */
 const usableProvider = (provider: ServerProvider) =>
+  provider.instanceId !== DEV_REPLAY_INSTANCE_ID &&
   provider.enabled &&
   provider.installed &&
   provider.status === "ready" &&
@@ -102,6 +104,12 @@ export const firstUsableSelection = (
     provider.models[0];
   return model === undefined ? null : { instanceId: provider.instanceId, model: model.slug };
 };
+
+/** A provider whose first check has not finished yet. */
+const stillChecking = (providers: ReadonlyArray<ServerProvider>) =>
+  providers.some(
+    (entry) => !entry.installed && entry.status === "warning" && entry.auth.status === "unknown",
+  );
 
 const providerUsable = (providers: ReadonlyArray<ServerProvider>, selection: ModelSelection) => {
   const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
@@ -135,7 +143,9 @@ export const botModelSelection = Effect.fn("BotRuntime.botModelSelection")(funct
       providers,
       now: DateTime.toEpochMillis(yield* DateTime.now),
     }).selection ?? settings.textGenerationModelSelection;
-  if (providers.length === 0 || providerUsable(providers, resolved)) return resolved;
+  if (providers.length === 0 || stillChecking(providers) || providerUsable(providers, resolved)) {
+    return resolved;
+  }
   return firstUsableSelection(providers) ?? resolved;
 });
 
@@ -155,7 +165,8 @@ const repairUnstartedThreadModel = Effect.fn("BotRuntime.repairUnstartedThreadMo
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const thread = yield* orchestrator.findThread(threadId);
   if (thread === null || thread.activeProviderThreadId !== null) return;
-  if (providers.length === 0 || providerUsable(providers, thread.modelSelection)) return;
+  if (providers.length === 0 || stillChecking(providers)) return;
+  if (providerUsable(providers, thread.modelSelection)) return;
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
   const next = yield* botModelSelection(bot, settings);
   if (next.instanceId === thread.modelSelection.instanceId || !providerUsable(providers, next)) {
