@@ -265,7 +265,8 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { BotsSidebarSection } from "./bots/BotsSidebarSection";
-import { useBotView } from "./bots/botViewStore";
+import { useBotRegistry } from "./bots/botRegistry";
+import { withoutBotThreads } from "./bots/botSidebar.logic";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
@@ -952,7 +953,7 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 }
 
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
-  const { selectedBotId } = useBotView();
+  const bots = useBotRegistry();
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1157,17 +1158,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           ),
         );
-  const threads = useQuietThreadShells();
+  const allThreads = useQuietThreadShells();
+  // Bot threads open from the Bots section only, so no grouping, reveal or search lists them.
+  const threads = withoutBotThreads(allThreads, bots);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
-  // Picking a bot narrows the list to that bot's threads.
-  const botThreads =
-    selectedBotId === null
-      ? threads
-      : threads.filter((thread) => thread.source.managedByBotId === selectedBotId);
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? botThreads
-      : botThreads.map((thread) =>
+      ? threads
+      : threads.map((thread) =>
           promotingDraftThreadKeys.includes(threadShellKey(thread))
             ? asLaunchingThread(thread)
             : thread,
@@ -3422,7 +3420,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
             />
             <BotsSidebarSection
-              threads={threads}
+              threads={allThreads}
+              activeThreadId={routeThreadRef?.threadId ?? null}
               onOpenThread={(ref) => void navigateToThread(ref)}
             />
           </SidebarGroup>

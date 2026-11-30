@@ -115,21 +115,6 @@ export async function createBot(input: {
   }
 }
 
-/** `POST /api/bots/<handle>/threads`. Resolves to the new thread id, or null on failure. */
-export async function startBotThread(handle: string): Promise<string | null> {
-  try {
-    const response = await fetchPrimaryEnvironment(
-      resolvePrimaryEnvironmentHttpUrl(`/api/bots/${encodeURIComponent(handle)}/threads`),
-      { method: "POST" },
-    );
-    if (!response.ok) return null;
-    const body = (await response.json()) as { threadId?: string };
-    return body.threadId ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export function useBotRegistry(): readonly BotCard[] {
   const snapshot = useSyncExternalStore(
     (listener) => {

@@ -14,6 +14,25 @@ const botThreads = <T extends BotThread>(threads: readonly T[], botId: string) =
       thread.deletedAt === null,
   );
 
+/**
+ * The thread list without bot threads: a bot's row in the Bots section is its
+ * only way in. A bot's main thread can predate `managedByBotId`, so the bots'
+ * own thread ids count too.
+ */
+export function withoutBotThreads<
+  T extends {
+    readonly id: string;
+    readonly source: { readonly managedByBotId?: string | undefined };
+  },
+>(threads: readonly T[], bots: readonly Pick<BotCard, "threadId">[]): T[] {
+  const botThreadIds = new Set(
+    bots.flatMap((bot) => (bot.threadId === null ? [] : [bot.threadId])),
+  );
+  return threads.filter(
+    (thread) => thread.source.managedByBotId === undefined && !botThreadIds.has(thread.id),
+  );
+}
+
 /** The main bot first; the rest keep their order. */
 export const mainFirst = (bots: readonly BotCard[]): BotCard[] =>
   bots.toSorted((a, b) => Number(b.main) - Number(a.main));

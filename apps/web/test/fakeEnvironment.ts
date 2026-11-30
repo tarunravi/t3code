@@ -2,6 +2,7 @@
 // session that answers the shell, thread and config subscriptions from fixtures. Other RPCs
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
 import {
+  BotId,
   type AssetCreateUrlResult,
   AuthStandardClientScopes,
   EnvironmentId,
@@ -155,7 +156,8 @@ const project: OrchestrationProjectShell = {
   updatedAt: "2026-03-17T19:12:28.000Z",
 };
 
-const base = (threadId: ThreadId, runId: RunId, id: string, ordinal: number) => ({
+/** The fields every completed turn item shares. */
+export const turnItemBase = (threadId: ThreadId, runId: RunId, id: string, ordinal: number) => ({
   id: TurnItemId.make(id),
   threadId,
   runId,
@@ -174,7 +176,7 @@ const base = (threadId: ThreadId, runId: RunId, id: string, ordinal: number) => 
 
 function userItem(threadId: ThreadId, runId: RunId, id: string, ordinal: number, text: string) {
   return {
-    ...base(threadId, runId, id, ordinal),
+    ...turnItemBase(threadId, runId, id, ordinal),
     type: "user_message",
     messageId: MessageId.make(id),
     text,
@@ -194,7 +196,7 @@ export function assistantItem(
   streaming = false,
 ) {
   return {
-    ...base(threadId, runId, id, ordinal),
+    ...turnItemBase(threadId, runId, id, ordinal),
     type: "assistant_message",
     messageId: MessageId.make(id),
     text,
@@ -236,6 +238,8 @@ export interface FakeThread {
   readonly providerSubagentOf?: ThreadId;
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
   readonly olderSettled?: true;
+  /** Makes this a bot's thread. */
+  readonly managedByBotId?: string;
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
@@ -285,7 +289,7 @@ export function threadWithQuestion(name: string, question: string): FakeThread {
     items: [
       ...thread.items,
       {
-        ...base(thread.id, RunId.make(`${name}-run-0`), `${name}-question`, 2),
+        ...turnItemBase(thread.id, RunId.make(`${name}-run-0`), `${name}-question`, 2),
         type: "user_input_request",
         requestId,
         responseMode: "message",
@@ -361,6 +365,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     settledAt: thread.olderSettled ? AT : null,
     lastVisitedAt: AT,
     deletedAt: null,
+    ...(thread.managedByBotId === undefined
+      ? {}
+      : { managedByBotId: BotId.make(thread.managedByBotId) }),
   };
 }
 
@@ -398,6 +405,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       settledAt: shell.settledAt,
       lastVisitedAt: AT,
       deletedAt: null,
+      ...(shell.managedByBotId === undefined ? {} : { managedByBotId: shell.managedByBotId }),
     },
     runs: [...thread.runs],
     attempts: [],
@@ -615,6 +623,8 @@ export function installFakeEnvironment(
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
+    /** Served from `GET /api/bots`. */
+    readonly bots?: ReadonlyArray<unknown>;
   },
 ): Disposable {
   threads = fixtures;
@@ -648,6 +658,9 @@ export function installFakeEnvironment(
         sessionMethod: "browser-session-cookie",
         expiresAt: "2099-01-01T00:00:00.000Z",
       });
+    }
+    if (url.pathname === "/api/bots" && options?.bots !== undefined) {
+      return json({ bots: options.bots });
     }
     // Snapshot endpoints fall back to the socket, which serves the same fixtures.
     if (/^\/(api|oauth|\.well-known)\//.test(url.pathname)) return json({}, 404);

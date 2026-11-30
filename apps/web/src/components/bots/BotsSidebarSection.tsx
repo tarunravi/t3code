@@ -3,10 +3,11 @@ import { MAX_BOT_NAME } from "@t3tools/bots/settings";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon, SquarePenIcon, StarIcon } from "lucide-react";
+import { PlusIcon, StarIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 import { Input } from "~/components/ui/input";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
@@ -14,15 +15,8 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { BotLookPicker } from "./BotLookPicker.tsx";
 import { BotMascot } from "./BotMascot.tsx";
-import {
-  createBot,
-  saveBotSettings,
-  startBotThread,
-  useBotRegistry,
-  type BotCard,
-} from "./botRegistry.ts";
+import { createBot, saveBotSettings, useBotRegistry, type BotCard } from "./botRegistry.ts";
 import { botIsWorking, botPreview, mainFirst } from "./botSidebar.logic.ts";
-import { selectBot, useBotView } from "./botViewStore.ts";
 
 /** Amber star pinned to the main bot's mascot; the parent must be `relative`. */
 function MainBotStar() {
@@ -105,70 +99,52 @@ function NewBotForm(props: { readonly onDone: (bot: BotCard | null) => void }) {
 }
 
 /**
- * The bots, one row each, above the thread list. Picking a bot opens its own
- * thread and narrows the list below to that bot's threads; picking it again,
- * or "All threads", shows every thread. The star marks the parent bot, whose
- * avatar is the main VTuber; a row's hover star moves it there.
+ * The bots, one row each, in their own section above the thread list. A bot
+ * has one conversation: its row opens it in the chat view and leaves the thread
+ * list alone. The star marks the parent bot, whose avatar is the main VTuber; a
+ * row's hover star moves it there.
  */
 export function BotsSidebarSection(props: {
+  /** Every thread shell, bot threads included; the thread list below leaves them out. */
   readonly threads: readonly EnvironmentThreadShell[];
+  readonly activeThreadId: string | null;
   readonly onOpenThread: (ref: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
   const bots = useBotRegistry();
-  const { selectedBotId } = useBotView();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [open, setOpen] = useState(true);
   const [creating, setCreating] = useState(false);
   if (bots.length === 0) return null;
-  const selected = bots.find((bot) => bot.id === selectedBotId) ?? null;
 
   // Bot threads live on the primary environment; a bot's own shell says so once it has one.
   const environmentFor = (bot: BotCard): EnvironmentId | null =>
     props.threads.find((thread) => thread.source.managedByBotId === bot.id)?.environmentId ??
     primaryEnvironmentId;
 
-  const openThread = (bot: BotCard, threadId: string | null) => {
+  const openBot = (bot: BotCard) => {
     const environmentId = environmentFor(bot);
-    if (threadId === null || environmentId === null) return;
-    props.onOpenThread({ environmentId, threadId: threadId as ThreadId });
-  };
-
-  const pick = (bot: BotCard) => {
-    if (bot.id === selectedBotId) {
-      selectBot(null);
-      return;
-    }
-    selectBot(bot.id);
-    openThread(bot, bot.threadId);
-  };
-
-  const newThread = async (bot: BotCard) => {
-    selectBot(bot.id);
-    openThread(bot, await startBotThread(bot.handle));
+    if (bot.threadId === null || environmentId === null) return;
+    props.onOpenThread({ environmentId, threadId: bot.threadId as ThreadId });
   };
 
   return (
-    <div className="flex flex-col pt-1" data-bots-section>
-      <div className="flex items-center gap-1 px-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={open ? gt("Collapse bots") : gt("Expand bots")}
-          className="flex items-center py-1 text-sidebar-muted-foreground hover:text-sidebar-foreground"
-          onClick={() => setOpen(!open)}
-        >
-          {open ? <ChevronDownIcon className="size-3" /> : <ChevronRightIcon className="size-3" />}
-        </button>
-        <span className="flex flex-1 items-center gap-1 py-1 text-xs font-medium text-sidebar-muted-foreground">
-          {gt("Bots")}
-          <span className="text-sidebar-muted-foreground/70">{bots.length}</span>
-        </span>
-        {selected === null ? null : (
-          <Button variant="ghost-muted" size="xs" onClick={() => selectBot(null)}>
-            {gt("All threads")}
-          </Button>
-        )}
+    <section
+      className="mx-1 mt-1 flex flex-col border-b border-sidebar-border pb-2"
+      aria-label={gt("Bots")}
+      data-bots-section
+    >
+      <div className="flex items-center gap-0.5">
+        <div className="min-w-0 flex-1">
+          <CollapsibleSectionHeader
+            expanded={open}
+            onClick={() => setOpen(!open)}
+            data-testid="sidebar-bots-toggle"
+            accessory={<span className="font-normal tabular-nums">{bots.length}</span>}
+          >
+            {gt("Bots")}
+          </CollapsibleSectionHeader>
+        </div>
         <SharedTooltipTrigger
           label={gt("New bot")}
           render={
@@ -190,15 +166,14 @@ export function BotsSidebarSection(props: {
             setCreating(false);
             if (bot === null) return;
             setOpen(true);
-            selectBot(bot.id);
-            openThread(bot, bot.threadId);
+            openBot(bot);
           }}
         />
       ) : null}
       {open ? (
-        <ul className="flex flex-col gap-px px-1 pb-1" aria-label={gt("Bots")}>
+        <ul className="flex flex-col gap-px" aria-label={gt("Bots")}>
           {mainFirst(bots).map((bot) => {
-            const active = bot.id === selectedBotId;
+            const active = bot.threadId !== null && bot.threadId === props.activeThreadId;
             return (
               <li
                 key={bot.id}
@@ -212,10 +187,10 @@ export function BotsSidebarSection(props: {
               >
                 <button
                   type="button"
-                  className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset rounded-lg"
-                  aria-pressed={active}
-                  aria-label={gt("Show {name}'s threads", { name: bot.name })}
-                  onClick={() => pick(bot)}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  aria-current={active ? "page" : undefined}
+                  aria-label={gt("Chat with {name}", { name: bot.name })}
+                  onClick={() => openBot(bot)}
                 >
                   <span className="relative shrink-0">
                     <BotMascot
@@ -233,21 +208,8 @@ export function BotsSidebarSection(props: {
                     </span>
                   </span>
                 </button>
-                <div className="flex shrink-0 items-center pe-1 opacity-0 group-hover/bot:opacity-100 group-focus-within/bot:opacity-100 max-sm:opacity-100">
-                  <SharedTooltipTrigger
-                    label={gt("New thread with {name}", { name: bot.name })}
-                    render={
-                      <Button
-                        size="icon-xs"
-                        variant="ghost-muted"
-                        aria-label={gt("New thread with {name}", { name: bot.name })}
-                        onClick={() => void newThread(bot)}
-                      />
-                    }
-                  >
-                    <SquarePenIcon />
-                  </SharedTooltipTrigger>
-                  {bot.main ? null : (
+                {bot.main ? null : (
+                  <div className="flex shrink-0 items-center pe-1 opacity-0 group-hover/bot:opacity-100 group-focus-within/bot:opacity-100 max-sm:opacity-100">
                     <SharedTooltipTrigger
                       label={gt("Make {name} the parent bot", { name: bot.name })}
                       render={
@@ -261,13 +223,13 @@ export function BotsSidebarSection(props: {
                     >
                       <StarIcon />
                     </SharedTooltipTrigger>
-                  )}
-                </div>
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
       ) : null}
-    </div>
+    </section>
   );
 }
