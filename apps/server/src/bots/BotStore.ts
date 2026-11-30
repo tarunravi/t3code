@@ -39,6 +39,9 @@ export const StoredBot = Schema.Struct({
   modelPath: Schema.NullOr(Schema.String),
   /** xAI voice id; absent or null speaks with the bot's default voice. */
   voice: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Mascot shape and palette colour ids; absent or null uses the bot's seeded fallback. */
+  shape: Schema.optional(Schema.NullOr(Schema.String)),
+  color: Schema.optional(Schema.NullOr(Schema.String)),
   coreScriptUrl: Schema.NullOr(Schema.String),
   characterState: Schema.Literals(["idle", "thinking", "speaking", "error"]),
   createdAt: Schema.String,
@@ -68,6 +71,8 @@ export interface NewBot {
   readonly dailyTokenCap?: number | null;
   readonly modelPath?: string | null;
   readonly coreScriptUrl?: string | null;
+  readonly shape?: string | null;
+  readonly color?: string | null;
 }
 
 const fail = (operation: string) => (cause: unknown) => new BotStoreError({ operation, cause });
@@ -94,9 +99,13 @@ export class BotStore extends Context.Service<
           | "modelPath"
           | "main"
           | "voice"
+          | "shape"
+          | "color"
         >
       >,
     ) => Effect.Effect<StoredBot | null, BotStoreError>;
+    /** Whether any bot, archived ones included, already has `handle`. */
+    readonly handleTaken: (handle: string) => Effect.Effect<boolean, BotStoreError>;
     readonly readCursor: (key: string) => Effect.Effect<number, BotStoreError>;
     readonly advanceCursor: (
       key: string,
@@ -160,6 +169,8 @@ const make = Effect.gen(function* () {
       dailyTokenCap: input.dailyTokenCap ?? null,
       modelPath: input.modelPath ?? null,
       coreScriptUrl: input.coreScriptUrl ?? null,
+      ...(input.shape == null ? {} : { shape: input.shape }),
+      ...(input.color == null ? {} : { color: input.color }),
       characterState: "idle",
       createdAt: now,
       updatedAt: now,
@@ -193,6 +204,13 @@ const make = Effect.gen(function* () {
     return yield* Effect.forEach(rows, (entry) => readPayload(entry.payload_json));
   });
 
+  const handleTaken = Effect.fn("BotStore.handleTaken")(function* (handle: string) {
+    const rows = yield* sql<{ readonly id: string }>`
+        SELECT id FROM bots WHERE handle = ${handle}
+      `.pipe(Effect.mapError(fail("read a bot")));
+    return rows.length > 0;
+  });
+
   const findByThread = Effect.fn("BotStore.findByThread")(function* (threadId: string) {
     const bots = yield* list();
     return bots.find((bot) => bot.mainThreadId === threadId) ?? null;
@@ -212,6 +230,8 @@ const make = Effect.gen(function* () {
         | "modelPath"
         | "main"
         | "voice"
+        | "shape"
+        | "color"
       >
     >,
   ) {
@@ -371,6 +391,7 @@ const make = Effect.gen(function* () {
     list,
     findByThread,
     update,
+    handleTaken,
     readCursor,
     advanceCursor,
     linkRoutine,

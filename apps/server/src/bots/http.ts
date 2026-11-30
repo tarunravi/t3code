@@ -1,6 +1,7 @@
 import { avatarModelPath } from "@t3tools/bots/avatarModel";
 import { parseBotHttpPath } from "@t3tools/bots/httpPath";
-import { parseBotSettingsPatch } from "@t3tools/bots/settings";
+import { normalizeColor, normalizeShape } from "@t3tools/bots/look";
+import { parseBotSettingsPatch, parseNewBotInput } from "@t3tools/bots/settings";
 import { botVoice, MAX_SPOKEN_CHARS, MAX_VOICE_INPUT_BYTES, spokenText } from "@t3tools/bots/voice";
 import {
   AuthOrchestrationOperateScope,
@@ -40,6 +41,9 @@ const presentBot = (bot: BotStore.StoredBot) => ({
   dailyTokenCap: bot.dailyTokenCap,
   voice: botVoice(bot.handle, bot.voice),
   configuredVoice: bot.voice ?? null,
+  // Seeded by the handle, so a bot without a stored look shows the same one everywhere.
+  shape: normalizeShape(bot.shape, bot.handle),
+  color: normalizeColor(bot.color, bot.handle).id,
 });
 
 const NO_STORE = {
@@ -124,7 +128,7 @@ const handle = Effect.gen(function* () {
 
 /**
  * `PATCH /api/bots/<handle>` with any of `preferredModel`, `dailyTokenCap`,
- * `modelPath` and `voice` (null clears), or `main: true`. Needs the settings write scope.
+ * `modelPath`, `voice`, `shape` and `color` (null clears), or `main: true`. Needs the settings write scope.
  */
 const patchSettings = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -155,6 +159,39 @@ const patchSettings = Effect.gen(function* () {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
   return yield* HttpServerResponse.json({ bot: presentBot(updated) }, { headers: NO_STORE });
+});
+
+/**
+ * `POST /api/bots` with `{ name, shape?, color? }` creates a custom bot and its
+ * thread. Needs the settings write scope, like changing a bot.
+ */
+const createBot = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+  if (session._tag === "None" || !session.value.scopes.includes(AuthSettingsWriteScope)) {
+    return unauthorized;
+  }
+  const body = yield* request.json.pipe(Effect.orElseSucceed(() => undefined));
+  const parsed = parseNewBotInput(body);
+  if (!parsed.ok) {
+    return yield* HttpServerResponse.json(
+      { error: parsed.error },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+  yield* BotRuntime.ensureSeededBots();
+  const bot = yield* BotRuntime.createCustomBot(parsed.input);
+  if (bot === null) {
+    return yield* HttpServerResponse.json(
+      { error: "Too many bots share that name." },
+      { status: 409, headers: NO_STORE },
+    );
+  }
+  return yield* HttpServerResponse.json(
+    { bot: presentBot(bot) },
+    { status: 201, headers: NO_STORE },
+  );
 });
 
 const voiceFailure = (error: BotVoice.BotVoiceError) =>
@@ -259,5 +296,6 @@ export const layer = Layer.mergeAll(
   HttpRouter.add("GET", "/api/bots", handle),
   HttpRouter.add("GET", "/api/bots/*", handle),
   HttpRouter.add("PATCH", "/api/bots/*", patchSettings),
+  HttpRouter.add("POST", "/api/bots", createBot),
   HttpRouter.add("POST", "/api/bots/*", createThread),
 );

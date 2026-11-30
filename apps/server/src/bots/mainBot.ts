@@ -27,6 +27,17 @@ You are Kai, a calm senior developer on this thread. Black wolf cut with one tea
 - Stay on the provider and model of this thread unless the user asks to switch.
 `;
 
+/** The persona a bot created from the sidebar starts with; the user edits IDENTITY.md from there. */
+export const customRolePrompt = (name: string) => `# ${name}
+
+You are ${name}, a helpful assistant on this thread.
+
+- Do the work the user asks for.
+- Spoken lines are one or two sentences. Details stay in the chat.
+- Read IDENTITY.md and MEMORY.md. Append durable facts to MEMORY.md. Do not store secrets there.
+- Stay on the provider and model of this thread unless the user asks to switch.
+`;
+
 /** Grok 4.7 on the Grok provider, so the bots do not fall back to the CLI's default model. */
 const SEEDED_BOT_MODEL = { instanceId: "grok", model: "grok-4.7" } as const;
 
