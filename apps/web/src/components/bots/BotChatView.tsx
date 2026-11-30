@@ -96,24 +96,27 @@ export function BotChatHeader(props: {
         className="w-[min(24rem,calc(100vw-2rem))]"
         data-bot-header-settings
       >
-        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-          <BotMascot shape={bot.shape} color={bot.color} size={20} />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{bot.name}</span>
-          <Button
-            variant="ghost"
-            size="compact"
-            data-bot-header-all-settings
-            onClick={() => {
-              setOpen(false);
-              void navigate({ to: "/settings/bots", search: { bot: bot.handle } });
-            }}
-          >
-            {gt("All bot settings")}
-            <ChevronRightIcon aria-hidden />
-          </Button>
-        </div>
-        <div className="max-h-[min(32rem,70vh)] overflow-y-auto">
-          <BotSettingsForm bot={bot} onDone={() => setOpen(false)} />
+        {/* Solid, not the menu glass: the form sits over the character, which smeared through it. */}
+        <div className="bg-popover">
+          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+            <BotMascot shape={bot.shape} color={bot.color} size={20} />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{bot.name}</span>
+            <Button
+              variant="ghost"
+              size="compact"
+              data-bot-header-all-settings
+              onClick={() => {
+                setOpen(false);
+                void navigate({ to: "/settings/bots", search: { bot: bot.handle } });
+              }}
+            >
+              {gt("All bot settings")}
+              <ChevronRightIcon aria-hidden />
+            </Button>
+          </div>
+          <div className="max-h-[min(32rem,70vh)] overflow-y-auto">
+            <BotSettingsForm bot={bot} onDone={() => setOpen(false)} />
+          </div>
         </div>
       </PopoverPopup>
     </Popover>
