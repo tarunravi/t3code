@@ -60,6 +60,10 @@ describe("bot store", () => {
         });
         assert.strictEqual(entries.length, 1);
         assert.isTrue(entries[0]?.text.includes("Lumi"));
+        // Bots delegate through T3 and reach each other with message_bot.
+        assert.include(entries[0]?.text, "use T3's `delegate_task`");
+        assert.include(entries[0]?.text, "use `message_bot`");
+        assert.include(entries[0]?.text, "Kai (@kai)");
         yield* store.linkRoutine(lumi.id, hatchRoutineId(lumi.id, "morning"));
         assert.strictEqual((yield* store.addTokens(lumi.id, "2026-11-29", 15)).ok, true);
         assert.strictEqual((yield* store.addTokens(lumi.id, "2026-11-29", 10)).ok, false);

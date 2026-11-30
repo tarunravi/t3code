@@ -13391,5 +13391,12 @@
   "9ccd55ad9e0159e6": "Modelos de respaldo de los bots",
   "db8abfb8827005ae": "bots cadena de respaldo sin uso cuota proveedor no disponible orden",
   "483ff98313e3df8d": "bots subagentes delegar lista permitida restringir modelos",
-  "db92bd085b5a582c": "lumi kai aspecto voz límite diario de tokens modelo preferido avatar"
+  "db92bd085b5a582c": "lumi kai aspecto voz límite diario de tokens modelo preferido avatar",
+  "b68fc6e02042cc55": "Abrir la conversación con {name}",
+  "5de389674ab21208": "Mensaje a",
+  "dc647d0cbf03d13e": "Mensaje de",
+  "0def9003f188bc9f": "{name} está respondiendo…",
+  "4a7ff2019afd7e20": "{name} no respondió.",
+  "99a26765e83894fa": "Conversación entre {first} y {second}",
+  "ec4fce4158f31066": "Cerrar chat"
 }

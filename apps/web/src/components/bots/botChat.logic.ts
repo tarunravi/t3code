@@ -31,8 +31,31 @@ export interface BotChatHelper {
   readonly state: BotChatStepState;
 }
 
+/** One `message_bot` call: what this bot sent another bot, and the reply it got. */
+export interface BotExchange {
+  readonly id: string;
+  /** The bot as the caller named it, and as the server resolved it once it answered. */
+  readonly target: string;
+  readonly targetId: string | null;
+  readonly targetHandle: string | null;
+  readonly targetName: string | null;
+  readonly message: string;
+  readonly reply: string | null;
+  /** Why there is no reply: a timeout, a refusal or a failed turn. */
+  readonly note: string | null;
+  readonly state: BotChatStepState;
+}
+
 export type BotChatEntry =
   | { readonly kind: "user"; readonly id: string; readonly text: string }
+  /** A message another thread's agent sent; the view credits it when that thread is a bot's. */
+  | {
+      readonly kind: "inbound";
+      readonly id: string;
+      readonly text: string;
+      readonly senderThreadId: string;
+    }
+  | { readonly kind: "messaged"; readonly id: string; readonly exchange: BotExchange }
   | {
       readonly kind: "bot";
       readonly id: string;
@@ -243,6 +266,71 @@ function botChatTool(item: OrchestrationV2TurnItem): BotChatTool | null {
   }
 }
 
+const MESSAGE_BOT_TOOL = /(?:^|[_.:/-])message_bot$/u;
+
+const record = (value: unknown): Record<string, unknown> | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() !== "" ? value : null;
+
+/** The tool's result: structured content, or the JSON text MCP sends beside it. */
+function messageBotResult(output: unknown): Record<string, unknown> | null {
+  const direct = record(output);
+  if (direct !== null && ("status" in direct || "code" in direct)) return direct;
+  const structured = record(direct?.structuredContent);
+  if (structured !== null) return structured;
+  const raw = toolOutputText(output);
+  if (raw === null) return null;
+  try {
+    return record(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** A `message_bot` call as an exchange, or null for any other item. */
+function botExchange(item: OrchestrationV2TurnItem): BotExchange | null {
+  if (item.type !== "dynamic_tool") return null;
+  const name = item.toolName ?? item.title ?? "";
+  if (!MESSAGE_BOT_TOOL.test(name)) return null;
+  const input = record(item.input);
+  const result = messageBotResult(item.output);
+  const bot = record(result?.bot);
+  const status = text(result?.status);
+  const reply = text(result?.reply);
+  const state = stepState(item);
+  return {
+    id: item.id,
+    target: text(input?.bot)?.trim() ?? text(bot?.name) ?? "",
+    targetId: text(bot?.id),
+    targetHandle: text(bot?.handle),
+    targetName: text(bot?.name),
+    message: text(input?.message) ?? "",
+    reply,
+    note: text(result?.note) ?? text(result?.message),
+    // A refusal comes back as `{ code, message }`, with no status.
+    state:
+      state === "running"
+        ? "running"
+        : status === "failed" || (result !== null && status === null)
+          ? "failed"
+          : status === null
+            ? state
+            : "done",
+  };
+}
+
+/** Whether two exchanges went to the same bot. */
+export function sameBot(a: BotExchange, b: BotExchange): boolean {
+  if (a.targetId !== null && b.targetId !== null) return a.targetId === b.targetId;
+  const key = (exchange: BotExchange) =>
+    (exchange.targetHandle ?? exchange.target).replace(/^@+/u, "").toLowerCase();
+  return key(a) === key(b);
+}
+
 function helperName(item: Extract<OrchestrationV2TurnItem, { type: "subagent" }>): string | null {
   if (item.title !== null && item.title.trim() !== "") {
     return formatSubagentDisplayTitle(item.title);
@@ -281,6 +369,11 @@ export function buildBotChatEntries(
 ): BotChatEntry[] {
   const entries: BotChatEntry[] = [];
   for (const { item } of items) {
+    const exchange = botExchange(item);
+    if (exchange !== null) {
+      entries.push({ kind: "messaged", id: item.id, exchange });
+      continue;
+    }
     const tool = botChatTool(item);
     if (tool !== null) {
       const previous = entries.at(-1);
@@ -306,7 +399,17 @@ export function buildBotChatEntries(
     }
     switch (item.type) {
       case "user_message":
-        if (item.text.trim() !== "") entries.push({ kind: "user", id: item.id, text: item.text });
+        if (item.text.trim() === "") break;
+        entries.push(
+          item.createdBy === "agent" && item.senderThreadId !== undefined
+            ? {
+                kind: "inbound",
+                id: item.id,
+                text: item.text,
+                senderThreadId: item.senderThreadId,
+              }
+            : { kind: "user", id: item.id, text: item.text },
+        );
         break;
       case "assistant_message":
         if (item.text.trim() !== "" || item.streaming) {

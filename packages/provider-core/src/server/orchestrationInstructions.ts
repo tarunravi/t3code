@@ -35,6 +35,12 @@ export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
 ${t3CodeOrchestrationSections().join("\n\n")}
 `;
 
+/** For sessions whose native subagent tools are switched off, such as bot threads. */
+export const T3_CODE_DELEGATE_ONLY_ORCHESTRATION_INSTRUCTIONS = `
+
+${t3CodeOrchestrationSections(false).join("\n\n")}
+`;
+
 export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
 ## T3 Code browser

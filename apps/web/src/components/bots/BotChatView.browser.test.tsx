@@ -138,3 +138,106 @@ it("shows a bot's thread as a chat beside its character, and a normal thread as 
   expect(page.getByRole("region", { name: /Conversation with/ }).query()).toBeNull();
   await expect.element(page.getByText("Add project script")).toBeVisible();
 });
+
+it("credits bot-to-bot messages: Messaged line, a side conversation, and Message from on the receiver", async () => {
+  const lumiSeed = threadWithHistory("lumi-main", 1);
+  const kaiSeed = threadWithHistory("kai-main", 1);
+  const lumiRun = RunId.make("lumi-main-run-0");
+  const kaiRun = RunId.make("kai-main-run-0");
+  const lumiItems: OrchestrationV2TurnItem[] = [
+    ...lumiSeed.items,
+    {
+      ...turnItemBase(lumiSeed.id, lumiRun, "lumi-message-kai", 2),
+      type: "dynamic_tool",
+      toolName: "mcp__t3-code__message_bot",
+      input: { bot: "Kai", message: "Is the release branch green?" },
+      output: {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              status: "replied",
+              bot: { id: "bot-kai", handle: "kai", name: "Kai" },
+              reply: "Green. Two flaky tests retried.",
+            }),
+          },
+        ],
+      },
+    },
+    assistantItem(lumiSeed.id, lumiRun, "lumi-after", 3, "Kai says the branch is green."),
+  ];
+  const kaiItems: OrchestrationV2TurnItem[] = [
+    ...kaiSeed.items,
+    {
+      ...turnItemBase(kaiSeed.id, kaiRun, "kai-inbound", 2),
+      type: "user_message",
+      messageId: "kai-inbound" as never,
+      text: "Is the release branch green?",
+      attachments: [],
+      inputIntent: "turn_start",
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId: lumiSeed.id,
+    },
+    assistantItem(kaiSeed.id, kaiRun, "kai-reply", 3, "Green. Two flaky tests retried."),
+  ];
+  const lumi = { ...lumiSeed, items: lumiItems, managedByBotId: "bot-lumi" };
+  const kai = { ...kaiSeed, items: kaiItems, managedByBotId: "bot-kai" };
+  using _environment = installFakeEnvironment([lumi, kai], {
+    bots: [
+      fakeBot({ id: "bot-lumi", name: "Lumi", threadId: lumi.id, main: true, color: "pink" }),
+      fakeBot({ id: "bot-kai", name: "Kai", threadId: kai.id, color: "blue", shape: "hex" }),
+    ],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1728, 994);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${lumi.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+
+  const chat = page.getByRole("region", { name: "Conversation with Lumi" });
+  const messaged = chat.getByRole("button", { name: "Open the conversation with Kai" });
+  await expect.element(messaged).toBeVisible();
+  await expect.element(messaged).toHaveTextContent("MessagedKai");
+  // The tool call is the event line, not a tool step.
+  expect(chat.getByText("t3-code message bot").query()).toBeNull();
+  await messaged.click();
+  const side = page.getByRole("dialog", { name: "Conversation between Lumi and Kai" });
+  await expect.element(side).toBeVisible();
+  await expect.element(side.getByText("Is the release branch green?")).toBeVisible();
+  await expect.element(side.getByText("Green. Two flaky tests retried.")).toBeVisible();
+  const sent = side
+    .getByText("Is the release branch green?")
+    .element()
+    .closest("[data-bot-side-message]");
+  const answered = side
+    .getByText("Green. Two flaky tests retried.")
+    .element()
+    .closest("[data-bot-side-message]");
+  expect(sent?.getAttribute("data-bot-side-message")).toBe("first");
+  expect(answered?.getAttribute("data-bot-side-message")).toBe("second");
+  // Each message is labelled with its sender's name in that bot's colour.
+  const kaiLabel = answered!.querySelector("span[style]") as HTMLElement | null;
+  expect(kaiLabel?.textContent).toBe("Kai");
+  expect(kaiLabel?.style.color).toBe("rgb(42, 146, 254)");
+  await side.getByRole("button", { name: "Close chat" }).click();
+  expect(page.getByRole("dialog", { name: /Conversation between/ }).query()).toBeNull();
+
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${kai.id}` as never });
+  const kaiChat = page.getByRole("region", { name: "Conversation with Kai" });
+  const inbound = kaiChat.getByRole("button", { name: "Open the conversation with Lumi" });
+  await expect.element(inbound).toBeVisible();
+  await expect.element(inbound).toHaveTextContent("Message fromLumi");
+  // Lumi's message is not shown as Tarun's bubble.
+  const inboundText = kaiChat.getByText("Is the release branch green?").element();
+  expect(inboundText.closest("[data-bot-chat-user]")).toBeNull();
+  expect(inboundText.closest("[data-bot-chat-inbound]")).not.toBeNull();
+  await inbound.click();
+  const kaiSide = page.getByRole("dialog", { name: "Conversation between Lumi and Kai" });
+  await expect.element(kaiSide.getByText("Green. Two flaky tests retried.")).toBeVisible();
+});

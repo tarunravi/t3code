@@ -13403,5 +13403,12 @@
   "9ccd55ad9e0159e6": "Bottarnas reservmodeller",
   "db8abfb8827005ae": "bottar reservkedja slut på användning kvot oanvändbar leverantör ordning",
   "483ff98313e3df8d": "bottar underagenter delegera tillåtlista begränsa modeller",
-  "db92bd085b5a582c": "lumi kai utseende röst daglig tokengräns föredragen modell avatar"
+  "db92bd085b5a582c": "lumi kai utseende röst daglig tokengräns föredragen modell avatar",
+  "b68fc6e02042cc55": "Öppna konversationen med {name}",
+  "5de389674ab21208": "Meddelande till",
+  "dc647d0cbf03d13e": "Meddelande från",
+  "0def9003f188bc9f": "{name} svarar…",
+  "4a7ff2019afd7e20": "{name} svarade inte.",
+  "99a26765e83894fa": "Konversation mellan {first} och {second}",
+  "ec4fce4158f31066": "Stäng chatten"
 }

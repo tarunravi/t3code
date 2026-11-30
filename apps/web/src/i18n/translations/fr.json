@@ -13396,5 +13396,12 @@
   "9ccd55ad9e0159e6": "Modèles de secours des bots",
   "db8abfb8827005ae": "bots chaîne de secours épuisé quota fournisseur inutilisable ordre",
   "483ff98313e3df8d": "bots sous-agents déléguer liste autorisée restreindre modèles",
-  "db92bd085b5a582c": "lumi kai apparence voix limite quotidienne de jetons modèle préféré avatar"
+  "db92bd085b5a582c": "lumi kai apparence voix limite quotidienne de jetons modèle préféré avatar",
+  "b68fc6e02042cc55": "Ouvrir la conversation avec {name}",
+  "5de389674ab21208": "Message à",
+  "dc647d0cbf03d13e": "Message de",
+  "0def9003f188bc9f": "{name} répond…",
+  "4a7ff2019afd7e20": "{name} n'a pas répondu.",
+  "99a26765e83894fa": "Conversation entre {first} et {second}",
+  "ec4fce4158f31066": "Fermer la discussion"
 }

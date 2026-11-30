@@ -66,11 +66,23 @@ const make = Effect.gen(function* () {
       ? `This bot is sealed. Use only these tools: ${(bot.toolAllowlist ?? []).join(", ") || "none"}.`
       : null;
     const subagents = yield* subagentModelsNote();
+    const others = (yield* store.list().pipe(Effect.orElseSucceed(() => [])))
+      .filter((other) => other.id !== bot.id)
+      .map((other) => `${other.name} (@${other.handle})`);
+    const tools = [
+      "For helpers, use T3's `delegate_task`, never a native subagent or workflow tool.",
+      others.length === 0
+        ? null
+        : `To ask another bot, use \`message_bot\`; its reply comes back in your turn. Bots: ${others.join(", ")}.`,
+      "A message another bot's thread sent you came through `message_bot`: your final reply goes back to that bot.",
+    ]
+      .filter((part) => part !== null)
+      .join(" ");
     return [
       {
         key: `bot_persona_${bot.id}`,
         updatedAt: bot.updatedAt,
-        text: [body, sealed, subagents].filter((part) => part !== null).join("\n\n"),
+        text: [body, sealed, subagents, tools].filter((part) => part !== null).join("\n\n"),
       },
     ];
   });

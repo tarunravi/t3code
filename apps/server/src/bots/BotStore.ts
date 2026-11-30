@@ -66,7 +66,67 @@ const decodeCount = Schema.decodeEffect(Schema.fromJsonString(Schema.Number));
 const encodeCount = Schema.encodeEffect(Schema.fromJsonString(Schema.Number));
 const decodeUnknown = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 const encodeUnknown = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const HANDOFF_DEPTH_LIMIT = 3;
+/** How many bots may wait on one another in a chain of messages. */
+export const HANDOFF_DEPTH_LIMIT = 3;
+
+export type HandoffStatus = "pending" | "replied" | "failed" | "timed_out" | "abandoned";
+
+/** One bot's message to another, and how it ended. */
+export interface StoredHandoff {
+  readonly id: string;
+  readonly fromBotId: BotId;
+  readonly toBotId: BotId;
+  readonly sourceThreadId: string;
+  readonly targetThreadId: string | null;
+  readonly runId: string | null;
+  readonly prompt: string;
+  readonly reply: string | null;
+  readonly error: string | null;
+  readonly status: HandoffStatus;
+  readonly depth: number;
+  readonly createdAt: string;
+  readonly completedAt: string | null;
+}
+
+interface HandoffRow {
+  readonly id: string;
+  readonly from_bot_id: string;
+  readonly to_bot_id: string;
+  readonly source_thread_id: string;
+  readonly target_thread_id: string | null;
+  readonly run_id: string | null;
+  readonly prompt: string;
+  readonly reply: string | null;
+  readonly error: string | null;
+  readonly status: string;
+  readonly depth: number;
+  readonly created_at: string;
+  readonly completed_at: string | null;
+}
+
+const HANDOFF_STATUSES: ReadonlySet<string> = new Set([
+  "pending",
+  "replied",
+  "failed",
+  "timed_out",
+  "abandoned",
+]);
+
+const handoffFromRow = (row: HandoffRow): StoredHandoff => ({
+  id: row.id,
+  fromBotId: BotId.make(row.from_bot_id),
+  toBotId: BotId.make(row.to_bot_id),
+  sourceThreadId: row.source_thread_id,
+  targetThreadId: row.target_thread_id,
+  runId: row.run_id,
+  prompt: row.prompt,
+  reply: row.reply,
+  error: row.error,
+  status: HANDOFF_STATUSES.has(row.status) ? (row.status as HandoffStatus) : "abandoned",
+  depth: Number(row.depth),
+  createdAt: row.created_at,
+  completedAt: row.completed_at,
+});
 
 export interface NewBot {
   readonly handle: string;
@@ -128,9 +188,27 @@ export class BotStore extends Context.Service<
       readonly fromBotId: BotId;
       readonly toBotId: BotId;
       readonly sourceThreadId: string;
+      readonly targetThreadId?: string;
       readonly prompt: string;
       readonly depth: number;
     }) => Effect.Effect<{ readonly id: string }, BotStoreError>;
+    /** Records the run the message started, or how the exchange ended. */
+    readonly updateHandoff: (
+      id: string,
+      patch: {
+        readonly status?: HandoffStatus;
+        readonly runId?: string;
+        readonly reply?: string;
+        readonly error?: string;
+      },
+    ) => Effect.Effect<void, BotStoreError>;
+    readonly getHandoff: (id: string) => Effect.Effect<StoredHandoff | null, BotStoreError>;
+    /** The newest message still waiting on a reply from this thread. */
+    readonly pendingHandoffInto: (
+      threadId: string,
+    ) => Effect.Effect<StoredHandoff | null, BotStoreError>;
+    /** Messages a restart cut off can never be answered to their sender. */
+    readonly abandonPendingHandoffs: () => Effect.Effect<number, BotStoreError>;
     readonly joinRoom: (roomThreadId: string, botId: BotId) => Effect.Effect<void, BotStoreError>;
     readonly roomBots: (roomThreadId: string) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
     readonly tokensUsedToday: (botId: BotId, day: string) => Effect.Effect<number, BotStoreError>;
@@ -302,6 +380,7 @@ const make = Effect.gen(function* () {
     readonly fromBotId: BotId;
     readonly toBotId: BotId;
     readonly sourceThreadId: string;
+    readonly targetThreadId?: string;
     readonly prompt: string;
     readonly depth: number;
   }) {
@@ -315,14 +394,69 @@ const make = Effect.gen(function* () {
     const now = yield* nowIso();
     yield* sql`
         INSERT INTO bot_handoffs (
-          id, from_bot_id, to_bot_id, source_thread_id, prompt, status, depth, created_at
+          id, from_bot_id, to_bot_id, source_thread_id, target_thread_id, prompt, status, depth,
+          created_at
         )
         VALUES (
           ${id}, ${input.fromBotId}, ${input.toBotId}, ${input.sourceThreadId},
-          ${input.prompt}, 'pending', ${input.depth}, ${now}
+          ${input.targetThreadId ?? null}, ${input.prompt}, 'pending', ${input.depth}, ${now}
         )
       `.pipe(Effect.mapError(fail("hand off")));
     return { id };
+  });
+
+  const getHandoff = Effect.fn("BotStore.getHandoff")(function* (id: string) {
+    const rows = yield* sql<HandoffRow>`
+        SELECT * FROM bot_handoffs WHERE id = ${id}
+      `.pipe(Effect.mapError(fail("read a handoff")));
+    const first = rows[0];
+    return first === undefined ? null : handoffFromRow(first);
+  });
+
+  const updateHandoff = Effect.fn("BotStore.updateHandoff")(function* (
+    id: string,
+    patch: {
+      readonly status?: HandoffStatus;
+      readonly runId?: string;
+      readonly reply?: string;
+      readonly error?: string;
+    },
+  ) {
+    const current = yield* getHandoff(id);
+    if (current === null) return;
+    const status = patch.status ?? current.status;
+    const completedAt = status === "pending" ? null : (current.completedAt ?? (yield* nowIso()));
+    yield* sql`
+        UPDATE bot_handoffs
+        SET status = ${status},
+            run_id = ${patch.runId ?? current.runId},
+            reply = ${patch.reply ?? current.reply},
+            error = ${patch.error ?? current.error},
+            completed_at = ${completedAt}
+        WHERE id = ${id}
+      `.pipe(Effect.mapError(fail("update a handoff")));
+  });
+
+  const pendingHandoffInto = Effect.fn("BotStore.pendingHandoffInto")(function* (threadId: string) {
+    const rows = yield* sql<HandoffRow>`
+        SELECT * FROM bot_handoffs
+        WHERE target_thread_id = ${threadId} AND status = 'pending'
+        ORDER BY created_at DESC
+        LIMIT 1
+      `.pipe(Effect.mapError(fail("read a handoff")));
+    const first = rows[0];
+    return first === undefined ? null : handoffFromRow(first);
+  });
+
+  const abandonPendingHandoffs = Effect.fn("BotStore.abandonPendingHandoffs")(function* () {
+    const now = yield* nowIso();
+    const rows = yield* sql<{ readonly id: string }>`
+        UPDATE bot_handoffs
+        SET status = 'abandoned', completed_at = ${now}
+        WHERE status = 'pending'
+        RETURNING id
+      `.pipe(Effect.mapError(fail("abandon handoffs")));
+    return rows.length;
   });
 
   const joinRoom = Effect.fn("BotStore.joinRoom")(function* (roomThreadId: string, botId: BotId) {
@@ -414,6 +548,10 @@ const make = Effect.gen(function* () {
     advanceCursor,
     linkRoutine,
     handoff,
+    updateHandoff,
+    getHandoff,
+    pendingHandoffInto,
+    abandonPendingHandoffs,
     joinRoom,
     roomBots,
     tokensUsedToday,

@@ -13396,5 +13396,12 @@
   "9ccd55ad9e0159e6": "Modelos reserva dos bots",
   "db8abfb8827005ae": "bots cadeia de reserva sem uso cota provedor indisponível ordem",
   "483ff98313e3df8d": "bots subagentes delegar lista permitida restringir modelos",
-  "db92bd085b5a582c": "lumi kai aparência voz limite diário de tokens modelo preferido avatar"
+  "db92bd085b5a582c": "lumi kai aparência voz limite diário de tokens modelo preferido avatar",
+  "b68fc6e02042cc55": "Abrir a conversa com {name}",
+  "5de389674ab21208": "Mensagem para",
+  "dc647d0cbf03d13e": "Mensagem de",
+  "0def9003f188bc9f": "{name} está respondendo…",
+  "4a7ff2019afd7e20": "{name} não respondeu.",
+  "99a26765e83894fa": "Conversa entre {first} e {second}",
+  "ec4fce4158f31066": "Fechar chat"
 }

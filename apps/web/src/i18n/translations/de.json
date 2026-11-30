@@ -13396,5 +13396,12 @@
   "9ccd55ad9e0159e6": "Ausweichmodelle der Bots",
   "db8abfb8827005ae": "bots ausweichkette aufgebraucht kontingent nicht nutzbarer anbieter reihenfolge",
   "483ff98313e3df8d": "bots subagenten delegieren zulassungsliste modelle einschränken",
-  "db92bd085b5a582c": "lumi kai aussehen stimme tägliches token-limit bevorzugtes modell avatar"
+  "db92bd085b5a582c": "lumi kai aussehen stimme tägliches token-limit bevorzugtes modell avatar",
+  "b68fc6e02042cc55": "Unterhaltung mit {name} öffnen",
+  "5de389674ab21208": "Nachricht an",
+  "dc647d0cbf03d13e": "Nachricht von",
+  "0def9003f188bc9f": "{name} antwortet…",
+  "4a7ff2019afd7e20": "{name} hat nicht geantwortet.",
+  "99a26765e83894fa": "Unterhaltung zwischen {first} und {second}",
+  "ec4fce4158f31066": "Chat schließen"
 }

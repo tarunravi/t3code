@@ -27,6 +27,8 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotDatabase from "./BotDatabase.ts";
 import * as BotMemory from "./BotMemory.ts";
+import { abandonInterruptedMessages } from "./BotMessaging.ts";
+import { BOT_T3_DELEGATION_TOOLS, CLAUDE_NATIVE_DELEGATION_TOOLS } from "./botToolPolicy.ts";
 import * as BotStore from "./BotStore.ts";
 import * as BotTurnContext from "./BotTurnContext.ts";
 import { recordCompletedTurn } from "./BotUsage.ts";
@@ -653,6 +655,16 @@ export const startupLayer = Layer.effectDiscard(
       ),
       Effect.ignore,
     );
+    yield* abandonInterruptedMessages().pipe(
+      Effect.tapCause((cause) =>
+        Effect.logWarning("Bot messages a restart cut off were not closed.", { cause }),
+      ),
+      Effect.ignore,
+    );
+    yield* Effect.logInfo("Bot threads delegate only through T3.", {
+      withheldClaudeTools: CLAUDE_NATIVE_DELEGATION_TOOLS,
+      t3Tools: BOT_T3_DELEGATION_TOOLS,
+    });
     yield* observeCompletedTurns();
     yield* followBotDefaults();
   }),

@@ -2,7 +2,7 @@ import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildBotChatEntries, helperNames, workedSeconds } from "./botChat.logic.ts";
+import { buildBotChatEntries, helperNames, sameBot, workedSeconds } from "./botChat.logic.ts";
 
 const base = (id: string, status: OrchestrationV2TurnItem["status"] = "completed") => ({
   id,
@@ -154,5 +154,76 @@ describe("buildBotChatEntries", () => {
     const tools = entries[0]!.kind === "tools" ? entries[0]!.tools : [];
     expect(tools.map((tool) => tool.result)).toEqual(["module0.ts", "module0.ts +2 −1"]);
     expect(tools[0]!.detail).toContain("export const a = 1;");
+  });
+
+  it("turns a message_bot call into an exchange with the reply it got", () => {
+    const entries = entriesOf([
+      {
+        ...base("m1"),
+        type: "dynamic_tool",
+        toolName: "mcp__t3-code__message_bot",
+        input: { bot: "@kai", message: "Is the build green?" },
+        output: {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                status: "replied",
+                bot: { id: "bot-kai", handle: "kai", name: "Kai" },
+                reply: "Green across the board.",
+              }),
+            },
+          ],
+        },
+      },
+      {
+        ...base("m2", "running"),
+        type: "dynamic_tool",
+        toolName: "message_bot",
+        input: { bot: "Kai", message: "And the deploy?" },
+        output: null,
+      },
+      {
+        ...base("m3"),
+        type: "dynamic_tool",
+        toolName: "mcp__t3-code__message_bot",
+        input: { bot: "lumi", message: "Hi me" },
+        output: { code: "invalid_request", message: "A bot can't message itself." },
+      },
+    ]);
+    expect(entries.map((entry) => entry.kind)).toEqual(["messaged", "messaged", "messaged"]);
+    const [sent, running, refused] = entries.map((entry) =>
+      entry.kind === "messaged" ? entry.exchange : null,
+    );
+    expect(sent).toMatchObject({
+      target: "@kai",
+      targetId: "bot-kai",
+      targetName: "Kai",
+      message: "Is the build green?",
+      reply: "Green across the board.",
+      state: "done",
+    });
+    expect(running).toMatchObject({ reply: null, state: "running" });
+    expect(refused).toMatchObject({ state: "failed", note: "A bot can't message itself." });
+    expect(sameBot(sent!, running!)).toBe(true);
+    expect(sameBot(sent!, refused!)).toBe(false);
+  });
+
+  it("marks a message another thread's agent sent as inbound, never as the user's", () => {
+    const entries = entriesOf([
+      {
+        ...user("u1", "Is the build green?"),
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: "bot-main:lumi",
+      },
+      { ...user("u2", "thanks"), createdBy: "user", creationSource: "web" },
+    ]);
+    expect(entries[0]).toMatchObject({
+      kind: "inbound",
+      text: "Is the build green?",
+      senderThreadId: "bot-main:lumi",
+    });
+    expect(entries[1]).toMatchObject({ kind: "user", text: "thanks" });
   });
 });

@@ -13404,5 +13404,12 @@
   "9ccd55ad9e0159e6": "Modele zapasowe botów",
   "db8abfb8827005ae": "boty łańcuch zapasowy wyczerpany limit niedostępny dostawca kolejność",
   "483ff98313e3df8d": "boty podagenci delegowanie lista dozwolonych ograniczenie modeli",
-  "db92bd085b5a582c": "lumi kai wygląd głos dzienny limit tokenów preferowany model awatar"
+  "db92bd085b5a582c": "lumi kai wygląd głos dzienny limit tokenów preferowany model awatar",
+  "b68fc6e02042cc55": "Otwórz rozmowę z {name}",
+  "5de389674ab21208": "Wiadomość do",
+  "dc647d0cbf03d13e": "Wiadomość od",
+  "0def9003f188bc9f": "{name} odpowiada…",
+  "4a7ff2019afd7e20": "{name} nie odpowiedział.",
+  "99a26765e83894fa": "Rozmowa między {first} a {second}",
+  "ec4fce4158f31066": "Zamknij czat"
 }

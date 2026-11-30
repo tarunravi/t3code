@@ -20,6 +20,15 @@ function look(shape: string, color: string) {
 }
 
 /**
+ * The colour a bot's name is written in: its mascot's fill. Black and white
+ * would vanish on one of the themes, so those names use the text colour.
+ */
+export function botNameColor(color: string): string | undefined {
+  const { fill, id } = look("hex", color);
+  return id === "black" || id === "white" ? undefined : fill;
+}
+
+/**
  * A bot's mascot: its shape in its color with a two-eye face. Pops when the look changes, hops once
  * when the link or button holding it is hovered, and keeps hopping while `working`.
  */

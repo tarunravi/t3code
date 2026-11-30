@@ -42,6 +42,21 @@ const bootstrap = Effect.fn("BotDatabase.bootstrap")(function* (sql: SqlClient.S
         created_at TEXT NOT NULL
       )
     `;
+  // Bot-to-bot messages grew out of handoffs: the target's thread, its run and its reply.
+  const handoffColumns = new Set(
+    (yield* sql<{ readonly name: string }>`PRAGMA table_info(bot_handoffs)`).map(
+      (column) => column.name,
+    ),
+  );
+  for (const column of ["target_thread_id", "run_id", "reply", "error", "completed_at"] as const) {
+    if (!handoffColumns.has(column)) {
+      yield* sql.unsafe(`ALTER TABLE bot_handoffs ADD COLUMN ${column} TEXT`);
+    }
+  }
+  yield* sql`
+      CREATE INDEX IF NOT EXISTS bot_handoffs_target_thread
+      ON bot_handoffs (target_thread_id, status)
+    `;
   yield* sql`
       CREATE TABLE IF NOT EXISTS bot_router_cursor (
         key TEXT PRIMARY KEY,

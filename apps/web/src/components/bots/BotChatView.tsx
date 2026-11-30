@@ -4,14 +4,25 @@ import { CheckIcon, ChevronRightIcon, LoaderCircleIcon, WrenchIcon, XIcon } from
 import { useRef, useState, type ReactNode } from "react";
 
 import { observeResize } from "~/lib/observeResize";
-import { useThreadVisibleTurnItems } from "~/state/entities";
+import { useQuietBotThreadShells, useThreadVisibleTurnItems } from "~/state/entities";
 import { cn } from "~/lib/utils";
 
 import ChatMarkdown from "../ChatMarkdown";
 import { BotMascot } from "./BotMascot.tsx";
 import {
+  BotSideConversation,
+  botForExchange,
+  faceOf,
+  InboundMessage,
+  MessagedLine,
+  sideMessagesFromExchanges,
+  type BotFace,
+  type SideMessage,
+} from "./BotExchangeView.tsx";
+import {
   buildBotChatEntries,
   helperNames,
+  sameBot,
   type BotChatEntry,
   type BotChatHelper,
   type BotChatStepState,
@@ -20,6 +31,7 @@ import {
 } from "./botChat.logic.ts";
 import { activityOf } from "./botPose.ts";
 import { botForThread, useBotRegistry, type BotCard } from "./botRegistry.ts";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useBotView } from "./botViewStore.ts";
 import { activityIsLive } from "@t3tools/bots/avatar";
 
@@ -218,7 +230,7 @@ function HelpersBlock(props: {
       : gt("Messages from {names} and {last}", { names: lead, last: names.at(-1)! });
   const running = props.helpers.some((helper) => helper.state === "running");
   return (
-    <div className="flex flex-col items-center gap-2" data-bot-chat-helpers>
+    <div className="flex flex-col items-start gap-2" data-bot-chat-helpers>
       <button
         type="button"
         aria-expanded={open}
@@ -271,24 +283,62 @@ function Row(props: { readonly side: "start" | "end" | "center"; readonly childr
   );
 }
 
+function UserBubble(props: { readonly text: string }) {
+  return (
+    <Row side="end">
+      <div
+        className="max-w-[80%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm whitespace-pre-wrap text-primary-foreground"
+        data-bot-chat-user
+      >
+        {props.text}
+      </div>
+    </Row>
+  );
+}
+
+/** Which side conversation covers the chat: one this bot started, or one another bot started. */
+type SideView =
+  | { readonly kind: "sent"; readonly exchangeId: string }
+  | { readonly kind: "received"; readonly senderBotId: string };
+
 function EntryView(props: {
   readonly entry: BotChatEntry;
   readonly cwd: string | undefined;
   readonly threadRef: ScopedThreadRef | null;
+  readonly bots: readonly BotCard[];
+  readonly senderOf: (threadId: string) => BotCard | null;
+  readonly onOpenSide: (view: SideView) => void;
 }) {
   const { entry } = props;
   switch (entry.kind) {
     case "user":
+      return <UserBubble text={entry.text} />;
+    case "inbound": {
+      const sender = props.senderOf(entry.senderThreadId);
+      // A thread that is no bot's, such as a helper's, keeps the plain bubble.
+      if (sender === null) return <UserBubble text={entry.text} />;
       return (
-        <Row side="end">
-          <div
-            className="max-w-[80%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm whitespace-pre-wrap text-primary-foreground"
-            data-bot-chat-user
-          >
-            {entry.text}
-          </div>
-        </Row>
+        <InboundMessage
+          sender={sender}
+          text={entry.text}
+          cwd={props.cwd}
+          onOpen={() => props.onOpenSide({ kind: "received", senderBotId: sender.id })}
+        />
       );
+    }
+    case "messaged": {
+      const target = faceOf(
+        botForExchange(props.bots, entry.exchange),
+        entry.exchange.targetName ?? entry.exchange.target,
+      );
+      return (
+        <MessagedLine
+          exchange={entry.exchange}
+          target={target}
+          onOpen={() => props.onOpenSide({ kind: "sent", exchangeId: entry.exchange.id })}
+        />
+      );
+    }
     case "bot":
       return (
         <Row side="start">
@@ -331,6 +381,77 @@ function EntryView(props: {
   }
 }
 
+/** The bot whose thread sent a message: its main thread, or any thread tagged with it. */
+function senderLookup(
+  bots: readonly BotCard[],
+  shells: ReadonlyArray<Pick<EnvironmentThreadShell, "source">>,
+) {
+  return (threadId: string): BotCard | null => {
+    const byMain = bots.find((bot) => bot.threadId === threadId);
+    if (byMain !== undefined) return byMain;
+    const botId = shells.find((shell) => shell.source.id === threadId)?.source.managedByBotId;
+    return botId === undefined ? null : (bots.find((bot) => bot.id === botId) ?? null);
+  };
+}
+
+/**
+ * The side conversation's two bots and messages. Sent: every exchange with that
+ * bot from this chat. Received: each message from that bot and this bot's reply.
+ */
+function sideConversation(input: {
+  readonly view: SideView;
+  readonly bot: BotCard;
+  readonly bots: readonly BotCard[];
+  readonly entries: readonly BotChatEntry[];
+  readonly senderOf: (threadId: string) => BotCard | null;
+  readonly working: boolean;
+}): { first: BotFace; second: BotFace; messages: SideMessage[] } | null {
+  const { view, entries } = input;
+  if (view.kind === "sent") {
+    const exchanges = entries.flatMap((entry) =>
+      entry.kind === "messaged" ? [entry.exchange] : [],
+    );
+    const anchor = exchanges.find((exchange) => exchange.id === view.exchangeId);
+    if (anchor === undefined) return null;
+    return {
+      first: input.bot,
+      second: faceOf(botForExchange(input.bots, anchor), anchor.targetName ?? anchor.target),
+      messages: sideMessagesFromExchanges(exchanges.filter((other) => sameBot(anchor, other))),
+    };
+  }
+  const sender = input.bots.find((bot) => bot.id === view.senderBotId);
+  if (sender === undefined) return null;
+  const messages: SideMessage[] = [];
+  let awaiting: string | null = null;
+  for (const entry of entries) {
+    if (entry.kind === "inbound" && input.senderOf(entry.senderThreadId)?.id === sender.id) {
+      messages.push({ id: entry.id, from: "first", text: entry.text, note: null, state: "done" });
+      awaiting = entry.id;
+    } else if (entry.kind === "bot" && awaiting !== null) {
+      messages.push({
+        id: entry.id,
+        from: "second",
+        text: entry.text,
+        note: null,
+        state: entry.streaming ? "running" : "done",
+      });
+      awaiting = null;
+    } else if (entry.kind === "user" || entry.kind === "inbound") {
+      awaiting = null;
+    }
+  }
+  if (awaiting !== null && input.working) {
+    messages.push({
+      id: `${awaiting}:reply`,
+      from: "second",
+      text: null,
+      note: null,
+      state: "running",
+    });
+  }
+  return { first: sender, second: input.bot, messages };
+}
+
 /**
  * A bot's conversation as a messenger-style chat: the user's messages on the
  * right, the bot's replies on the left, tool calls folded into one-line results
@@ -349,6 +470,14 @@ export function BotChatTimeline(props: {
   const items = useThreadVisibleTurnItems(props.threadRef);
   const entries = buildBotChatEntries(items);
   const working = activityIsLive(activityOf(props.thread));
+  const bots = useBotRegistry();
+  const botShells = useQuietBotThreadShells();
+  const senderOf = senderLookup(bots, botShells);
+  const [sideView, setSideView] = useState<SideView | null>(null);
+  const side =
+    sideView === null
+      ? null
+      : sideConversation({ view: sideView, bot: props.bot, bots, entries, senderOf, working });
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const followRef = useRef(true);
   const last = entries.at(-1);
@@ -390,7 +519,15 @@ export function BotChatTimeline(props: {
             </div>
           ) : (
             entries.map((entry) => (
-              <EntryView key={entry.id} entry={entry} cwd={props.cwd} threadRef={props.threadRef} />
+              <EntryView
+                key={entry.id}
+                entry={entry}
+                cwd={props.cwd}
+                threadRef={props.threadRef}
+                bots={bots}
+                senderOf={senderOf}
+                onOpenSide={setSideView}
+              />
             ))
           )}
           {working && last?.kind !== "bot" ? (
@@ -406,6 +543,16 @@ export function BotChatTimeline(props: {
           ) : null}
         </div>
       </div>
+      {side === null ? null : (
+        <BotSideConversation
+          first={side.first}
+          second={side.second}
+          messages={side.messages}
+          cwd={props.cwd}
+          bottomInset={props.bottomInset}
+          onClose={() => setSideView(null)}
+        />
+      )}
       {/* The composer floats over the chat; the fade keeps messages from showing around it. */}
       <div
         aria-hidden
