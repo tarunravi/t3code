@@ -13323,6 +13323,15 @@
   "a737bf00b83219f7": "{name} is the parent bot",
   "4b4714345eda052a": "Make {name} the parent bot",
   "f2ff336e6fc89c8d": "{name} voice mode",
-  "bc05ea4b9fb5332b": "Press the microphone in the composer and talk, or type below.",
-  "37b84080ae64546b": "Show chat"
+  "37b84080ae64546b": "Show chat",
+  "f09eef7d73da2dca": "Speaking",
+  "5e44c7d8ebe5db83": "Listening to you",
+  "162090ad2816b144": "Hearing you",
+  "f9ff402478475da5": "You: {text}",
+  "326f992a2f8c691f": "Hold the microphone and talk, turn on hands-free, or type below.",
+  "caf8b33e109b2515": "Release to send",
+  "105e35580ac823a7": "Hold to talk",
+  "14818d2fc29aa0d3": "Hands-free",
+  "daee787cd1d60752": "Mute {name}",
+  "06624c66400c6f0f": "Unmute {name}"
 }

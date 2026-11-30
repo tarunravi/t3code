@@ -13316,6 +13316,15 @@
   "a737bf00b83219f7": "{name} é o bot principal",
   "4b4714345eda052a": "Tornar {name} o bot principal",
   "f2ff336e6fc89c8d": "Modo de voz de {name}",
-  "bc05ea4b9fb5332b": "Toque no microfone do editor e fale, ou digite abaixo.",
-  "37b84080ae64546b": "Mostrar chat"
+  "37b84080ae64546b": "Mostrar chat",
+  "f09eef7d73da2dca": "Falando",
+  "5e44c7d8ebe5db83": "Ouvindo você",
+  "162090ad2816b144": "Escutando você",
+  "f9ff402478475da5": "Você: {text}",
+  "326f992a2f8c691f": "Segure o microfone e fale, ative o modo mãos livres ou digite abaixo.",
+  "caf8b33e109b2515": "Solte para enviar",
+  "105e35580ac823a7": "Segure para falar",
+  "14818d2fc29aa0d3": "Mãos livres",
+  "daee787cd1d60752": "Silenciar {name}",
+  "06624c66400c6f0f": "Ativar som de {name}"
 }
