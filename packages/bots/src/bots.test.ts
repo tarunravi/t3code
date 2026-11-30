@@ -234,6 +234,10 @@ describe("bot seam", () => {
       kind: "transcribe",
       handle: "lumi",
     });
+    assert.deepStrictEqual(parseBotHttpPath("/api/bots/lumi/avatar-error"), {
+      kind: "avatar-error",
+      handle: "lumi",
+    });
     assert.isNull(parseBotHttpPath("/api/bots/Not%20A%20Handle"));
   });
 });

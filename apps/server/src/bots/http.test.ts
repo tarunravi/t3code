@@ -200,3 +200,18 @@ it.live("patches a seeded bot's shape and colour, and null goes back to its own 
     assert.strictEqual((yield* request("/api/bots/kai", patch({ shape: 3 }))).status, 400);
   }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
 );
+
+it.live(
+  "serves a seeded bot's bundled model and takes its avatar failure report with read scope",
+  () =>
+    Effect.gen(function* () {
+      const request = yield* serveBots([AuthOrchestrationReadScope]);
+      const model = yield* request("/api/bots/lumi/avatar/model/model3.json");
+      assert.strictEqual(model.status, 200);
+      const report = post({ stage: "model", message: "WebGL unsupported" });
+      assert.strictEqual((yield* request("/api/bots/lumi/avatar-error", report)).status, 204);
+      assert.strictEqual((yield* request("/api/bots/lumi/avatar-error")).status, 405);
+      const none = yield* serveBots([]);
+      assert.strictEqual((yield* none("/api/bots/lumi/avatar-error", report)).status, 401);
+    }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
+);

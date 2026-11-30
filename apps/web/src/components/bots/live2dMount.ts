@@ -95,22 +95,52 @@ function faceCentreX(model: Live2DModelLike): number | null {
 /** Fetches a protected asset, e.g. with the desktop bearer token that tags cannot send. */
 export type AssetFetch = (url: string) => Promise<Response>;
 
-function loadScript(src: string, fetchAsset: AssetFetch | undefined): Promise<boolean> {
+/** Where a mount failed and why, so the cause reaches a log instead of only a placeholder. */
+export interface Live2DFailure {
+  readonly stage: "core" | "model";
+  readonly message: string;
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return typeof error === "string" ? error : String(error);
+}
+
+/** Resolves null once Cubism Core is ready, or the reason it is not. */
+function loadScript(src: string, fetchAsset: AssetFetch | undefined): Promise<string | null> {
   const runtime = globalThis as { Live2DCubismCore?: unknown };
-  if (runtime.Live2DCubismCore !== undefined) return Promise.resolve(true);
+  if (runtime.Live2DCubismCore !== undefined) return Promise.resolve(null);
   if (fetchAsset !== undefined) {
     return (async () => {
       try {
         const response = await fetchAsset(src);
-        if (!response.ok) return false;
+        if (!response.ok) return `${src}: ${response.status} ${response.statusText}`;
         // The fetched source runs inline: the desktop CSP allows inline scripts, not blob: ones.
+        // An inline script reports its own errors to window, not to appendChild.
+        let scriptError: string | null = null;
+        const onError = (event: ErrorEvent) => {
+          scriptError = event.message;
+        };
+        const onViolation = (event: SecurityPolicyViolationEvent) => {
+          scriptError = `blocked by the content security policy (${event.violatedDirective})`;
+        };
+        globalThis.addEventListener("error", onError);
+        document.addEventListener("securitypolicyviolation", onViolation);
         const script = document.createElement("script");
         script.textContent = await response.text();
         script.dataset.t3CubismCore = "1";
-        document.head.appendChild(script);
-        return runtime.Live2DCubismCore !== undefined;
-      } catch {
-        return false;
+        try {
+          document.head.appendChild(script);
+        } finally {
+          globalThis.removeEventListener("error", onError);
+          document.removeEventListener("securitypolicyviolation", onViolation);
+        }
+        if (runtime.Live2DCubismCore !== undefined) return null;
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- diagnostic for the server log
+        return `Cubism Core did not start: ${scriptError ?? "Live2DCubismCore is undefined"}`;
+      } catch (error) {
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- diagnostic for the server log
+        return `Cubism Core did not load: ${errorMessage(error)}`;
       }
     })();
   }
@@ -119,8 +149,13 @@ function loadScript(src: string, fetchAsset: AssetFetch | undefined): Promise<bo
     script.src = src;
     script.async = true;
     script.dataset.t3CubismCore = "1";
-    script.onload = () => resolve(runtime.Live2DCubismCore !== undefined);
-    script.onerror = () => resolve(false);
+    script.onload = () =>
+      resolve(
+        runtime.Live2DCubismCore !== undefined
+          ? null
+          : "Cubism Core did not start: Live2DCubismCore is undefined",
+      );
+    script.onerror = () => resolve(`${src}: the script failed to load`);
     document.head.appendChild(script);
   });
 }
@@ -177,9 +212,15 @@ export async function mountLive2D(input: {
   readonly fetchCoreScript?: AssetFetch | undefined;
   /** Set when the model and its files need an authenticated fetch. */
   readonly fetchModelFile?: AssetFetch | undefined;
+  /** Hears why the mount gave up, so the caller can log the real cause. */
+  readonly onFailure?: ((failure: Live2DFailure) => void) | undefined;
 }): Promise<Live2DHandle | null> {
-  const coreReady = await loadScript(input.coreScriptUrl, input.fetchCoreScript);
-  if (!coreReady) return null;
+  const coreFailure = await loadScript(input.coreScriptUrl, input.fetchCoreScript);
+  if (coreFailure !== null) {
+    console.warn("The bot avatar could not load; keeping the placeholder.", coreFailure);
+    input.onFailure?.({ stage: "core", message: coreFailure });
+    return null;
+  }
   const objectUrls: string[] = [];
   const revokeObjectUrls = () => {
     for (const objectUrl of objectUrls.splice(0)) URL.revokeObjectURL(objectUrl);
@@ -188,6 +229,10 @@ export async function mountLive2D(input: {
     // Real imports so Vite bundles them. A bare specifier hidden behind
     // `@vite-ignore` never resolves in the browser, so the model never loaded.
     const pixi = await import("pixi.js");
+    // Pixi compiles shader uniform sync with `new Function`, which the desktop CSP forbids
+    // (no 'unsafe-eval'), so the renderer threw before the model was ever fetched.
+    const { install: installWithoutEval } = await import("@pixi/unsafe-eval");
+    installWithoutEval(pixi);
     const runtime = globalThis as { PIXI?: unknown };
     runtime.PIXI = pixi;
     const { Live2DModel } = await import("pixi-live2d-display/cubism4");
@@ -264,6 +309,7 @@ export async function mountLive2D(input: {
   } catch (error) {
     revokeObjectUrls();
     console.warn("The bot avatar could not load; keeping the placeholder.", error);
+    input.onFailure?.({ stage: "model", message: errorMessage(error) });
     return null;
   }
 }

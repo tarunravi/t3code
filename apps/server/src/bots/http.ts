@@ -93,7 +93,12 @@ const handle = Effect.gen(function* () {
   if (route.kind === "bot") {
     return yield* HttpServerResponse.json({ bot: presentBot(bot) }, { headers: NO_STORE });
   }
-  if (route.kind === "threads" || route.kind === "speech" || route.kind === "transcribe") {
+  if (
+    route.kind === "threads" ||
+    route.kind === "speech" ||
+    route.kind === "transcribe" ||
+    route.kind === "avatar-error"
+  ) {
     return HttpServerResponse.text("Use POST.", {
       status: 405,
       headers: NO_STORE,
@@ -266,6 +271,34 @@ const listen = Effect.fn("BotHttp.listen")(
   Effect.catchTags({ BotVoiceError: voiceFailure }),
 );
 
+const MAX_AVATAR_ERROR_CHARS = 2000;
+
+/**
+ * `POST /api/bots/<handle>/avatar-error` with `{ stage, message }` records why the renderer
+ * kept the placeholder face. The desktop renderer's console is not saved, so this is the only
+ * place a packaged app's Live2D failure shows up.
+ */
+const reportAvatarError = Effect.fn("BotHttp.reportAvatarError")(function* (
+  bot: BotStore.StoredBot,
+  request: HttpServerRequest.HttpServerRequest,
+) {
+  const body = yield* request.json.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(16 * 1024)),
+    Effect.orElseSucceed(() => undefined),
+  );
+  const field = (name: string) => {
+    const value =
+      typeof body === "object" && body !== null ? (body as Record<string, unknown>)[name] : null;
+    return typeof value === "string" ? value.slice(0, MAX_AVATAR_ERROR_CHARS) : null;
+  };
+  yield* Effect.logWarning("The bot avatar could not load in the renderer.", {
+    bot: bot.handle,
+    stage: field("stage") ?? "unknown",
+    message: field("message") ?? "no message",
+  });
+  return HttpServerResponse.empty({ status: 204, headers: NO_STORE });
+});
+
 /**
  * `POST /api/bots/<handle>/threads` starts another thread for that bot;
  * `/speech` and `/transcribe` are the bot's voice.
@@ -274,12 +307,20 @@ const createThread = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
-  if (session._tag === "None" || !session.value.scopes.includes(AuthOrchestrationOperateScope)) {
-    return unauthorized;
-  }
   const url = request.url.startsWith("/") ? request.url : new URL(request.url).pathname;
   const route = parseBotHttpPath(url.split("?", 1)[0] ?? url);
-  if (route?.kind !== "threads" && route?.kind !== "speech" && route?.kind !== "transcribe") {
+  // Reporting an avatar failure needs only the read scope that loading the avatar needs.
+  const scope =
+    route?.kind === "avatar-error" ? AuthOrchestrationReadScope : AuthOrchestrationOperateScope;
+  if (session._tag === "None" || !session.value.scopes.includes(scope)) {
+    return unauthorized;
+  }
+  if (
+    route?.kind !== "threads" &&
+    route?.kind !== "speech" &&
+    route?.kind !== "transcribe" &&
+    route?.kind !== "avatar-error"
+  ) {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
   yield* BotRuntime.ensureSeededBots();
@@ -288,6 +329,7 @@ const createThread = Effect.gen(function* () {
   if (bot === null) return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   if (route.kind === "speech") return yield* speak(bot, request);
   if (route.kind === "transcribe") return yield* listen(bot, request);
+  if (route.kind === "avatar-error") return yield* reportAvatarError(bot, request);
   const threadId = yield* BotRuntime.createBotThread(bot);
   return yield* HttpServerResponse.json({ threadId }, { status: 201, headers: NO_STORE });
 });

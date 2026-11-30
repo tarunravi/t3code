@@ -5,7 +5,8 @@ export type BotHttpRoute =
   | { readonly kind: "mcp"; readonly handle: string }
   | { readonly kind: "threads"; readonly handle: string }
   | { readonly kind: "speech"; readonly handle: string }
-  | { readonly kind: "transcribe"; readonly handle: string };
+  | { readonly kind: "transcribe"; readonly handle: string }
+  | { readonly kind: "avatar-error"; readonly handle: string };
 
 const HANDLE = /^[a-z0-9][a-z0-9-_]{0,31}$/;
 
@@ -36,9 +37,9 @@ export function parseBotHttpPath(pathname: string): BotHttpRoute | null {
   }
   const mcp = /^\/api\/bots\/([^/]+)\/mcp$/u.exec(path);
   if (mcp?.[1] !== undefined && HANDLE.test(mcp[1])) return { kind: "mcp", handle: mcp[1] };
-  const action = /^\/api\/bots\/([^/]+)\/(threads|speech|transcribe)$/u.exec(path);
+  const action = /^\/api\/bots\/([^/]+)\/(threads|speech|transcribe|avatar-error)$/u.exec(path);
   if (action?.[1] !== undefined && HANDLE.test(action[1])) {
-    const kind = action[2] as "threads" | "speech" | "transcribe";
+    const kind = action[2] as "threads" | "speech" | "transcribe" | "avatar-error";
     return { kind, handle: action[1] };
   }
   return null;

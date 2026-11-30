@@ -9,7 +9,24 @@ import {
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
 import type { BotCard } from "./botRegistry.ts";
-import { mountLive2D, type Live2DHandle, type MouthFrame } from "./live2dMount.ts";
+import {
+  mountLive2D,
+  type Live2DFailure,
+  type Live2DHandle,
+  type MouthFrame,
+} from "./live2dMount.ts";
+
+/** Sends a mount failure to the server log; the desktop renderer's console is not kept anywhere. */
+function reportAvatarFailure(handle: string, failure: Live2DFailure) {
+  void fetchPrimaryEnvironment(
+    resolvePrimaryEnvironmentHttpUrl(`/api/bots/${handle}/avatar-error`),
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(failure),
+    },
+  ).catch(() => undefined);
+}
 
 /**
  * A bot's Live2D model, or a plain face until Cubism Core and the model load.
@@ -55,6 +72,9 @@ export function BotAvatar(props: {
       maxFps,
       fetchCoreScript: authenticatedFetch(coreScriptUrl),
       fetchModelFile: authenticatedFetch(modelUrl),
+      onFailure: (failure) => {
+        if (!cancelled) reportAvatarFailure(botHandle, failure);
+      },
     }).then((handle) => {
       if (cancelled || handle === null) {
         handle?.destroy();
