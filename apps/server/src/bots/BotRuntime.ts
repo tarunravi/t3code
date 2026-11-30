@@ -190,6 +190,39 @@ export const ensureMainThread = Effect.fn("BotRuntime.ensureMainThread")(functio
   return yield* ensureBotThread(yield* ensureMainBot());
 });
 
+/**
+ * Starts another thread for a bot, in the bot's project and on its model. The
+ * bot's own thread is created first when it is missing.
+ */
+export const createBotThread = Effect.fn("BotRuntime.createBotThread")(function* (
+  bot: BotStore.StoredBot,
+) {
+  const mainThreadId = yield* ensureBotThread(bot);
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const settingsService = yield* ServerSettings.ServerSettingsService;
+  const mainThread = yield* orchestrator.findThread(mainThreadId);
+  if (mainThread === null) return yield* Effect.die(`${bot.name}'s thread is missing.`);
+  const settings = yield* settingsService.getSettings;
+  const stamp = yield* Clock.currentTimeMillis;
+  const threadId = ThreadId.make(`bot-thread:${bot.id}:${stamp}`);
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`bot-thread:${bot.id}:${stamp}`),
+    threadId,
+    projectId: mainThread.projectId,
+    title: `${bot.name} chat`,
+    managedByBotId: bot.id,
+    modelSelection: yield* botModelSelection(bot, settings),
+    runtimeMode: settings.defaultRuntimeMode,
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "server",
+  });
+  return threadId;
+});
+
 /** Seeds every bot and gives each its own thread. One bot failing does not stop the rest. */
 export const ensureSeededThreads = Effect.fn("BotRuntime.ensureSeededThreads")(function* () {
   const bots = yield* ensureSeededBots();
@@ -215,6 +248,11 @@ export const updateBotSettings = Effect.fn("BotRuntime.updateBotSettings")(funct
   const store = yield* BotStore.BotStore;
   const updated = yield* store.update(bot.id, patch);
   if (updated === null) return null;
+  if (patch.main === true) {
+    for (const other of yield* store.list()) {
+      if (other.id !== bot.id && other.main) yield* store.update(other.id, { main: false });
+    }
+  }
   const preferred = patch.preferredModel;
   if (preferred !== undefined && preferred !== null) {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

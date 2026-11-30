@@ -213,6 +213,10 @@ describe("bot seam", () => {
     assert.isNull(parseBotHttpPath("/api/bots/lumi/avatar/core.html"));
     assert.deepStrictEqual(parseBotHttpPath("/api/bots/lumi/mcp"), { kind: "mcp", handle: "lumi" });
     assert.deepStrictEqual(parseBotHttpPath("/api/bots/kai"), { kind: "bot", handle: "kai" });
+    assert.deepStrictEqual(parseBotHttpPath("/api/bots/kai/threads"), {
+      kind: "threads",
+      handle: "kai",
+    });
     assert.isNull(parseBotHttpPath("/api/bots/Not%20A%20Handle"));
   });
 });
@@ -266,5 +270,10 @@ describe("bot settings patch", () => {
     assert.isFalse(parseBotSettingsPatch({ modelPath: "../../secrets" }).ok);
     assert.isFalse(parseBotSettingsPatch({ modelPath: "/etc/passwd" }).ok);
     assert.isFalse(parseBotSettingsPatch([]).ok);
+    assert.deepStrictEqual(parseBotSettingsPatch({ main: true }), {
+      ok: true,
+      patch: { main: true },
+    });
+    assert.isFalse(parseBotSettingsPatch({ main: false }).ok);
   });
 });

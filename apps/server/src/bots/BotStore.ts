@@ -90,6 +90,7 @@ export class BotStore extends Context.Service<
           | "preferredModel"
           | "dailyTokenCap"
           | "modelPath"
+          | "main"
         >
       >,
     ) => Effect.Effect<StoredBot | null, BotStoreError>;
@@ -206,6 +207,7 @@ const make = Effect.gen(function* () {
         | "preferredModel"
         | "dailyTokenCap"
         | "modelPath"
+        | "main"
       >
     >,
   ) {

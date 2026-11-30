@@ -13118,5 +13118,14 @@
   "5bf6efee457c1b5b": "Instance du fournisseur",
   "81bddfd460705bf9": "Limite quotidienne de jetons",
   "d35dc6b3aa0aebd2": "Aucune limite",
-  "477afddef551719f": "Chemin du modèle d’avatar"
+  "477afddef551719f": "Chemin du modèle d’avatar",
+  "231d1b35284eabe7": "Mode vocal",
+  "085f3d64c434cafd": "Bots",
+  "3cd0337d52f98f3d": "Nouveau fil avec {name}",
+  "045741aa62df51f8": "Tous",
+  "a737bf00b83219f7": "{name} est le bot principal",
+  "4b4714345eda052a": "Faire de {name} le bot principal",
+  "f2ff336e6fc89c8d": "Mode vocal de {name}",
+  "bc05ea4b9fb5332b": "Appuie sur le micro de la zone de saisie et parle, ou écris ci-dessous.",
+  "37b84080ae64546b": "Afficher le chat"
 }
