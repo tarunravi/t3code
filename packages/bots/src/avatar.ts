@@ -57,7 +57,8 @@ export function isAvatarExpression(value: string): value is AvatarExpression {
   return (AVATAR_EXPRESSIONS as readonly string[]).includes(value);
 }
 
-function live(activity: ThreadActivity): boolean {
+/** Whether the thread's turn is still running, so its replies are not final yet. */
+export function activityIsLive(activity: ThreadActivity): boolean {
   return (
     (activity.activityRunStatus !== null && LIVE.has(activity.activityRunStatus)) ||
     LIVE.has(activity.status)
@@ -70,12 +71,12 @@ export function characterFromActivity(activity: ThreadActivity, nowMs: number): 
   if (
     activity.assistantFinishedAtMs !== null &&
     nowMs - activity.assistantFinishedAtMs <= HAPPY_WINDOW_MS &&
-    !live(activity)
+    !activityIsLive(activity)
   ) {
     return "speaking";
   }
   if (
-    live(activity) ||
+    activityIsLive(activity) ||
     (activity.pendingRequestKind !== null && APPROVAL_KINDS.has(activity.pendingRequestKind))
   ) {
     return "thinking";

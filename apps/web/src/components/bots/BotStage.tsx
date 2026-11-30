@@ -1,4 +1,5 @@
-import { poseForActivity } from "@t3tools/bots/avatar";
+import { activityIsLive, poseForActivity } from "@t3tools/bots/avatar";
+import { plainText } from "@t3tools/bots/voice";
 import type { OrchestrationV2ThreadShell, ScopedThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useGT } from "gt-react";
@@ -17,11 +18,13 @@ import { transcribeClip, VoiceInput, type MicState } from "./botVoiceInput.ts";
 
 /** Longest caption under the avatar. The full reply is in the chat. */
 const CAPTION_CHARS = 280;
-/** A reply older than this when voice mode sees it is history, not something to say. */
-const FRESH_REPLY_MS = 15_000;
+/** A reply older than this when its turn settles is history, not something to say. */
+const FRESH_REPLY_MS = 30_000;
+/** Wait after a turn settles before speaking its last reply. */
+const SETTLE_MS = 700;
 
 function caption(text: string): string {
-  const flat = text.replace(/\s+/gu, " ").trim();
+  const flat = plainText(text);
   return flat.length <= CAPTION_CHARS ? flat : `${flat.slice(0, CAPTION_CHARS - 1)}…`;
 }
 
@@ -81,32 +84,49 @@ export function BotStage(props: {
   }
 
   const botHandle = bot?.handle ?? null;
+  // Mid-turn progress notes are assistant messages too; only the last one,
+  // once the turn has settled, is the reply worth saying.
+  const turnLive = activityIsLive(activityOf(props.thread));
   const replyId = latest?.id ?? null;
   const replyText = latest?.text ?? "";
   const replyAt = latest?.at ?? null;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads each new finished reply aloud once
   useEffect(() => {
-    if (!active || !speakReplies || botHandle === null || replyId === null || replyAt === null) {
+    if (
+      !active ||
+      !speakReplies ||
+      turnLive ||
+      botHandle === null ||
+      replyId === null ||
+      replyAt === null
+    ) {
       return;
     }
     // oxlint-disable-next-line react/purity -- runs in the effect, not during render
     if (spokenRef.current.has(replyId) || replyAt < Date.now() - FRESH_REPLY_MS) return;
-    spokenRef.current.add(replyId);
-    // Fetch now, play after the line before it, so a progress note and the answer both finish.
-    const clip = fetchSpeech(botHandle, replyText);
-    queueRef.current = queueRef.current.then(async () => {
-      const ready = await clip;
-      if (ready === null || !speakingAllowedRef.current) return;
-      const started = await playSpeech(ready);
-      if (started === null) return;
-      setPlayback(started);
-      await started.finished;
-      setPlayback((current) => (current === started ? null : current));
-    });
+    // A beat after the turn settles, so a reply landing just after the status
+    // replaces a progress note instead of both being read.
+    const timer = setTimeout(() => {
+      if (spokenRef.current.has(replyId)) return;
+      spokenRef.current.add(replyId);
+      // Fetch now, play after any line still playing, so replies never cut each other off.
+      const clip = fetchSpeech(botHandle, replyText);
+      queueRef.current = queueRef.current.then(async () => {
+        const ready = await clip;
+        if (ready === null || !speakingAllowedRef.current) return;
+        const started = await playSpeech(ready);
+        if (started === null) return;
+        setPlayback(started);
+        await started.finished;
+        setPlayback((current) => (current === started ? null : current));
+      });
+    }, SETTLE_MS);
+    return () => clearTimeout(timer);
   }, [
     active,
     speakReplies,
+    turnLive,
     botHandle,
     replyId,
     replyText,

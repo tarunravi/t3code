@@ -1,4 +1,10 @@
-import { charAt, mouthShapeFor, type SpeechTimestamps } from "@t3tools/bots/voice";
+import {
+  VOWEL_VISEMES,
+  visemeShapeAt,
+  visemeTrack,
+  type SpeechTimestamps,
+  type VowelViseme,
+} from "@t3tools/bots/voice";
 
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
@@ -97,8 +103,8 @@ export interface SpeechPlayback {
 
 /**
  * Plays a clip and drives the mouth from it: how wide from the audio's
- * loudness, what shape from the letter the TTS timings say is being spoken.
- * Visemes from text timings, not phonemes from the audio.
+ * loudness, which of the rig's A/I/U/E/O shapes from phonemes estimated off
+ * the TTS character timings. Text-timed visemes, not phonemes from the audio.
  */
 export async function playSpeech(clip: SpeechClip): Promise<SpeechPlayback | null> {
   const audio = unlockAudio();
@@ -110,12 +116,15 @@ export async function playSpeech(clip: SpeechClip): Promise<SpeechPlayback | nul
     return null;
   }
   const envelope = loudnessEnvelope(buffer);
+  const timestamps = clip.timestamps;
+  const track = timestamps === null ? null : visemeTrack(timestamps.chars);
   const source = audio.createBufferSource();
   source.buffer = buffer;
   source.connect(audio.destination);
   const startedAt = audio.currentTime;
   let open = 0;
   let form = 0;
+  const vowels: Record<VowelViseme, number> = { A: 0, I: 0, U: 0, E: 0, O: 0 };
   let playing = true;
   const finished = new Promise<void>((resolve) => {
     source.addEventListener("ended", () => {
@@ -128,14 +137,19 @@ export async function playSpeech(clip: SpeechClip): Promise<SpeechPlayback | nul
     mouth: () => {
       if (!playing) return null;
       const seconds = audio.currentTime - startedAt;
-      const shape = mouthShapeFor(
-        clip.timestamps === null ? null : charAt(clip.timestamps, seconds),
-      );
+      const shape =
+        timestamps === null || track === null
+          ? { vowel: "A" as const, openScale: 0.8, form: 0.1 }
+          : visemeShapeAt(track, timestamps, seconds);
       const level = envelope[Math.floor(seconds * ENVELOPE_RATE)] ?? 0;
       const target = level * shape.openScale;
       open += (target - open) * (target > open ? ATTACK : RELEASE);
       form += (shape.form - form) * 0.35;
-      return { open, form };
+      for (const vowel of VOWEL_VISEMES) {
+        const goal = shape.vowel === vowel ? Math.min(1, level * 1.2) : 0;
+        vowels[vowel] += (goal - vowels[vowel]) * (goal > vowels[vowel] ? ATTACK : RELEASE);
+      }
+      return { open, form, vowels: { ...vowels } };
     },
     stop: () => {
       if (!playing) return;

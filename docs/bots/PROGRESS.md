@@ -98,3 +98,7 @@ Voice mode now speaks and listens. Forge's app talks to xAI's realtime speech-to
 Bot thread shells now carry `latestVisibleMessage` (280 characters, bot thread ids only), read in SQL for the shell snapshot and the single-thread shell, so the avatar's speaking pose fires. Other threads keep message bodies out of shells as before.
 
 Voice mode also hides the thread details card and the timeline minimap, and the avatar is framed on the face drawables (psd2live's PartFace and PartHead), which centres Kai.
+
+## 2026-11-30T01:10:00Z - final reply only, plain captions, vowel lip sync
+
+Voice mode speaks only a turn's last assistant message, 700 ms after the thread stops being live (`activityIsLive` from `@t3tools/bots/avatar`), so progress notes are not read; tested live with one note on Lumi and two on Kai, one clip each. Captions use `plainText` from `@t3tools/bots/voice`, the same stripping speech uses. xAI TTS has no viseme output, so `visemeTrack` estimates A/I/U/E/O, closed and consonant per letter from spelling, and the mouth drives `ParamA`..`ParamO` with the loudness envelope. Both rigs carry those parameters; Lumi's shapes are distinct, Kai's are subtle on their own and show mainly through `ParamMouthOpenY`.
