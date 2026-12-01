@@ -668,6 +668,22 @@ describe("compaction before a queued send", () => {
     expect(remaining()).toEqual([]);
   });
 
+  it("delivers the user's account pick with the message, not with its /compact", async () => {
+    setOperateGrant("secondary", true);
+    const queued = message({
+      compactBeforeSend: true,
+      dispatchMode: "queue",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex_work"), model: "gpt-6.2" },
+      explicitAccount: true,
+    });
+    await state.manager.enqueue(queued);
+    state.start.mockResolvedValue(AsyncResult.success({}));
+    await runDrain();
+    const [compact, sent] = state.start.mock.calls.map(([call]) => call.input);
+    expect(compact).not.toHaveProperty("explicitAccount");
+    expect(sent).toMatchObject({ commandId: "command", explicitAccount: true });
+  });
+
   it("holds the message when its /compact cannot be sent", async () => {
     setOperateGrant("secondary", true);
     const queued = message({ compactBeforeSend: true, dispatchMode: "queue" });

@@ -20,6 +20,7 @@ import { act, render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
+  config: null as unknown as Atom.Writable<unknown>,
   providerAuthQuery: null as unknown,
   providerAuth: null as ProviderAuthState | null,
   settings: null as unknown as UnifiedSettings,
@@ -45,7 +46,8 @@ vi.mock(import("../../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const providers = Atom.make<ReadonlyArray<ServerProvider>>([]).pipe(Atom.keepAlive);
   state.providers = providers;
-  const config = Atom.make(null);
+  const config = Atom.make<unknown>(null).pipe(Atom.keepAlive);
+  state.config = config;
   const providerAuth = Atom.make(null);
   state.providerAuthQuery = providerAuth;
   const commandLabels = {
@@ -247,8 +249,17 @@ async function setup() {
   state.updateProvider.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.uninstall.mockReset().mockResolvedValue(AsyncResult.success({}));
   state.acceptUrlAuth.mockReset().mockResolvedValue(AsyncResult.success({ accepted: true }));
+  await setCapabilities(null);
   await setProviders([]);
 }
+
+const setCapabilities = (capabilities: Record<string, boolean> | null) =>
+  act(async () =>
+    appAtomRegistry.set(
+      state.config,
+      capabilities === null ? null : { environment: { capabilities } },
+    ),
+  );
 
 describe("EnvironmentProviderSettings routing", () => {
   it("does not substitute another account when the requested instance was removed", async () => {
@@ -490,7 +501,8 @@ describe("EnvironmentProviderSettings account email", () => {
     const email = "developer@example.com";
     await setProviders([{ ...provider(), auth: { status: "authenticated", email } }]);
     await using _screen = await render(panel({ targetInstanceId: codexId }));
-    const toggle = page.getByRole("button", { name: "Toggle account email visibility" });
+    // The instance's own email; Codex's Accounts list shows the same account below it.
+    const toggle = page.getByRole("button", { name: "Toggle account email visibility" }).first();
     const button = toggle.element() as HTMLButtonElement;
 
     await act(() => button.click());
@@ -593,6 +605,71 @@ describe("EnvironmentProviderSettings instance removal", () => {
         instanceId: customId,
       }),
     );
+  });
+});
+
+describe("EnvironmentProviderSettings account pooling", () => {
+  const codex = ProviderDriverKind.make("codex");
+  const codexAccounts = [
+    { ...provider(), auth: { status: "authenticated" as const } },
+    { ...provider(), instanceId: customId, displayName: "ChatGPT - Work" },
+  ];
+  const withWorkAccount = (extra: Partial<UnifiedSettings> = {}) => ({
+    ...DEFAULT_UNIFIED_SETTINGS,
+    providerInstances: { [customId]: { driver: codex, enabled: true } },
+    ...extra,
+  });
+
+  it("turns Codex pooling on from its off default", async () => {
+    await setup();
+    await setCapabilities({ modelAccounts: true, accountPools: true });
+    state.settings = withWorkAccount();
+    await setProviders(codexAccounts);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+
+    const toggle = page.getByRole("switch", { name: "Pool Codex accounts" });
+    await expect.element(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    expect(state.updateSettings).toHaveBeenCalledWith({ accountPools: { codex: true } });
+  });
+
+  it("shows no pooling or Codex billing on servers that do not know accountPools", async () => {
+    await setup();
+    await setCapabilities({ modelAccounts: true });
+    state.settings = withWorkAccount();
+    await setProviders(codexAccounts);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+
+    await expect.element(page.getByRole("button", { name: "Remove ChatGPT - Work" })).toBeVisible();
+    await expect.element(page.getByText("Billed from")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("switch", { name: "Pool Codex accounts" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("clears a removed account's model pins only once the removal is confirmed", async () => {
+    await setup();
+    await setCapabilities({ modelAccounts: true, accountPools: true });
+    state.settings = withWorkAccount({ modelAccounts: { [codex]: { chosen: customId } } });
+    await setProviders(codexAccounts);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+
+    const remove = page.getByRole("button", { name: "Remove ChatGPT - Work" });
+    await userEvent.click(remove);
+    await vi.waitFor(() => expect(state.confirm).toHaveBeenCalledOnce());
+    expect(state.updateSettings).not.toHaveBeenCalled();
+
+    state.confirm.mockResolvedValue(true);
+    await userEvent.click(remove);
+    await vi.waitFor(() =>
+      expect(state.updateSettings).toHaveBeenCalledWith({
+        modelAccounts: { codex: { chosen: null } },
+      }),
+    );
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith({
+      operation: "remove",
+      instanceId: customId,
+    });
   });
 });
 

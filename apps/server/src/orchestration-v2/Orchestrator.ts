@@ -20,7 +20,7 @@ import {
   routeCommandModelAccount,
   type ModelAccountSwitch,
 } from "./modelAccountRouting.ts";
-import { ModelAccountPool } from "./ModelAccountPool.ts";
+import { ModelAccountPool, recordPlacement } from "./ModelAccountPool.ts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
@@ -17426,7 +17426,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
         pool: Option.match(modelAccountPool, {
           onNone: () => Effect.succeed(null),
-          onSome: (pool) => Effect.all({ providers: pool.providers, cooldowns: pool.cooldowns }),
+          onSome: (pool) =>
+            Effect.all({
+              providers: pool.providers,
+              cooldowns: pool.cooldowns,
+              reservations: pool.reservations,
+            }),
         }),
       },
     );
@@ -17490,13 +17495,58 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const dispatchWithReceipt = Effect.fnUntraced(function* (
     requestedCommand: OrchestrationV2ServerCommand,
   ) {
-    const { command, switched } =
-      "modelSelection" in requestedCommand && requestedCommand.modelSelection !== undefined
-        ? yield* routeModelAccount(requestedCommand)
-        : { command: requestedCommand, switched: null };
-    const result = yield* dispatchRoutedWithReceipt(command);
+    const routing: { switched: ModelAccountSwitch | null; reserved: boolean } = {
+      switched: null,
+      reserved: false,
+    };
+    const routeAccount = (command: OrchestrationV2ServerCommand) =>
+      routeModelAccount(command).pipe(
+        Effect.map((routed) => {
+          routing.switched = routed.switched;
+          return routed.command;
+        }),
+      );
+    // Routing reads the thread's binding, so it runs under the thread's lock: two turns racing on
+    // one thread cannot each pick an account from the same stale binding. A new thread's
+    // placement also holds the pool's lock until it reserves, so threads started together spread.
+    const route = (command: OrchestrationV2ServerCommand) => {
+      if (!("modelSelection" in command) || command.modelSelection === undefined) {
+        return Effect.succeed(command);
+      }
+      if (
+        Option.isNone(modelAccountPool) ||
+        (command.type !== "thread.create" && command.type !== "delegated_task.request")
+      ) {
+        return routeAccount(command);
+      }
+      const pool = modelAccountPool.value;
+      return pool.withPlacement(
+        routeAccount(command).pipe(
+          Effect.tap((routed) =>
+            "modelSelection" in routed && routed.modelSelection !== undefined
+              ? recordPlacement(pool, requestedCommand.commandId, routed.modelSelection).pipe(
+                  Effect.map((reserved) => {
+                    routing.reserved = reserved;
+                  }),
+                )
+              : Effect.void,
+          ),
+        ),
+      );
+    };
+    const result = yield* dispatchRoutedWithReceipt(requestedCommand, route).pipe(
+      // A replayed or refused command created no thread, so its placement no longer counts.
+      Effect.onExit((exit) =>
+        routing.reserved &&
+        Option.isSome(modelAccountPool) &&
+        (Exit.isFailure(exit) || exit.value.replayed === true)
+          ? modelAccountPool.value.release(requestedCommand.commandId)
+          : Effect.void,
+      ),
+    );
+    const { switched } = routing;
     if (switched !== null && result.replayed !== true) {
-      yield* recordModelAccountSwitch(switched, command.commandId).pipe(
+      yield* recordModelAccountSwitch(switched, requestedCommand.commandId).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("orchestration-v2.model-account-switch.notice-failed", {
             threadId: switched.threadId,
@@ -17510,6 +17560,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const dispatchRoutedWithReceipt = Effect.fnUntraced(function* (
     command: OrchestrationV2ServerCommand,
+    route: (
+      command: OrchestrationV2ServerCommand,
+    ) => Effect.Effect<OrchestrationV2ServerCommand, never, never>,
   ) {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
     // outside the locks its commit takes, so a fork right after a turn starts from that turn.
@@ -17526,9 +17579,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       yield* awaitLaunchWorktree(command.threadId);
     }
+    // Routing keeps the thread id, so the lock it runs under is the routed command's lock too.
     const dispatch = threadDispatch.withLock(
       commandThreadId(command),
-      dispatchWithReceiptEffect(command),
+      route(command).pipe(Effect.flatMap((routed) => dispatchWithReceiptEffect(routed))),
     );
     if (command.type === "thread.create" && command.importedNativeThread !== undefined) {
       // Separate app thread locks cannot serialize the check and write of a shared provider ID.

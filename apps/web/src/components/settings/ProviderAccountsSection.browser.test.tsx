@@ -50,10 +50,30 @@ vi.mock(import("./ProviderWizardAuthenticationStep"), () => ({
   )) as never,
 }));
 
+vi.mock(import("./CodexSetupSection"), () => ({
+  AddManagedCodexAccountDialog: (({
+    onAccountCreated,
+    onClose,
+  }: {
+    readonly onAccountCreated: (instanceId: string, displayName: string) => void;
+    readonly onClose: () => void;
+  }) => (
+    <div role="dialog" aria-label="Managed ChatGPT account">
+      <button type="button" onClick={() => onAccountCreated("codex_new", "ChatGPT - New")}>
+        Create managed account
+      </button>
+      <button type="button" onClick={onClose}>
+        Close managed dialog
+      </button>
+    </div>
+  )) as never,
+}));
+
 import { ProviderAccountsSection } from "./ProviderAccountsSection";
 
 const environmentId = EnvironmentId.make("local");
 const antigravity = ProviderDriverKind.make("antigravity");
+const codex = ProviderDriverKind.make("codex");
 const personal = ProviderInstanceId.make("antigravity");
 const work = ProviderInstanceId.make("antigravity_work");
 
@@ -61,10 +81,11 @@ function account(
   instanceId: ProviderInstanceId,
   displayName: string,
   auth: ServerProvider["auth"],
+  driver = antigravity,
 ): ServerProvider {
   return {
     instanceId,
-    driver: antigravity,
+    driver,
     displayName,
     installed: true,
     enabled: true,
@@ -85,28 +106,54 @@ const providers = [
   account(work, "Antigravity - Work", { status: "unauthenticated" }),
 ];
 
-function renderSection(overrides: { readonly readOnly?: boolean } = {}) {
-  providersAtom.current = Atom.make<ReadonlyArray<ServerProvider> | null>(providers).pipe(
+const codexAccounts = [
+  account(ProviderInstanceId.make("codex"), "Codex", { status: "authenticated" }, codex),
+  account(
+    ProviderInstanceId.make("codex_work"),
+    "ChatGPT - Work",
+    { status: "authenticated" },
+    codex,
+  ),
+];
+
+function renderSection(
+  overrides: {
+    readonly readOnly?: boolean;
+    readonly driver?: ProviderDriverKind;
+    readonly providers?: ReadonlyArray<ServerProvider>;
+    readonly routes?: Readonly<Record<string, ProviderInstanceId>>;
+    readonly pool?: { readonly enabled: boolean } | null;
+  } = {},
+) {
+  const shown = overrides.providers ?? providers;
+  providersAtom.current = Atom.make<ReadonlyArray<ServerProvider> | null>(shown).pipe(
     Atom.keepAlive,
   );
   const onSelect = vi.fn();
   const onRemove = vi.fn();
   const onRouteChange = vi.fn();
+  const onPoolChange = vi.fn();
   return {
     onSelect,
     onRemove,
     onRouteChange,
+    onPoolChange,
     rendered: render(
       <AppAtomRegistryProvider>
         <ProviderAccountsSection
           environmentId={environmentId}
           environmentLabel="This Mac"
-          driver={antigravity}
-          providers={providers}
-          routes={{}}
-          selectedInstanceId={personal}
+          driver={overrides.driver ?? antigravity}
+          providers={shown}
+          routes={overrides.routes ?? {}}
+          selectedInstanceId={shown[0]!.instanceId}
           readOnly={overrides.readOnly ?? false}
           supportsBilling
+          pool={
+            overrides.pool === null
+              ? null
+              : { enabled: overrides.pool?.enabled ?? true, onChange: onPoolChange }
+          }
           onSelect={onSelect}
           onRemove={onRemove}
           onRouteChange={onRouteChange}
@@ -166,6 +213,73 @@ describe("ProviderAccountsSection", () => {
       page.getByRole("button", { name: "Finish signing in to antigravity_side" }),
     );
     expect(onSelect).toHaveBeenCalledWith("antigravity_side");
+  });
+
+  it("turns pooling off, keeping a model set to a specific account", async () => {
+    const { onPoolChange, rendered } = renderSection({
+      routes: { "gemini-4-hydrogen": work },
+      pool: { enabled: false },
+    });
+    await using _screen = await rendered;
+
+    const toggle = page.getByRole("switch", { name: "Pool Antigravity accounts" });
+    await expect.element(toggle).not.toBeChecked();
+    await expect
+      .element(page.getByText(/a new thread runs on the account picked in the model picker/))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("combobox", { name: "Billed from for Gemini Hydrogen" }))
+      .toHaveTextContent("Antigravity - Work");
+
+    await userEvent.click(toggle);
+    expect(onPoolChange).toHaveBeenCalledWith(true);
+  });
+
+  it("explains that pooled Codex threads never move to another account", async () => {
+    const { onPoolChange, rendered } = renderSection({
+      driver: codex,
+      providers: codexAccounts,
+    });
+    await using _screen = await rendered;
+
+    await expect.element(page.getByRole("switch", { name: "Pool Codex accounts" })).toBeChecked();
+    await expect
+      .element(
+        page.getByText(
+          /Codex threads stay on their account when it hits a usage limit, because Codex cannot continue a thread on another account/,
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText(/even when its account hits a usage limit/)).toBeVisible();
+
+    await userEvent.click(page.getByRole("switch", { name: "Pool Codex accounts" }));
+    expect(onPoolChange).toHaveBeenCalledWith(false);
+  });
+
+  it("adds a Codex account through managed setup, then opens it", async () => {
+    persist.mockClear();
+    const { onSelect, rendered } = renderSection({ driver: codex, providers: codexAccounts });
+    await using _screen = await rendered;
+
+    await userEvent.click(page.getByRole("button", { name: "Add account" }));
+    await expect
+      .element(page.getByRole("dialog", { name: "Managed ChatGPT account" }))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Create managed account" }));
+    expect(onSelect).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Close managed dialog" }));
+    expect(onSelect).toHaveBeenCalledWith("codex_new");
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it("hides the pooling switch on servers that ignore it", async () => {
+    const { rendered } = renderSection({ pool: null });
+    await using _screen = await rendered;
+
+    await expect.element(page.getByText("Billed from")).toBeVisible();
+    await expect
+      .element(page.getByRole("switch", { name: "Pool Antigravity accounts" }))
+      .not.toBeInTheDocument();
   });
 
   it("offers no add or remove without permission to change providers", async () => {

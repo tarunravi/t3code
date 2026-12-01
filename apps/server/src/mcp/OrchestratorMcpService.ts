@@ -3139,6 +3139,8 @@ const make = Effect.gen(function* () {
               task: taskPrompt(input),
               ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
+              // A named instance is the caller's account choice; a driver alone still pools.
+              ...(input.target?.providerInstanceId === undefined ? {} : { explicitAccount: true }),
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),

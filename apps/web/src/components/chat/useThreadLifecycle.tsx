@@ -584,6 +584,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
               threadId,
               message: { messageId, role: "user", text, attachments: [] },
               modelSelection: context.selectedModelSelection,
+              ...(context.explicitAccount ? { explicitAccount: true } : {}),
               runtimeMode,
               interactionMode: DEFAULT_INTERACTION_MODE,
               createdAt,

@@ -37,8 +37,8 @@ const threadA = ThreadId.make("thread:a");
 const threadAModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
 const threadBModel = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" };
 
-function composerShowing(selectedModelSelection: typeof threadAModel) {
-  return { getSendContext: () => ({ selectedModelSelection }) } as never;
+function composerShowing(selectedModelSelection: typeof threadAModel, explicitAccount = false) {
+  return { getSendContext: () => ({ selectedModelSelection, explicitAccount }) } as never;
 }
 
 function ResumeButton(props: {
@@ -85,9 +85,30 @@ it("continues on the resumed thread's model after the composer moves to another 
   composerRef.current = composerShowing(threadBModel);
   settingsPersisted.resolve(AsyncResult.success(undefined));
 
-  expect(await startedTurn.promise).toMatchObject({
+  const input = await startedTurn.promise;
+  expect(input).toMatchObject({
     threadId: threadA,
     manualContinuationOfRunId: "run:interrupted",
     modelSelection: threadAModel,
+  });
+  expect(input).not.toHaveProperty("explicitAccount");
+});
+
+it("resumes on an account the user picked, so pooling does not move it back", async () => {
+  const { startedTurn } = setup();
+  const workAccount = { instanceId: ProviderInstanceId.make("codex_work"), model: "gpt-5.5" };
+  const composerRef: ComposerHandleRef = { current: composerShowing(workAccount, true) };
+  await using screen = await render(
+    <ResumeButton
+      composerRef={composerRef}
+      persistSettings={async () => AsyncResult.success(undefined)}
+    />,
+  );
+
+  await screen.getByRole("button", { name: "Resume" }).click();
+
+  expect(await startedTurn.promise).toMatchObject({
+    modelSelection: workAccount,
+    explicitAccount: true,
   });
 });

@@ -10,6 +10,7 @@ import {
   MessageId,
   OrchestrationDispatchCommandError,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -79,6 +80,7 @@ import {
   decodeQueuedThreadMessage,
   encodeQueuedThreadMessage,
   isQueuedThreadCreationSendable,
+  picksThreadAccount,
   resolveThreadOutboxDeliveryAction,
   resolveThreadOutboxDispatchStep,
   resolveThreadOutboxFailureAction,
@@ -347,6 +349,31 @@ describe("thread outbox", () => {
       runtimeMode: selectedMessage.runtimeMode,
       interactionMode: selectedMessage.interactionMode,
     });
+  });
+
+  it("keeps a queued message's account pick and marks only a same-driver account switch", () => {
+    const codex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.2" };
+    const codexWork = { instanceId: ProviderInstanceId.make("codex_work"), model: "gpt-6.2" };
+    const claude = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" };
+    const providers = [
+      { instanceId: codex.instanceId, driver: ProviderDriverKind.make("codex") },
+      { instanceId: codexWork.instanceId, driver: ProviderDriverKind.make("codex") },
+      { instanceId: claude.instanceId, driver: ProviderDriverKind.make("claudeAgent") },
+    ];
+    const thread = { modelSelection: codex };
+    expect(picksThreadAccount(codexWork, thread, providers)).toBe(true);
+    expect(picksThreadAccount(codex, thread, providers)).toBe(false);
+    expect(picksThreadAccount(claude, thread, providers)).toBe(false);
+    expect(picksThreadAccount(undefined, thread, providers)).toBe(false);
+
+    const picked = {
+      ...queuedMessage({ messageId: "message-1", createdAt: "2026-06-08T10:00:01.000Z" }),
+      modelSelection: codexWork,
+      explicitAccount: true,
+    } satisfies QueuedThreadMessage;
+    expect(decodeQueuedThreadMessage(encodeQueuedThreadMessage(picked))).toEqual(picked);
+    const unpicked = { ...picked, explicitAccount: false };
+    expect(decodeQueuedThreadMessage(encodeQueuedThreadMessage(unpicked))).toEqual(unpicked);
   });
 
   it("normalizes queued plan mode against the queued provider, not the current thread", () => {

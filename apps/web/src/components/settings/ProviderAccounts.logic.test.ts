@@ -1,4 +1,5 @@
 import {
+  isAccountPoolEnabled,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -6,7 +7,12 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { newProviderAccount, providerAccounts, routesClearedFor } from "./ProviderAccounts.logic";
+import {
+  accountPoolPatch,
+  newProviderAccount,
+  providerAccounts,
+  routesClearedFor,
+} from "./ProviderAccounts.logic";
 
 const model = (slug: string, name: string): ServerProviderModel => ({
   slug,
@@ -82,11 +88,35 @@ describe("providerAccounts", () => {
         isDefault: false,
       },
     ]);
-    expect(models).toEqual([
-      { slug: "gemini-4-neon", name: "Gemini Neon", instanceId: null },
-      { slug: "gemini-4-hydrogen", name: "Gemini Hydrogen", instanceId: work.instanceId },
-      { slug: "gemini-4-argon", name: "Gemini Argon", instanceId: null },
+    expect(
+      models.map((entry) => [
+        entry.slug,
+        entry.name,
+        entry.instanceId,
+        entry.accounts.map((account) => account.instanceId),
+      ]),
+    ).toEqual([
+      ["gemini-4-neon", "Gemini Neon", null, [personal.instanceId]],
+      [
+        "gemini-4-hydrogen",
+        "Gemini Hydrogen",
+        work.instanceId,
+        [personal.instanceId, work.instanceId],
+      ],
+      ["gemini-4-argon", "Gemini Argon", null, [work.instanceId]],
     ]);
+  });
+
+  it("offers a model only the accounts whose catalog lists it, keeping its current pin", () => {
+    const { models } = providerAccounts(antigravity, [personal, work], {
+      "gemini-4-neon": work.instanceId,
+    });
+    expect(
+      models.find((entry) => entry.slug === "gemini-4-neon")?.accounts.map((a) => a.instanceId),
+    ).toEqual([personal.instanceId, work.instanceId]);
+    expect(
+      models.find((entry) => entry.slug === "gemini-4-argon")?.accounts.map((a) => a.instanceId),
+    ).toEqual([work.instanceId]);
   });
 
   it("tells apart accounts whose instances share a name", () => {
@@ -107,7 +137,12 @@ describe("providerAccounts", () => {
       "gemini-4-neon": ProviderInstanceId.make("removed"),
     });
     expect(models.slice(-1)).toEqual([
-      { slug: "gemini-4-carbon", name: "gemini-4-carbon", instanceId: personal.instanceId },
+      {
+        slug: "gemini-4-carbon",
+        name: "gemini-4-carbon",
+        instanceId: personal.instanceId,
+        accounts: [expect.objectContaining({ instanceId: personal.instanceId })],
+      },
     ]);
     expect(models.find((entry) => entry.slug === "gemini-4-neon")?.instanceId).toBeNull();
   });
@@ -145,5 +180,28 @@ describe("routesClearedFor", () => {
       "gemini-4-flash": null,
     });
     expect(routesClearedFor(routes, ProviderInstanceId.make("antigravity_side"))).toEqual({});
+  });
+});
+
+describe("accountPoolPatch", () => {
+  const cursor = ProviderDriverKind.make("cursor");
+  const codex = ProviderDriverKind.make("codex");
+
+  it("stores only a departure from the driver's default, and null to return to it", () => {
+    expect(accountPoolPatch(cursor, false)).toEqual({ cursor: false });
+    expect(accountPoolPatch(cursor, true)).toEqual({ cursor: null });
+    expect(accountPoolPatch(codex, true)).toEqual({ codex: true });
+    expect(accountPoolPatch(codex, false)).toEqual({ codex: null });
+  });
+
+  it("round-trips through the effective setting", () => {
+    for (const driver of [cursor, codex]) {
+      for (const enabled of [true, false]) {
+        const accountPools = Object.fromEntries(
+          Object.entries(accountPoolPatch(driver, enabled)).filter(([, value]) => value !== null),
+        ) as Record<ProviderDriverKind, boolean>;
+        expect(isAccountPoolEnabled({ accountPools }, driver)).toBe(enabled);
+      }
+    }
   });
 });

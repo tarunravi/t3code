@@ -1677,6 +1677,10 @@ export const ServerSettings = Schema.Struct({
     ProviderDriverKind,
     Schema.Record(TrimmedNonEmptyString, ProviderInstanceId),
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Per driver, whether its accounts pool; a driver without an entry keeps its default. */
+  accountPools: Schema.Record(ProviderDriverKind, Schema.Boolean).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   secretProviders: Schema.Record(SecretProviderId, SecretProviderConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -1757,10 +1761,35 @@ export const resolveProjectProviderInstanceEnabled = (
     : isUnconfiguredDefaultInstanceEnabled(instanceId);
 };
 
-/** Drivers whose instances are accounts of one service, so any of them can bill a model. */
+/**
+ * Drivers whose instances are accounts of one service, so any of them can bill a model and a
+ * model can be pinned to one. Whether new threads also pool across them is `accountPools`.
+ */
 export const MULTI_ACCOUNT_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
-  ["antigravity", "cursor"].map((driver) => ProviderDriverKind.make(driver)),
+  ["antigravity", "cursor", "codex"].map((driver) => ProviderDriverKind.make(driver)),
 );
+
+/** Drivers whose accounts pool only when `accountPools` turns them on. */
+const OPT_IN_POOL_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
+  ["codex"].map((driver) => ProviderDriverKind.make(driver)),
+);
+
+/** Whether a multi-account driver pools when `accountPools` has no entry for it. */
+export const accountPoolDefault = (driver: ProviderDriverKind): boolean =>
+  MULTI_ACCOUNT_DRIVERS.has(driver) && !OPT_IN_POOL_DRIVERS.has(driver);
+
+/**
+ * Whether new threads of a driver are placed across its accounts and may fail over between them:
+ * its `accountPools` entry, else its default. Pins apply either way.
+ */
+export const isAccountPoolEnabled = (
+  settings: Partial<Pick<ServerSettings, "accountPools">>,
+  driver: ProviderDriverKind,
+): boolean => {
+  if (!MULTI_ACCOUNT_DRIVERS.has(driver)) return false;
+  const pools = settings.accountPools ?? {};
+  return (Object.hasOwn(pools, driver) ? pools[driver] : undefined) ?? accountPoolDefault(driver);
+};
 
 const configuredInstance = (
   settings: Pick<ServerSettings, "providerInstances">,
@@ -2174,6 +2203,10 @@ export const ServerSettingsPatch = Schema.Struct({
       Schema.Record(TrimmedNonEmptyString, Schema.NullOr(ProviderInstanceId)),
     ),
   ),
+  // Merge per driver; null returns a driver to its default.
+  accountPools: Schema.optionalKey(
+    Schema.Record(ProviderDriverKind, Schema.NullOr(Schema.Boolean)),
+  ),
   /** Older clients' Antigravity routes; applied to `modelAccounts.antigravity`. */
   antigravityModelAccounts: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(ProviderInstanceId)),
@@ -2235,6 +2268,7 @@ export function requiredScopesForServerSettingsPatch(
       // A server is a command T3 runs for every agent, like a provider binary.
       key === "mcpServers" ||
       key === "modelAccounts" ||
+      key === "accountPools" ||
       key === "antigravityModelAccounts"
     ) {
       changesProviders = true;

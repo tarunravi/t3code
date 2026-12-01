@@ -102,29 +102,16 @@ describe("Cursor usage limits", () => {
     ).toEqual([{ id: "totalPercentUsed", kind: "monthly", label: "Overall", usedPercent: 100 }]);
   });
 
-  it.effect("requires explicit credentials and accepts an auth token", () =>
+  it.effect("reads no account without the instance's API key, even with a shell token", () =>
     Effect.gen(function* () {
-      for (const token of [undefined, "explicit-token"]) {
-        const limits = yield* readCursorUsageLimits(
-          { apiEndpoint: "" },
-          token ? { CURSOR_AUTH_TOKEN: token } : {},
-        ).pipe(
+      for (const environment of [{}, { CURSOR_AUTH_TOKEN: "inherited-token" }]) {
+        const limits = yield* readCursorUsageLimits({ apiEndpoint: "" }, environment).pipe(
           Effect.provideService(
             HttpClient.HttpClient,
-            HttpClient.make((request) => {
-              expect(token).toBe("explicit-token");
-              expect(request.headers.authorization).toBe("Bearer explicit-token");
-              return Effect.succeed(
-                HttpClientResponse.fromWeb(
-                  request,
-                  Response.json({ planUsage: { totalPercentUsed: 10 } }),
-                ),
-              );
-            }),
+            HttpClient.make(() => Effect.die("No request without the instance's key")),
           ),
         );
-        if (token) expect(limits.windows[0]?.usedPercent).toBe(10);
-        else expect(limits.unavailable?.reason).toBe("unsupported");
+        expect(limits.unavailable?.reason).toBe("unsupported");
       }
     }),
   );
@@ -133,7 +120,7 @@ describe("Cursor usage limits", () => {
     Effect.gen(function* () {
       const limits = yield* readCursorUsageLimits(
         { apiEndpoint: "" },
-        { CURSOR_AUTH_TOKEN: "private-token" },
+        { CURSOR_API_KEY: "private-key" },
       ).pipe(
         Effect.provideService(
           HttpClient.HttpClient,
@@ -141,7 +128,9 @@ describe("Cursor usage limits", () => {
             Effect.succeed(
               HttpClientResponse.fromWeb(
                 request,
-                new Response("private response", { status: 401 }),
+                request.url.endsWith("/auth/exchange_user_api_key")
+                  ? Response.json({ accessToken: "private-token" })
+                  : new Response("private response", { status: 401 }),
               ),
             ),
           ),
@@ -186,6 +175,35 @@ describe("Cursor usage limits", () => {
         ],
       ]);
       expect(limits.windows[0]?.usedPercent).toBe(37);
+    }),
+  );
+
+  it.effect("reads the API key's account even when the shell has another auth token", () =>
+    Effect.gen(function* () {
+      const authorizations: Array<string | undefined> = [];
+      const limits = yield* readCursorUsageLimits(
+        { apiEndpoint: "" },
+        { CURSOR_AUTH_TOKEN: "inherited-token", CURSOR_API_KEY: "instance-key" },
+      ).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            authorizations.push(request.headers.authorization);
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json(
+                  request.url.endsWith("/auth/exchange_user_api_key")
+                    ? { accessToken: "instance-access-token" }
+                    : { planUsage: { totalPercentUsed: 12 } },
+                ),
+              ),
+            );
+          }),
+        ),
+      );
+      expect(authorizations).toEqual(["Bearer instance-key", "Bearer instance-access-token"]);
+      expect(limits.windows[0]?.usedPercent).toBe(12);
     }),
   );
 

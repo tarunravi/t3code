@@ -22,6 +22,8 @@ import {
   resolveProviderInstanceEnabled,
   requiredScopesForServerSettingsPatch,
   foldLegacyModelAccounts,
+  accountPoolDefault,
+  isAccountPoolEnabled,
   modelAccountRoute,
   multiAccountDriverOf,
   routePinnedModelAccount,
@@ -272,9 +274,30 @@ describe("Model accounts", () => {
   it("knows the multi-account driver of configured and default instances", () => {
     expect(multiAccountDriverOf(settings, accountB)).toBe(antigravity);
     expect(multiAccountDriverOf(settings, ProviderInstanceId.make("cursor"))).toBe(cursor);
-    expect(multiAccountDriverOf(settings, ProviderInstanceId.make("codex"))).toBeUndefined();
+    expect(multiAccountDriverOf(settings, ProviderInstanceId.make("codex"))).toBe(
+      ProviderDriverKind.make("codex"),
+    );
+    expect(multiAccountDriverOf(settings, ProviderInstanceId.make("claudeAgent"))).toBeUndefined();
     expect(modelAccountRoute(settings, cursor, "composer-2")).toBe(cursorWork);
     expect(modelAccountRoute(settings, cursor, "gpt-5")).toBeUndefined();
+  });
+
+  it("pools Codex accounts only when accountPools opts in, and lets a driver opt out", () => {
+    const codex = ProviderDriverKind.make("codex");
+    expect([cursor, antigravity, codex].map(accountPoolDefault)).toEqual([true, true, false]);
+    expect(isAccountPoolEnabled(settings, codex)).toBe(false);
+    expect(isAccountPoolEnabled({ accountPools: { [codex]: true } }, codex)).toBe(true);
+    expect(isAccountPoolEnabled({}, cursor)).toBe(true);
+    expect(isAccountPoolEnabled({ accountPools: { [cursor]: false } }, cursor)).toBe(false);
+    const claude = ProviderDriverKind.make("claudeAgent");
+    expect(isAccountPoolEnabled({ accountPools: { [claude]: true } }, claude)).toBe(false);
+  });
+
+  it("keeps routing pinned models while pooling is off", () => {
+    const unpooled = { ...settings, accountPools: { [cursor]: false } };
+    expect(routePinnedModelAccount(unpooled, null, select("cursor", "composer-2"))).toEqual(
+      select(cursorWork, "composer-2"),
+    );
   });
 
   it("counts a pin only while its target is a configured, enabled account of the driver", () => {

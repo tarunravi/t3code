@@ -4,7 +4,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
-  type ServerProviderUsageWindow,
   type UsageLimitSourceAccount,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
@@ -23,7 +22,6 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
-  modelUsagePercent,
   paceOf,
   paceRemainingPercent,
   usesChatGptSharing,
@@ -58,53 +56,6 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
     ...overrides,
   };
 }
-
-describe("modelUsagePercent", () => {
-  const limits = (
-    windows: ReadonlyArray<
-      Partial<ServerProviderUsageWindow> & Pick<ServerProviderUsageWindow, "id" | "usedPercent">
-    >,
-  ) => ({
-    checkedAt: "2026-09-03T11:00:00.000Z",
-    windows: windows.map((entry) => ({ ...window, ...entry })),
-  });
-
-  it("reads the window that gates the model, ignoring spent windows that have reset", () => {
-    const codex = provider({
-      usageLimits: limits([
-        { id: "primary", usedPercent: 30 },
-        { id: "secondary", usedPercent: 65 },
-        { id: "old", usedPercent: 100, resetsAt: "2026-09-03T11:30:00.000Z" },
-      ]),
-    });
-    expect(modelUsagePercent(codex, now, "gpt-6.1-sol")).toBe(65);
-    expect(modelUsagePercent(provider({}), now, "gpt-6.1-sol")).toBe(0);
-  });
-
-  it("scopes Antigravity windows to the model family", () => {
-    const antigravity = provider({
-      driver: ProviderDriverKind.make("antigravity"),
-      usageLimits: limits([
-        { id: "gemini-weekly", usedPercent: 20 },
-        { id: "3p-weekly", usedPercent: 90 },
-      ]),
-    });
-    expect(modelUsagePercent(antigravity, now, "gemini-4-neon")).toBe(20);
-    expect(modelUsagePercent(antigravity, now, "claude-fable-5-1")).toBe(90);
-  });
-
-  it("lets Cursor auto models spill over to the API allowance", () => {
-    const cursor = provider({
-      driver: ProviderDriverKind.make("cursor"),
-      usageLimits: limits([
-        { id: "autoPercentUsed", usedPercent: 100 },
-        { id: "apiPercentUsed", usedPercent: 40 },
-      ]),
-    });
-    expect(modelUsagePercent(cursor, now, "composer-2")).toBe(40);
-    expect(modelUsagePercent(cursor, now, "gpt-6.1-sol")).toBe(40);
-  });
-});
 
 describe("new thread model fallback", () => {
   const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
@@ -2263,16 +2214,24 @@ describe("Antigravity limits per Google account", () => {
     ).toEqual([60, 80, 50]);
   });
 
-  it("still pools interchangeable Codex accounts", () => {
-    const codex = (instanceId: string, email: string) =>
+  it("totals Codex accounts, then shows each one, keeping managed sharing apart", () => {
+    const codex = (instanceId: string, email: string, auth: Partial<ServerProvider["auth"]> = {}) =>
       provider({
         instanceId: ProviderInstanceId.make(instanceId),
-        auth: { status: "authenticated", email },
+        auth: { status: "authenticated", email, ...auth },
         usageLimits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: [window] },
       });
-    const result = pools([codex("codex", "a@example.com"), codex("codex_b", "b@example.com")]);
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ key: "codex", account: null, summary: false });
-    expect(result[0]?.accounts).toHaveLength(2);
+    const result = pools([
+      codex("codex", "a@example.com"),
+      codex("codex_b", "b@example.com"),
+      codex("codex_shared", "a@example.com", { subscriptionSharing: true }),
+    ]);
+    expect(result.map((pool) => [pool.key, pool.summary, pool.account?.email])).toEqual([
+      ["codex:all", true, undefined],
+      ["codex:local:codex", false, "a@example.com"],
+      ["codex:local:codex_b", false, "b@example.com"],
+      ["codex:local:codex_shared", false, "a@example.com"],
+    ]);
+    expect(result[0]?.accounts).toHaveLength(3);
   });
 });

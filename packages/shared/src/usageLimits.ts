@@ -21,6 +21,7 @@ import {
 
 import * as DateTime from "effect/DateTime";
 
+import { accountPoolDescriptor, applicableUsageWindows } from "./accountPooling.ts";
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
@@ -30,93 +31,19 @@ export function exhaustedUsageWindow(
   now: number,
   model?: string,
 ) {
-  const windows = provider?.usageLimits?.windows ?? [];
-  const exhausted = windows.filter(
-    (window) =>
-      (window.usedPercent ?? 0) >= 100 &&
-      (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
-      (model === undefined ||
-        window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
-      (!window.resetsAt ||
-        !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
-  );
-  if (model === undefined) return exhausted[0];
-  switch (provider?.driver) {
-    case "cursor": {
-      const api = exhausted.find((window) => window.id === "apiPercentUsed");
-      const auto = exhausted.find((window) => window.id === "autoPercentUsed");
-      return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
-    }
-    case "antigravity": {
-      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
-        const pool = window.id.match(/^(gemini|claude|gpt|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          pool === family ||
-          (pool === "3p" && (family === "claude" || family === "gpt"))
-        );
-      });
-    }
-    case "codex": {
-      // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
-      const hasPlanWindows = windows.some(
-        (window) => window.id === "primary" || window.id === "secondary",
-      );
-      return exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
-    }
-    case "opencode":
-      return exhausted.find(
-        (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
-      );
-    default:
-      return exhausted[0];
+  const windows = applicableUsageWindows(provider, now, model);
+  if (model === undefined || provider === undefined) {
+    return windows.find((window) => window.usedPercent >= 100);
   }
-}
-
-/**
- * How much of the allowance that gates a model is spent, from 0 to 100; 0 when no window reports
- * it. Ranks a driver's accounts by headroom, so it reads the windows `exhaustedUsageWindow` checks.
- */
-export function modelUsagePercent(provider: ServerProvider, now: number, model: string): number {
-  const live = (provider.usageLimits?.windows ?? []).filter(
+  const descriptor = accountPoolDescriptor(provider.driver);
+  if (descriptor) return descriptor.measure(provider, windows, model).exhausted;
+  return windows.find(
     (window) =>
-      (window.modelIds === undefined || window.modelIds.includes(model)) &&
-      (window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
-      (!window.resetsAt ||
-        !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
+      window.usedPercent >= 100 &&
+      (provider.driver !== "opencode" ||
+        !window.id.startsWith("go_") ||
+        model.startsWith("opencode-go/")),
   );
-  const used = (window: ServerProviderUsageWindow | undefined) =>
-    Math.max(0, Math.min(100, window?.usedPercent ?? 0));
-  if (provider.driver === "cursor") {
-    const api = live.find((window) => window.id === "apiPercentUsed");
-    const auto = live.find((window) => window.id === "autoPercentUsed");
-    // Auto models spill over to the API allowance, so they stop only when both are spent.
-    return /^(auto|default|grok|composer)/.test(model)
-      ? auto && api
-        ? Math.min(used(auto), used(api))
-        : used(auto ?? api)
-      : used(api);
-  }
-  const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
-  const gating =
-    provider.driver === "antigravity"
-      ? live.filter((window) => {
-          const pool = window.id.match(/^(gemini|claude|gpt|3p)-/)?.[1];
-          return (
-            pool === undefined ||
-            family === undefined ||
-            pool === family ||
-            (pool === "3p" && (family === "claude" || family === "gpt"))
-          );
-        })
-      : live;
-  return Math.max(0, ...gating.map(used));
 }
 
 export function resolveNewThreadModelSelection(input: {
@@ -278,7 +205,7 @@ interface AccountReport {
 
 const nativeReport = (provider: ServerProvider): AccountReport => ({
   driver: provider.driver,
-  email: provider.auth.email,
+  email: provider.auth.subscriptionSharing ? undefined : provider.auth.email,
   workspaceId: provider.auth.workspaceId,
   usageLimits: provider.usageLimits,
 });
@@ -650,7 +577,8 @@ const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
 
 // A multi-account driver's accounts are separate allowances that threads stick to, so each
 // account gets its own pool, after one that totals them.
-const POOLS_PER_ACCOUNT: ReadonlySet<string> = MULTI_ACCOUNT_DRIVERS;
+export const hasIndividualLimitPools = (driver: ServerProvider["driver"]) =>
+  driver === "codex" || MULTI_ACCOUNT_DRIVERS.has(driver);
 
 export function collectLimitPools(
   accounts: readonly LimitAccount[],
@@ -664,12 +592,12 @@ export function collectLimitPools(
   };
   const perAccountCounts = new Map<string, number>();
   for (const account of accounts) {
-    if (POOLS_PER_ACCOUNT.has(account.driver)) {
+    if (hasIndividualLimitPools(account.driver)) {
       perAccountCounts.set(account.driver, (perAccountCounts.get(account.driver) ?? 0) + 1);
     }
   }
   for (const account of accounts) {
-    if (!POOLS_PER_ACCOUNT.has(account.driver)) {
+    if (!hasIndividualLimitPools(account.driver)) {
       add(account.driver, account);
       continue;
     }
@@ -700,7 +628,7 @@ export function collectLimitPools(
     return {
       key,
       driver,
-      account: POOLS_PER_ACCOUNT.has(driver) && !summary ? members[0]! : null,
+      account: hasIndividualLimitPools(driver) && !summary ? members[0]! : null,
       summary,
       accounts: sorted,
       windows: poolWindows(sorted, now),

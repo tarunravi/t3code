@@ -16,7 +16,8 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
-import { ModelAccountPool } from "./ModelAccountPool.ts";
+import { accountQuotaScope } from "@t3tools/shared/accountPooling";
+import { makeAccountReservations, ModelAccountPool } from "./ModelAccountPool.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -158,19 +159,88 @@ const snapshot = (instanceId: ProviderInstanceId, usedPercent: number): ServerPr
   },
 });
 
+const layerFakePool = (providers: Ref.Ref<ReadonlyArray<ServerProvider>>) =>
+  Layer.effect(
+    ModelAccountPool,
+    Effect.map(makeAccountReservations, (reservations) =>
+      ModelAccountPool.of({
+        providers: Ref.get(providers),
+        coolDown: () => Effect.void,
+        cooldowns: Effect.succeed(new Map()),
+        ...reservations,
+        refreshUsage: () => Effect.void,
+      }),
+    ),
+  );
+
+const createCommand = (threadId: ThreadId, commandId: string) =>
+  ({
+    type: "thread.create",
+    commandId: CommandId.make(commandId),
+    threadId,
+    projectId: ProjectId.make("project:model-accounts"),
+    title: "Placement",
+    modelSelection: { instanceId: accountA, model: unpinned },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  }) as const;
+
+it.effect("counts each created thread once, never a replay or a refused create", () => {
+  const providers = Ref.makeUnsafe<ReadonlyArray<ServerProvider>>([
+    snapshot(accountA, 10),
+    snapshot(accountB, 40),
+  ]);
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const pool = yield* ModelAccountPool;
+    const threadId = ThreadId.make("thread:model-accounts-replay");
+    const scopeOfA = accountQuotaScope(snapshot(accountA, 10))!;
+    yield* orchestrator.dispatch(createCommand(threadId, "create-replay"));
+    assert.equal((yield* pool.reservations).get(scopeOfA), 1);
+    const replay = yield* orchestrator.dispatch(createCommand(threadId, "create-replay"));
+    assert.isTrue(replay.replayed);
+    assert.equal((yield* pool.reservations).get(scopeOfA), 1);
+    const refused = yield* Effect.exit(
+      orchestrator.dispatch(createCommand(threadId, "create-replay-again")),
+    );
+    assert.isTrue(refused._tag === "Failure");
+    assert.equal((yield* pool.reservations).get(scopeOfA), 1);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provideMerge(layerFakePool(providers)))));
+});
+
+it.effect("spreads threads started together across accounts with close headroom", () => {
+  const providers = Ref.makeUnsafe<ReadonlyArray<ServerProvider>>([
+    snapshot(accountA, 10),
+    snapshot(accountB, 12),
+  ]);
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadIds = [1, 2].map((index) => ThreadId.make(`thread:model-accounts-spread-${index}`));
+    yield* Effect.forEach(
+      threadIds,
+      (threadId) => orchestrator.dispatch(createCommand(threadId, `create-${threadId}`)),
+      { concurrency: "unbounded" },
+    );
+    const placed = yield* Effect.forEach(threadIds, (threadId) =>
+      projections
+        .getThreadProjection(threadId)
+        .pipe(Effect.map((projection) => projection.thread.modelSelection.instanceId)),
+    );
+    assert.sameMembers(placed, [accountA, accountB]);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerFakePool(providers)))));
+});
+
 it.effect("moves a thread off a spent account and leaves a notice in the thread", () => {
   const providers = Ref.makeUnsafe<ReadonlyArray<ServerProvider>>([
     snapshot(accountA, 0),
     snapshot(accountB, 0),
   ]);
-  const layerPool = Layer.succeed(
-    ModelAccountPool,
-    ModelAccountPool.of({
-      providers: Ref.get(providers),
-      coolDown: () => Effect.void,
-      cooldowns: Effect.succeed(new Map()),
-    }),
-  );
+  const layerPool = layerFakePool(providers);
   return Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;

@@ -3,6 +3,7 @@ import {
   deriveInstanceId,
 } from "@t3tools/client-runtime/provider-instance-ids";
 import {
+  accountPoolDefault,
   defaultInstanceIdForDriver,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -25,6 +26,8 @@ export interface ModelAccountChoice {
   readonly name: string;
   /** Null when the model bills from all accounts. */
   readonly instanceId: ProviderInstanceId | null;
+  /** The enabled accounts whose catalog offers the model, plus its current pin. */
+  readonly accounts: ReadonlyArray<ProviderAccount>;
 }
 
 /**
@@ -71,12 +74,23 @@ export function providerAccounts(
     if (!modelNames.has(slug)) modelNames.set(slug, slug);
   }
   const known = new Set(billable.map((account) => account.instanceId));
+  const offers = new Map(
+    instances.map((provider) => [
+      provider.instanceId,
+      new Set(provider.models.flatMap((model) => [model.slug, ...(model.aliases ?? [])])),
+    ]),
+  );
   const models = [...modelNames].map(([slug, name]) => {
-    const instanceId = Object.hasOwn(routes, slug) ? routes[slug] : undefined;
+    const routed = Object.hasOwn(routes, slug) ? routes[slug] : undefined;
+    const instanceId = routed !== undefined && known.has(routed) ? routed : null;
     return {
       slug,
       name,
-      instanceId: instanceId !== undefined && known.has(instanceId) ? instanceId : null,
+      instanceId,
+      accounts: billable.filter(
+        (account) =>
+          account.instanceId === instanceId || offers.get(account.instanceId)?.has(slug) === true,
+      ),
     };
   });
   return { accounts, billable, models };
@@ -92,6 +106,14 @@ export function routesClearedFor(
       .filter(([, target]) => target === instanceId)
       .map(([model]) => [model, null]),
   );
+}
+
+/** An `accountPools` patch that turns a driver's pooling on or off; its default clears the entry. */
+export function accountPoolPatch(
+  driver: ProviderDriverKind,
+  enabled: boolean,
+): Record<string, boolean | null> {
+  return { [driver]: enabled === accountPoolDefault(driver) ? null : enabled };
 }
 
 /** The id and label of another account of a driver, named "<Driver> - <name>". */

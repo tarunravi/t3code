@@ -19,7 +19,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  accountPoolDefault,
   defaultInstanceIdForDriver,
+  isAccountPoolEnabled,
   MULTI_ACCOUNT_DRIVERS,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
@@ -105,7 +107,7 @@ import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
-import { routesClearedFor } from "./ProviderAccounts.logic";
+import { accountPoolPatch, routesClearedFor } from "./ProviderAccounts.logic";
 import { ProviderAccountsSection } from "./ProviderAccountsSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
@@ -603,6 +605,11 @@ export function EnvironmentProviderSettings({
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.modelAccounts === true,
   );
+  // Older servers drop `accountPools`, always pool Cursor and Antigravity, and never route Codex.
+  const supportsAccountPools = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.accountPools === true,
+  );
   const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -888,7 +895,7 @@ export function EnvironmentProviderSettings({
           provider: providerInstanceName(instance),
         }),
       );
-      if (!confirmed) return;
+      if (!confirmed) return false;
       const updateResult = await persistProviderInstance({
         operation: "remove",
         instanceId,
@@ -903,13 +910,13 @@ export function EnvironmentProviderSettings({
               ? (thrownErrorMessage(error, resolveNow) ?? error.message)
               : gt("The settings update failed."),
         });
-        return;
+        return false;
       }
 
-      if (instance.driver !== ProviderDriverKind.make("acpRegistry")) return;
-      if (providerConfigString(instance.config, "source") === "local") return;
+      if (instance.driver !== ProviderDriverKind.make("acpRegistry")) return true;
+      if (providerConfigString(instance.config, "source") === "local") return true;
       const agentId = providerConfigString(instance.config, "agentId");
-      if (agentId === null) return;
+      if (agentId === null) return true;
 
       // Concurrent removals race client snapshots; let the server decide whether the agent remains in use.
       const uninstallResult = await uninstallAcpRegistryManagedBinary({
@@ -927,6 +934,7 @@ export function EnvironmentProviderSettings({
               : gt("Managed binary cleanup failed."),
         });
       }
+      return true;
     },
   );
 
@@ -942,7 +950,7 @@ export function EnvironmentProviderSettings({
       }),
       turnsOff ? ` ${gt("It will also be turned off.")}` : "",
     );
-    if (!confirmed) return;
+    if (!confirmed) return false;
     const result = await persistProviderInstance({ operation: "remove", instanceId });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
@@ -955,6 +963,7 @@ export function EnvironmentProviderSettings({
             : gt("The settings update failed."),
       });
     }
+    return result._tag === "Success";
   });
 
   const writeProjectOverride = useStableCallback(
@@ -1037,21 +1046,31 @@ export function EnvironmentProviderSettings({
               routes={settings.modelAccounts[row.driver] ?? {}}
               selectedInstanceId={row.instanceId}
               readOnly={readOnly}
-              supportsBilling={supportsModelAccounts}
+              supportsBilling={
+                supportsModelAccounts && (supportsAccountPools || accountPoolDefault(row.driver))
+              }
+              pool={
+                supportsAccountPools
+                  ? {
+                      enabled: isAccountPoolEnabled(settings, row.driver),
+                      onChange: (enabled) =>
+                        updateSettings({ accountPools: accountPoolPatch(row.driver, enabled) }),
+                    }
+                  : null
+              }
               onSelect={setSelectedInstanceId}
-              onRemove={(account) => {
+              onRemove={async (account) => {
+                const instance = settings.providerInstances?.[account.instanceId];
+                const removed =
+                  account.isDefault || instance === undefined
+                    ? await resetDefaultInstance(row.driver)
+                    : await deleteInstance(account.instanceId, instance);
                 const cleared = routesClearedFor(
                   settings.modelAccounts[row.driver] ?? {},
                   account.instanceId,
                 );
-                if (Object.keys(cleared).length > 0) {
+                if (removed && Object.keys(cleared).length > 0) {
                   updateSettings({ modelAccounts: { [row.driver]: cleared } });
-                }
-                const instance = settings.providerInstances?.[account.instanceId];
-                if (account.isDefault || instance === undefined) {
-                  void resetDefaultInstance(row.driver);
-                } else {
-                  void deleteInstance(account.instanceId, instance);
                 }
               }}
               onRouteChange={(model, instanceId) =>
@@ -1312,11 +1331,12 @@ interface ProviderInstanceRowActions {
     instanceId: ProviderInstanceId,
     next: ProviderInstanceConfig,
   ) => Promise<boolean>;
+  /** Resolves true once the instance is removed; false when cancelled or the update failed. */
   readonly deleteInstance: (
     instanceId: ProviderInstanceId,
     instance: ProviderInstanceConfig,
-  ) => Promise<void>;
-  readonly resetDefaultInstance: (driverKind: ProviderDriverKind) => Promise<void>;
+  ) => Promise<boolean>;
+  readonly resetDefaultInstance: (driverKind: ProviderDriverKind) => Promise<boolean>;
   readonly writeProjectOverride: (
     instanceId: ProviderInstanceId,
     next: boolean | undefined,

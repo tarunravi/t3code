@@ -33,6 +33,8 @@ export async function resumeThread<E>(input: {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly modelSelection: ModelSelection | null;
+  /** The user picked `modelSelection`'s account, so a pooled driver resumes there. */
+  readonly explicitAccount?: boolean;
   readonly messageId: MessageId;
   readonly createdAt: string;
   readonly setRuntimeMode: Command<SetThreadRuntimeModeInput, E>;
@@ -66,6 +68,7 @@ export async function resumeThread<E>(input: {
         threadId: thread.id,
         manualContinuationOfRunId: input.resumableRunId,
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+        ...(input.modelSelection && input.explicitAccount ? { explicitAccount: true } : {}),
         message: {
           messageId: input.messageId,
           role: "user",

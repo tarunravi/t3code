@@ -4,8 +4,11 @@ import type {
   EnvironmentId,
   ModelSelection,
   ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   ScopedProjectRef,
 } from "@t3tools/contracts";
+import { isAccountSwitch } from "@t3tools/shared/accountPooling";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<
@@ -84,6 +87,30 @@ export function draftModelSelectionApplies(
   threadStarted: boolean,
 ): boolean {
   return !threadStarted || draft?.modelSelectionExplicit === true;
+}
+
+/**
+ * Whether a send names its account on purpose: the user picked another account of a server
+ * thread's driver. A draft's or seeded selection, and a switch to another driver, still pool.
+ */
+export function composerPicksAccount(input: {
+  readonly serverThread: boolean;
+  readonly draft: Pick<ComposerThreadDraftState, "modelSelectionExplicit"> | null | undefined;
+  readonly picked: ProviderInstanceId;
+  readonly threadSelection: ModelSelection | null | undefined;
+  readonly driverOf: (instanceId: ProviderInstanceId) => ProviderDriverKind | undefined;
+}): boolean {
+  return (
+    input.serverThread &&
+    input.draft?.modelSelectionExplicit === true &&
+    input.threadSelection !== null &&
+    input.threadSelection !== undefined &&
+    isAccountSwitch({
+      picked: input.picked,
+      current: input.threadSelection.instanceId,
+      driverOf: input.driverOf,
+    })
+  );
 }
 
 export function resolveThreadActionProjectRef(

@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -79,6 +79,22 @@ describe("resumeThread", () => {
       "setInteractionMode",
       "startTurn",
     ]);
+  });
+
+  it("continues on an account the user picked, so pooling leaves it there", async () => {
+    const { calls, base } = setup();
+    const modelSelection = { instanceId: ProviderInstanceId.make("codex_work"), model: "gpt-6.2" };
+    await resumeThread({
+      ...base,
+      modelSelection,
+      explicitAccount: true,
+      resumableRunId: runId,
+      queueHeld: false,
+    });
+    expect(calls[0]?.input).toMatchObject({ modelSelection, explicitAccount: true });
+
+    await resumeThread({ ...base, modelSelection, resumableRunId: runId, queueHeld: false });
+    expect(calls[1]?.input).not.toHaveProperty("explicitAccount");
   });
 
   it("resumes a held queue directly when no run needs continuing", async () => {

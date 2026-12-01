@@ -13,6 +13,7 @@ import {
   type ServerProvider,
   type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
+import { accountQuotaScope } from "@t3tools/shared/accountPooling";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -332,6 +333,39 @@ describe("routeCommandModelAccount", () => {
     }),
   );
 
+  it.effect(
+    "keeps model pins with pooling off, but neither places nor fails over by headroom",
+    () =>
+      Effect.gen(function* () {
+        const unpooled = { ...pinned, accountPools: { [antigravity]: false } };
+        const providers = pool([
+          account(accountA, 90),
+          account(accountB, 100),
+          account(accountC, 0),
+        ]);
+        const pinnedTurn = yield* route({
+          settings: unpooled,
+          command: turn({ instanceId: accountA, model }),
+          threads: { [threadId]: thread(accountA) },
+          pool: providers,
+        });
+        expect(selectionOf(pinnedTurn.command)?.instanceId).toBe(accountB);
+        const unpinnedCreate = create({ instanceId: accountA, model: "composer-2" });
+        expect(
+          (yield* route({ settings: unpooled, command: unpinnedCreate, pool: providers })).command,
+        ).toBe(unpinnedCreate);
+        const limitedTurn = turn({ instanceId: accountA, model: "composer-2" });
+        const stays = yield* route({
+          settings: unpooled,
+          command: limitedTurn,
+          threads: { [threadId]: thread(accountA, { limitedInstanceId: accountA }) },
+          pool: providers,
+        });
+        expect(stays.command).toBe(limitedTurn);
+        expect(stays.switched).toBeNull();
+      }),
+  );
+
   it.effect("routes a model pinned to a removed or disabled account by headroom", () =>
     Effect.gen(function* () {
       for (const stale of [
@@ -403,6 +437,392 @@ describe("routeCommandModelAccount", () => {
         modelSelection: { instanceId: accountA, model },
       } as unknown as OrchestrationV2ServerCommand;
       expect((yield* route({ command: remote })).command).toBe(remote);
+    }),
+  );
+});
+
+describe("explicit account picks", () => {
+  it.effect("run where the user picked, over the thread's binding and a model pin", () =>
+    Effect.gen(function* () {
+      const picked = { ...turn({ instanceId: accountA, model }), explicitAccount: true as const };
+      const routed = yield* route({
+        settings: pinned,
+        command: picked,
+        threads: { [threadId]: thread(accountC) },
+        pool: pool([account(accountA, 90), account(accountB, 0), account(accountC, 0)]),
+      });
+      expect(routed.command).toBe(picked);
+      expect(routed.switched).toBeNull();
+    }),
+  );
+
+  it.effect("leave provider switches and imported native threads on their account", () =>
+    Effect.gen(function* () {
+      const providers = pool([account(accountA, 90), account(accountB, 0)]);
+      const switchCommand: OrchestrationV2ServerCommand = {
+        type: "provider.switch",
+        commandId,
+        threadId,
+        modelSelection: { instanceId: accountA, model },
+      };
+      expect(
+        (yield* route({
+          command: switchCommand,
+          threads: { [threadId]: thread(accountB) },
+          pool: providers,
+        })).command,
+      ).toBe(switchCommand);
+      const imported = {
+        ...create({ instanceId: accountA, model }),
+        importedNativeThread: {
+          ref: { driver: antigravity, nativeId: "native-1", strength: "strong" as const },
+        },
+      } as OrchestrationV2ServerCommand;
+      expect((yield* route({ command: imported, pool: providers })).command).toBe(imported);
+    }),
+  );
+});
+
+describe("pooled accounts", () => {
+  it.effect("put measured headroom ahead of unknown usage for a new thread", () =>
+    Effect.gen(function* () {
+      const unknown = { ...account(accountA, 0), usageLimits: undefined } as ServerProvider;
+      const routed = yield* route({
+        command: create({ instanceId: accountA, model }),
+        pool: pool([unknown, account(accountB, 60)]),
+      });
+      expect(selectionOf(routed.command)?.instanceId).toBe(accountB);
+    }),
+  );
+
+  it.effect("share a duplicate login's cooldown", () =>
+    Effect.gen(function* () {
+      const same = { auth: { status: "authenticated" as const, email: "me@example.com" } };
+      const routed = yield* route({
+        command: create({ instanceId: accountA, model }),
+        pool: pool(
+          [account(accountA, 10, same), account(accountB, 5, same), account(accountC, 40)],
+          new Map([[accountA, nowMs + 60_000]]),
+        ),
+      });
+      expect(selectionOf(routed.command)?.instanceId).toBe(accountC);
+    }),
+  );
+
+  it.effect("spread new threads started together across close accounts", () =>
+    Effect.gen(function* () {
+      const providers = [account(accountA, 10), account(accountB, 12)];
+      const place = (reservations: ReadonlyMap<string, number>) =>
+        route({
+          command: create({ instanceId: accountA, model }),
+          pool: { providers, cooldowns: new Map(), reservations },
+        });
+      expect(selectionOf((yield* place(new Map())).command)?.instanceId).toBe(accountA);
+      const scopeOfA = accountQuotaScope(providers[0]!)!;
+      const second = yield* place(new Map([[scopeOfA, 1]]));
+      expect(selectionOf(second.command)?.instanceId).toBe(accountB);
+    }),
+  );
+});
+
+describe("Codex accounts", () => {
+  const codex = ProviderDriverKind.make("codex");
+  const personal = ProviderInstanceId.make("codex");
+  const team = ProviderInstanceId.make("codex_team");
+  const duplicate = ProviderInstanceId.make("codex_dup");
+  const managed = ProviderInstanceId.make("codex_managed");
+  const apiKey = ProviderInstanceId.make("codex_api");
+  const gpt = "gpt-6.2";
+  const codexSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    accountPools: { [codex]: true },
+    providerInstances: Object.fromEntries(
+      [personal, team, duplicate, managed, apiKey].map((id) => [
+        id,
+        { driver: codex, enabled: true },
+      ]),
+    ),
+  } as typeof settings;
+  const native = (
+    instanceId: ProviderInstanceId,
+    usedPercent: number | null,
+    workspaceId: string,
+    auth: Partial<ServerProvider["auth"]> = {},
+  ): ServerProvider => ({
+    ...account(instanceId, 0),
+    driver: codex,
+    auth: {
+      status: "authenticated",
+      type: "chatgpt",
+      email: "me@example.com",
+      workspaceId,
+      ...auth,
+    },
+    models: [{ slug: gpt, name: "GPT", isCustom: false, capabilities: null }],
+    usageLimits:
+      usedPercent === null
+        ? undefined
+        : {
+            checkedAt: "2026-11-30T11:30:00.000Z",
+            windows: [
+              {
+                id: "secondary",
+                kind: "weekly",
+                label: "Weekly",
+                usedPercent,
+                resetsAt: "2026-12-03T00:00:00.000Z",
+              },
+            ],
+          },
+  });
+  const codexThread = (instanceId: ProviderInstanceId, extra: Partial<ModelAccountThread> = {}) =>
+    thread(instanceId, { modelSelection: { instanceId, model: gpt }, ...extra });
+
+  it.effect("stay unpooled until accountPools turns Codex on", () =>
+    Effect.gen(function* () {
+      const command = create({ instanceId: personal, model: gpt });
+      const providers = pool([native(personal, 90, "ws-1"), native(team, 10, "ws-2")]);
+      expect(
+        (yield* route({
+          settings: { ...codexSettings, accountPools: {} },
+          command,
+          pool: providers,
+        })).command,
+      ).toBe(command);
+      const pooled = yield* route({ settings: codexSettings, command, pool: providers });
+      expect(selectionOf(pooled.command)?.instanceId).toBe(team);
+    }),
+  );
+
+  it.effect("follow a model pin for new threads while unpooled", () =>
+    Effect.gen(function* () {
+      const unpooledPin = {
+        ...codexSettings,
+        accountPools: {},
+        modelAccounts: { [codex]: { [gpt]: team } },
+      };
+      const providers = pool([native(personal, 0, "ws-1"), native(team, 90, "ws-2")]);
+      const created = yield* route({
+        settings: unpooledPin,
+        command: create({ instanceId: personal, model: gpt }),
+        pool: providers,
+      });
+      expect(selectionOf(created.command)?.instanceId).toBe(team);
+      const bound = yield* route({
+        settings: unpooledPin,
+        command: turn({ instanceId: personal, model: gpt }),
+        threads: { [threadId]: codexThread(personal) },
+        pool: providers,
+      });
+      expect(selectionOf(bound.command)?.instanceId).toBe(personal);
+    }),
+  );
+
+  it.effect("place new threads only on verified native logins with measured headroom", () =>
+    Effect.gen(function* () {
+      const routed = yield* route({
+        settings: codexSettings,
+        command: create({ instanceId: personal, model: gpt }),
+        pool: pool([
+          native(personal, 80, "ws-1"),
+          native(team, null, "ws-2"),
+          native(managed, 0, "ws-3", { subscriptionSharing: true }),
+          native(apiKey, 0, "ws-4", { type: "apiKey" }),
+          native(duplicate, 50, "ws-5", { endpoint: "https://proxy.example" }),
+        ]),
+      });
+      expect(selectionOf(routed.command)?.instanceId).toBe(personal);
+    }),
+  );
+
+  it.effect("tell apart one email's workspaces and merge its duplicate logins", () =>
+    Effect.gen(function* () {
+      const routed = yield* route({
+        settings: codexSettings,
+        command: create({ instanceId: personal, model: gpt }),
+        pool: pool(
+          [native(personal, 30, "ws-1"), native(duplicate, null, "ws-1"), native(team, 60, "ws-2")],
+          new Map([[duplicate, nowMs + 60_000]]),
+        ),
+      });
+      expect(selectionOf(routed.command)?.instanceId).toBe(team);
+    }),
+  );
+
+  it.effect("keep a thread on its account across restarts, with no failover", () =>
+    Effect.gen(function* () {
+      const providers = pool([native(personal, 100, "ws-1"), native(team, 10, "ws-2")]);
+      for (const limitedInstanceId of [null, personal]) {
+        const routed = yield* route({
+          settings: codexSettings,
+          command: turn({ instanceId: team, model: gpt }),
+          threads: { [threadId]: codexThread(personal, { limitedInstanceId }) },
+          pool: providers,
+        });
+        expect(selectionOf(routed.command)?.instanceId).toBe(personal);
+        expect(routed.switched).toBeNull();
+      }
+      const restarted = yield* route({
+        settings: codexSettings,
+        command: turn({ instanceId: team, model: gpt }),
+        threads: { [threadId]: codexThread(personal) },
+      });
+      expect(selectionOf(restarted.command)?.instanceId).toBe(personal);
+    }),
+  );
+
+  it.effect("start a child on its parent's account, or fresh when that account is spent", () =>
+    Effect.gen(function* () {
+      const delegate = (parentAccount: ProviderInstanceId, providers: ServerProvider[]) =>
+        route({
+          settings: codexSettings,
+          command: {
+            type: "delegated_task.request",
+            commandId,
+            parentThreadId: parentId,
+            parentRunId: RunId.make("run-parent"),
+            parentNodeId: NodeId.make("node-parent"),
+            task: "Look into it",
+            modelSelection: { instanceId: personal, model: gpt },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "agent",
+            creationSource: "server",
+          },
+          threads: { [parentId]: codexThread(parentAccount) },
+          pool: pool(providers),
+        });
+      const inherited = yield* delegate(team, [
+        native(personal, 0, "ws-1"),
+        native(team, 70, "ws-2"),
+      ]);
+      expect(selectionOf(inherited.command)?.instanceId).toBe(team);
+      const fresh = yield* delegate(team, [
+        native(personal, 20, "ws-1"),
+        native(team, 100, "ws-2"),
+      ]);
+      expect(selectionOf(fresh.command)?.instanceId).toBe(personal);
+      // A task that names its account runs there, over the parent's and better headroom.
+      const named: OrchestrationV2ServerCommand = {
+        type: "delegated_task.request",
+        commandId,
+        parentThreadId: parentId,
+        parentRunId: RunId.make("run-parent"),
+        parentNodeId: NodeId.make("node-parent"),
+        task: "Look into it",
+        modelSelection: { instanceId: personal, model: gpt },
+        explicitAccount: true,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      };
+      const kept = yield* route({
+        settings: codexSettings,
+        command: named,
+        threads: { [parentId]: codexThread(team) },
+        pool: pool([native(personal, 90, "ws-1"), native(team, 10, "ws-2")]),
+      });
+      expect(kept.command).toBe(named);
+    }),
+  );
+
+  it.effect("leave a new thread on an API key, custom endpoint, proxy, or managed account", () =>
+    Effect.gen(function* () {
+      const proxy = ProviderInstanceId.make("codex_proxy");
+      const settingsWithProxy = {
+        ...codexSettings,
+        providerInstances: {
+          ...codexSettings.providerInstances,
+          [proxy]: { driver: codex, enabled: true },
+        },
+      } as typeof settings;
+      const providers = pool([
+        native(personal, 5, "ws-1"),
+        native(apiKey, 0, "ws-4", { type: "apiKey" }),
+        native(duplicate, 0, "ws-5", { endpoint: "https://custom.example" }),
+        native(proxy, 0, "ws-6", { endpoint: "http://127.0.0.1:8080" }),
+        native(managed, 0, "ws-3", { subscriptionSharing: true }),
+      ]);
+      for (const requested of [apiKey, duplicate, proxy, managed]) {
+        const command = create({ instanceId: requested, model: gpt });
+        const routed = yield* route({ settings: settingsWithProxy, command, pool: providers });
+        expect(routed.command).toBe(command);
+        // A child of a thread on that account starts there too.
+        const child = yield* route({
+          settings: settingsWithProxy,
+          command: {
+            type: "delegated_task.request",
+            commandId,
+            parentThreadId: parentId,
+            parentRunId: RunId.make("run-parent"),
+            parentNodeId: NodeId.make("node-parent"),
+            task: "Look into it",
+            modelSelection: { instanceId: requested, model: gpt },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "agent",
+            creationSource: "server",
+          },
+          threads: { [parentId]: codexThread(requested, { limitedInstanceId: requested }) },
+          pool: providers,
+        });
+        expect(selectionOf(child.command)?.instanceId).toBe(requested);
+      }
+    }),
+  );
+
+  it.effect("keep a bound thread off a model pin, with no notice, and keep an explicit pick", () =>
+    Effect.gen(function* () {
+      const pinnedToPersonal = {
+        ...codexSettings,
+        modelAccounts: { [codex]: { [gpt]: personal } },
+      };
+      const providers = pool([native(personal, 10, "ws-1"), native(team, 50, "ws-2")]);
+      // The thread runs on team, where an earlier explicit pick or placement put it.
+      for (const requested of [team, personal]) {
+        const routed = yield* route({
+          settings: pinnedToPersonal,
+          command: turn({ instanceId: requested, model: gpt }),
+          threads: { [threadId]: codexThread(team) },
+          pool: providers,
+        });
+        expect(selectionOf(routed.command)?.instanceId).toBe(team);
+        expect(routed.switched).toBeNull();
+      }
+      // A new thread still follows the pin.
+      const created = yield* route({
+        settings: pinnedToPersonal,
+        command: create({ instanceId: team, model: gpt }),
+        pool: providers,
+      });
+      expect(selectionOf(created.command)?.instanceId).toBe(personal);
+    }),
+  );
+
+  it.effect("honor explicit picks and model pins for unverified accounts", () =>
+    Effect.gen(function* () {
+      const providers = pool([
+        native(personal, 10, "ws-1"),
+        native(managed, 0, "ws-3", { subscriptionSharing: true }),
+      ]);
+      const explicit = {
+        ...create({ instanceId: managed, model: gpt }),
+        explicitAccount: true as const,
+      };
+      expect(
+        (yield* route({ settings: codexSettings, command: explicit, pool: providers })).command,
+      ).toBe(explicit);
+      const pinnedToManaged = {
+        ...codexSettings,
+        modelAccounts: { [codex]: { [gpt]: managed } },
+      };
+      const routed = yield* route({
+        settings: pinnedToManaged,
+        command: create({ instanceId: personal, model: gpt }),
+        pool: providers,
+      });
+      expect(selectionOf(routed.command)?.instanceId).toBe(managed);
     }),
   );
 });

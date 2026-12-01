@@ -4,6 +4,7 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  hasIndividualLimitPools,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
@@ -13,7 +14,6 @@ import {
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { T, Var, useGT, useMessages } from "gt-react";
-import { MULTI_ACCOUNT_DRIVERS } from "@t3tools/contracts";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
@@ -678,7 +678,7 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
           <span className="truncate font-normal text-muted-foreground">{accountName}</span>
         ) : null}
         {pool.account?.email ? <AccountChip email={pool.account.email} /> : null}
-        {pool.account?.email && MULTI_ACCOUNT_DRIVERS.has(pool.driver) ? (
+        {pool.account?.email && hasIndividualLimitPools(pool.driver) ? (
           <RedactedSensitiveText
             value={pool.account.email}
             ariaLabel={gt("Toggle account email visibility")}

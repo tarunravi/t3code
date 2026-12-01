@@ -37,6 +37,8 @@ CODEX_HOME=~/.codex_personal codex login
 
 To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker.
 
+To spread new threads across Codex CLI logins, turn on **Pool accounts** under **Billed from** on any Codex account. Each new thread starts on the login with the most measured headroom, and stays there even when that login hits a usage limit. Managed ChatGPT accounts don't report usage, so pooling leaves them out. Models set to a specific account always run there.
+
 ## Features and options
 
 - **Image generation**: Supported when your Codex version, model, and account allow it. If disabled in Codex config, add `-c features.image_generation=true` to the instance's **Launch arguments** (applies to new sessions).

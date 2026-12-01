@@ -4174,8 +4174,15 @@ describe("OrchestratorMcpService provider resolution", () => {
                 model: string;
                 options?: ReadonlyArray<{ id: string; value: unknown }>;
               };
+              explicitAccount?: boolean;
             };
             assert.equal(request.type, "delegated_task.request", testCase.name);
+            // Only a named instance holds pooling off; a driver or an inherited target pools.
+            assert.equal(
+              request.explicitAccount,
+              testCase.explicit ? true : undefined,
+              testCase.name,
+            );
             assert.equal(
               request.modelSelection.instanceId,
               testCase.selectedInstanceId,

@@ -264,6 +264,7 @@ export const make = Effect.gen(function* () {
       usageModelAliases: true,
       antigravityModelAccounts: true,
       modelAccounts: true,
+      accountPools: true,
       threadPinning: true,
       threadPinReorder: true,
       threadActiveReorder: true,

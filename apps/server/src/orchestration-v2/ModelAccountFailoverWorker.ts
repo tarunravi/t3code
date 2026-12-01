@@ -1,11 +1,11 @@
 import {
   CommandId,
+  isAccountPoolEnabled,
   MessageId,
   modelAccountRoute,
   multiAccountDriverOf,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadShell,
-  type ServerSettings,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -19,6 +19,7 @@ import {
   limitedAccountOf,
   pickModelAccount,
   type ModelAccountPoolState,
+  type ModelAccountRoutingSettings,
 } from "./modelAccountRouting.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -45,10 +46,7 @@ export function modelAccountFailoverCommand(input: {
     | "usageLimitResetAt"
     | "latestRunCompletedAt"
   >;
-  readonly settings: Pick<
-    ServerSettings,
-    "providerInstances" | "projectSettingsOverrides" | "modelAccounts"
-  >;
+  readonly settings: ModelAccountRoutingSettings;
   readonly pool: ModelAccountPoolState;
   readonly nowMs: number;
 }): OrchestrationV2Command | null {
@@ -58,6 +56,7 @@ export function modelAccountFailoverCommand(input: {
   if (
     limited === null ||
     driver === undefined ||
+    !isAccountPoolEnabled(settings, driver) ||
     shell.latestRunId === null ||
     shell.archivedAt !== null ||
     shell.settledOverride === "settled" ||
@@ -121,7 +120,11 @@ export const layer = Layer.effectDiscard(
       const command = modelAccountFailoverCommand({
         shell,
         settings: yield* settingsService.getSettings,
-        pool: { providers: yield* pool.providers, cooldowns: yield* pool.cooldowns },
+        pool: {
+          providers: yield* pool.providers,
+          cooldowns: yield* pool.cooldowns,
+          reservations: yield* pool.reservations,
+        },
         nowMs,
       });
       if (command !== null) yield* threads.dispatch(command);

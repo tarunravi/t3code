@@ -820,6 +820,7 @@ export function useComposerSend(input: ComposerSendInput) {
       selectedProviderModels: ctxSelectedProviderModels,
       selectedPromptEffort: ctxSelectedPromptEffort,
       selectedModelSelection: ctxSelectedModelSelection,
+      explicitAccount: ctxExplicitAccount,
     } = sendCtx;
     const { images: composerImages, previewAnnotations: composerPreviewAnnotations } =
       mergeDirectPreviewAnnotation({
@@ -858,6 +859,7 @@ export function useComposerSend(input: ComposerSendInput) {
       await queuedRunEdit.saveEdit(
         {
           modelSelection: ctxSelectedModelSelection,
+          explicitAccount: ctxExplicitAccount,
           prompt: promptForSend,
           images: composerImages,
           files: composerFiles,
@@ -1643,6 +1645,7 @@ export function useComposerSend(input: ComposerSendInput) {
             }),
           },
           modelSelection: ctxSelectedModelSelection,
+          ...(ctxExplicitAccount ? { explicitAccount: true } : {}),
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,

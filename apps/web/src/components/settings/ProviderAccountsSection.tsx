@@ -4,6 +4,7 @@ import type {
   ProviderInstanceId,
   ServerProvider,
 } from "@t3tools/contracts";
+import { accountPoolDescriptor } from "@t3tools/shared/accountPooling";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
@@ -11,7 +12,9 @@ import { useState } from "react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 import { AddProviderAccountDialog } from "./AddProviderAccountDialog";
+import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
 import { providerAccounts, type ProviderAccount } from "./ProviderAccounts.logic";
 import { providerClients } from "./providerDriverMeta";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
@@ -48,6 +51,7 @@ export function ProviderAccountsSection({
   selectedInstanceId,
   readOnly,
   supportsBilling,
+  pool,
   onSelect,
   onRemove,
   onRouteChange,
@@ -61,16 +65,30 @@ export function ProviderAccountsSection({
   readonly readOnly: boolean;
   /** Older servers ignore model pins and never pool accounts. */
   readonly supportsBilling: boolean;
+  /** Whether the driver's accounts pool; null on servers that always pool with their defaults. */
+  readonly pool: {
+    readonly enabled: boolean;
+    readonly onChange: (enabled: boolean) => void;
+  } | null;
   readonly onSelect: (instanceId: ProviderInstanceId) => void;
   readonly onRemove: (account: ProviderAccount) => void;
   readonly onRouteChange: (model: string, instanceId: ProviderInstanceId | null) => void;
 }) {
   const gt = useGT();
   const [adding, setAdding] = useState(false);
+  const [createdCodexAccount, setCreatedCodexAccount] = useState<ProviderInstanceId | null>(null);
   const { accounts, billable, models } = providerAccounts(driver, providers, routes);
   const labels = new Map(accounts.map((account) => [account.instanceId, account.label]));
   const driverLabel = providerClients.get(driver)?.label ?? driver;
   const allAccounts = gt("All accounts", { $context: "a model bills from any account" });
+  const failsOver = accountPoolDescriptor(driver)?.automaticFailover === true;
+  const pooled = pool?.enabled ?? true;
+  // Opening the new account remounts this section, so it waits until the dialog closes.
+  const finishAdding = (created: ProviderInstanceId | null) => {
+    setAdding(false);
+    setCreatedCodexAccount(null);
+    if (created !== null) onSelect(created);
+  };
   return (
     <>
       <SettingsSection
@@ -137,12 +155,41 @@ export function ProviderAccountsSection({
 
       {supportsBilling ? (
         <SettingsSection title={gt("Billed from")}>
+          {pool ? (
+            <SettingsRow
+              title={gt("Pool accounts")}
+              description={
+                failsOver
+                  ? gt(
+                      "Start each new thread on the account with the most measured headroom, and move a thread to another account when its account hits a usage limit. Models set to a specific account still run there.",
+                    )
+                  : gt(
+                      "Start each new thread on the account with the most measured headroom. Only accounts that report their usage take part, so managed ChatGPT accounts are left out. {provider} threads stay on their account when it hits a usage limit, because {provider} cannot continue a thread on another account. Models set to a specific account still run there.",
+                      { provider: driverLabel },
+                    )
+              }
+              control={
+                <Switch
+                  checked={pool.enabled}
+                  disabled={readOnly}
+                  onCheckedChange={(checked) => pool.onChange(Boolean(checked))}
+                  aria-label={gt("Pool {provider} accounts", { provider: driverLabel })}
+                />
+              }
+            />
+          ) : null}
           {billable.length < 2 ? (
             <SettingsRow
               title={gt("One {provider} account", { provider: driverLabel })}
-              description={gt(
-                "Add another account to spread models across accounts. Each thread stays on one account, and moves to another when its account hits a usage limit.",
-              )}
+              description={
+                pooled && failsOver
+                  ? gt(
+                      "Add another account to spread models across accounts. Each thread stays on one account, and moves to another when its account hits a usage limit.",
+                    )
+                  : gt(
+                      "Add another account to spread models across accounts. Each thread stays on one account.",
+                    )
+              }
             />
           ) : models.length === 0 ? (
             <SettingsRow
@@ -156,11 +203,24 @@ export function ProviderAccountsSection({
               className={readOnly ? "opacity-50 select-none" : undefined}
             >
               <p className="px-4 pt-3 text-xs text-muted-foreground">
-                <T>
-                  With All accounts, a new thread starts on the account with the most headroom and
-                  stays there, moving to another account only when its account hits a usage limit. A
-                  specific account always runs the model.
-                </T>
+                {!pooled ? (
+                  <T>
+                    With All accounts, a new thread runs on the account picked in the model picker.
+                    A specific account always runs the model.
+                  </T>
+                ) : failsOver ? (
+                  <T>
+                    With All accounts, a new thread starts on the account with the most headroom and
+                    stays there, moving to another account only when its account hits a usage limit.
+                    A specific account always runs the model.
+                  </T>
+                ) : (
+                  <T>
+                    With All accounts, a new thread starts on the account with the most headroom and
+                    stays there, even when its account hits a usage limit. A specific account always
+                    runs the model.
+                  </T>
+                )}
               </p>
               {models.map((model) => (
                 <SettingsRow
@@ -192,7 +252,7 @@ export function ProviderAccountsSection({
                       </SelectTrigger>
                       <SelectPopup align="end" alignItemWithTrigger={false}>
                         <SelectItem value={ALL_ACCOUNTS}>{allAccounts}</SelectItem>
-                        {billable.map((account) => (
+                        {model.accounts.map((account) => (
                           <SelectItem key={account.instanceId} value={account.instanceId}>
                             {account.label}
                           </SelectItem>
@@ -207,18 +267,22 @@ export function ProviderAccountsSection({
         </SettingsSection>
       ) : null}
 
-      {adding ? (
+      {!adding ? null : driver === "codex" ? (
+        // Codex accounts are managed homes that share one Codex state, not isolated instances.
+        <AddManagedCodexAccountDialog
+          environmentId={environmentId}
+          onAccountCreated={(instanceId) => setCreatedCodexAccount(instanceId)}
+          onClose={() => finishAdding(createdCodexAccount)}
+        />
+      ) : (
         <AddProviderAccountDialog
           environmentId={environmentId}
           environmentLabel={environmentLabel}
           driver={driver}
           accountCount={accounts.length}
-          onClose={(created) => {
-            setAdding(false);
-            if (created !== null) onSelect(created);
-          }}
+          onClose={finishAdding}
         />
-      ) : null}
+      )}
     </>
   );
 }

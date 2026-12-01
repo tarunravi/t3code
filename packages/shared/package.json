@@ -451,6 +451,10 @@
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
     },
+    "./accountPooling": {
+      "types": "./src/accountPooling.ts",
+      "import": "./src/accountPooling.ts"
+    },
     "./desktopAppControl": {
       "types": "./src/desktopAppControl.ts",
       "import": "./src/desktopAppControl.ts"

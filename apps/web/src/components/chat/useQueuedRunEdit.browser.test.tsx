@@ -513,6 +513,22 @@ describe("useQueuedRunEdit", () => {
     );
   });
 
+  it("keeps the account the user picked for the queued message", async () => {
+    for (const explicitAccount of [true, false]) {
+      const { hook } = setup();
+      mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+      await using _screen = await render(view(THREAD_A, "queued", hook));
+      await beginChangedEdit(hook);
+      await act(() =>
+        requireHook(hook).saveEdit({ ...savedContent("changed"), explicitAccount }, () => {}),
+      );
+      const [call] = mocks.editQueuedRun.mock.calls[0] as [{ readonly input: object }];
+      expect(call.input).toMatchObject({ modelSelection: savedContent("").modelSelection });
+      if (explicitAccount) expect(call.input).toMatchObject({ explicitAccount: true });
+      else expect(call.input).not.toHaveProperty("explicitAccount");
+    }
+  });
+
   it("opens an edit with only the thread and machine records its text still mentions", async () => {
     const { hook } = setup();
     const thread = threadContextRecord(THREAD_B, "Support Any File Uploads");
