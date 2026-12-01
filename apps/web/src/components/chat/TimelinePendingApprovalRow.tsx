@@ -13,8 +13,8 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
-import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
-import { TimelineRowCtx } from "./timelineRowContext";
+import { WorkEntryIcon, type WorkEntryIconName } from "./TimelineToolActivityIcon";
+import { TimelineRowCtx, type TimelineRowSharedState } from "./timelineRowContext";
 import { WorkLogRow } from "./WorkLog";
 
 const APPROVAL_PRESENTATION = {
@@ -50,6 +50,25 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   approval: PendingApproval;
 }) {
   const { respondingRequestIds, canOperateThread, onRespondToApproval } = use(TimelineRowCtx);
+  return (
+    <PendingApprovalRow
+      approval={approval}
+      respondingRequestIds={respondingRequestIds}
+      canOperateThread={canOperateThread}
+      onRespondToApproval={onRespondToApproval}
+    />
+  );
+});
+
+export function PendingApprovalRow({
+  approval,
+  respondingRequestIds,
+  canOperateThread,
+  onRespondToApproval,
+}: { approval: PendingApproval } & Pick<
+  TimelineRowSharedState,
+  "respondingRequestIds" | "canOperateThread" | "onRespondToApproval"
+>) {
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
@@ -63,11 +82,9 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       data-v2-item-type="approval_request"
       wrapLabel
       icon={
-        <ToolActivityIconView
-          icon={undefined}
-          fallbackName={pushHooks ? "terminal" : presentation.icon}
-          className="block size-4 shrink-0 stroke-2 text-icon-muted"
-          muted
+        <WorkEntryIcon
+          name={pushHooks ? "terminal" : presentation.icon}
+          className="block size-4 shrink-0 stroke-2 text-icon-muted opacity-70 light:brightness-60"
         />
       }
       label={
@@ -139,4 +156,4 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       </div>
     </WorkLogRow>
   );
-});
+}

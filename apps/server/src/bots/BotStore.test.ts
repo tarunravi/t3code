@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { hatchRoutineId } from "@t3tools/bots/hatch";
 import { mentionedHandles } from "@t3tools/bots/mentions";
+import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -23,6 +24,55 @@ const layerTest = Layer.mergeAll(
 
 describe("bot store", () => {
   it.layer(layerTest)("store", (it) => {
+    it.effect("adds concise work guidance once to existing and newly created bot threads", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-context-" });
+        const store = yield* BotStore.BotStore;
+        const context = yield* BotTurnContext.BotTurnContext;
+        const existingThreadId = ThreadId.make("existing-bot-thread");
+        const existingBot = yield* store.create({
+          handle: "existing",
+          name: "Existing",
+          rolePrompt: "Use a calm tone.",
+          main: false,
+          character: "lumi",
+          memoryRoot: path.join(root, "existing"),
+        });
+        yield* store.update(existingBot.id, { mainThreadId: existingThreadId });
+        const newBot = yield* store.create({
+          handle: "new-bot",
+          name: "New Bot",
+          rolePrompt: "Use a direct tone.",
+          main: false,
+          character: "kai",
+          memoryRoot: path.join(root, "new-bot"),
+        });
+
+        const existing = yield* context.entriesFor({ id: existingThreadId });
+        const created = yield* context.entriesFor({
+          id: ThreadId.make("new-bot-thread"),
+          managedByBotId: newBot.id,
+        });
+        const ordinary = yield* context.entriesFor({ id: ThreadId.make("ordinary-v2-thread") });
+
+        for (const [entries, rolePrompt] of [
+          [existing, existingBot.rolePrompt],
+          [created, newBot.rolePrompt],
+        ] as const) {
+          const prompt = entries.map((entry) => entry.text).join("\n\n");
+          assert.include(prompt, rolePrompt);
+          assert.lengthOf(prompt.match(/Do routine work silently\./gu) ?? [], 1);
+          assert.include(
+            prompt,
+            "End requested work with the outcome and any action I need to take.",
+          );
+        }
+        assert.deepEqual(ordinary, []);
+      }),
+    );
+
     it.effect("keeps bots, memory, hatch links, handoff depth, rooms, caps, and the cursor", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;

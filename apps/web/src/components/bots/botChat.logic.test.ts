@@ -70,7 +70,7 @@ describe("buildBotChatEntries", () => {
       mcp("t2", "mcp__salesforce__list_accounts", {
         content: [{ type: "text", text: "62 pulled" }],
       }),
-      shell("t3", "false", "", 1),
+      { ...shell("t3", "false", "Command failed", 1), status: "failed" },
       reply("a1", "Done."),
     ]);
     expect(entries.map((entry) => entry.kind)).toEqual(["user", "tools", "bot"]);
@@ -78,9 +78,10 @@ describe("buildBotChatEntries", () => {
     expect(tools.map((tool) => [tool.kind, tool.name, tool.result, tool.state])).toEqual([
       ["shell", null, "62 accounts", "done"],
       ["tool", "salesforce list accounts", "62 pulled", "done"],
-      ["shell", null, "exit 1", "done"],
+      ["shell", null, "exit 1", "failed"],
     ]);
     expect(tools[0]!.detail).toBe("$ ls accounts\na.csv\nb.csv\n62 accounts");
+    expect(tools[2]!.detail).toBe("$ false\nCommand failed");
   });
 
   it("credits a run of helpers in one block", () => {
@@ -128,11 +129,13 @@ describe("buildBotChatEntries", () => {
   });
 
   it("has no worked time while a step runs", () => {
-    const entries = entriesOf(
-      [shell("t1", "sleep 5", "")].map((item) => ({ ...item, status: "running" })),
-    );
+    const entries = entriesOf([{ ...shell("t1", "ls drafts", "draft.md"), status: "running" }]);
     const tools = entries[0]!;
     expect(tools.kind === "tools" ? workedSeconds(tools) : "not tools").toBeNull();
+    expect(tools).toMatchObject({
+      kind: "tools",
+      tools: [{ state: "running", result: "ls drafts", detail: "$ ls drafts\ndraft.md" }],
+    });
   });
 
   it("names a tool's target by file name, and an edit by its file's name", () => {

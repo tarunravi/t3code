@@ -3811,6 +3811,11 @@ export default function ChatView(props: ChatViewProps) {
                       threadRef={activeThreadRef}
                       cwd={gitCwd ?? undefined}
                       bottomInset={composerReservedHeight}
+                      pendingApprovals={pendingApprovals}
+                      heldApprovalRequestIds={heldApprovalRequestIds}
+                      respondingRequestIds={respondingRequestIds}
+                      onRespondToApproval={onRespondToApprovalStable}
+                      canOperateThread={canOperateThread}
                     />
                   ) : (
                     <WorkspaceMutationIdContext value={workspaceMutationId}>

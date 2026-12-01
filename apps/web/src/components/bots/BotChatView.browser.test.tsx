@@ -1,5 +1,11 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { RunId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import {
+  NodeId,
+  ProviderSessionId,
+  RunId,
+  RuntimeRequestId,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -18,6 +24,7 @@ import {
   assistantItem,
   installFakeEnvironment,
   threadWithHistory,
+  threadWithQuestion,
   turnItemBase,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
@@ -72,7 +79,17 @@ it("shows a bot's thread as a chat beside its character, and a normal thread as 
       prompt: "Gather the Acme threads",
       result: "Sent over the Acme threads.",
     },
-    assistantItem(seeded.id, runId, "lumi-final", 5, "All set, the drafts are queued."),
+    {
+      ...at("lumi-error", 5),
+      type: "error",
+      failure: {
+        class: "provider_error",
+        message: "The first request timed out.",
+        code: null,
+        retryable: true,
+      },
+    },
+    assistantItem(seeded.id, runId, "lumi-final", 6, "All set, the drafts are queued."),
   ];
   const lumi = { ...seeded, items, managedByBotId: "bot-lumi" };
   const normal = threadWithHistory("plain-thread", 1);
@@ -93,6 +110,7 @@ it("shows a bot's thread as a chat beside its character, and a normal thread as 
   const chat = page.getByRole("region", { name: "Conversation with Lumi" });
   await expect.element(chat).toBeVisible();
   await expect.element(chat.getByText("lumi-chat: question 0")).toBeVisible();
+  await expect.element(chat.getByText("The first request timed out.")).toBeVisible();
   await expect.element(chat.getByText("All set, the drafts are queued.")).toBeVisible();
   // The user's messages sit on the right in bubbles, the bot's replies on the left.
   const userBubble = chat
@@ -137,6 +155,85 @@ it("shows a bot's thread as a chat beside its character, and a normal thread as 
   await expect.element(page.getByText("Answer 0 for plain-thread.")).toBeVisible();
   expect(page.getByRole("region", { name: /Conversation with/ }).query()).toBeNull();
   await expect.element(page.getByText("Add project script")).toBeVisible();
+});
+
+it("keeps live tool details folded and shows bot approvals and questions", async () => {
+  const seed = threadWithHistory("bot-approval", 1);
+  const runId = RunId.make("bot-approval-run-0");
+  const requestId = RuntimeRequestId.make("bot-command-approval");
+  const tool = turnItemBase(seed.id, runId, "running-shell", 2);
+  const approval = {
+    ...seed,
+    managedByBotId: "bot-lumi",
+    items: [
+      ...seed.items,
+      {
+        ...tool,
+        type: "command_execution",
+        status: "running",
+        completedAt: null,
+        input: "ls queued-drafts",
+        output: "draft-1.txt",
+      },
+      {
+        ...turnItemBase(seed.id, runId, "approval-item", 3),
+        type: "approval_request",
+        status: "waiting",
+        completedAt: null,
+        requestId,
+        requestKind: "command",
+        prompt: "publish drafts",
+      },
+    ] satisfies OrchestrationV2TurnItem[],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: NodeId.make("approval-node"),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
+        createdAt: tool.startedAt,
+        resolvedAt: null,
+      },
+    ] as const,
+  };
+  const question = {
+    ...threadWithQuestion("bot-question", "Which draft should I publish?"),
+    managedByBotId: "bot-lumi",
+  };
+  using _environment = installFakeEnvironment([approval, question], {
+    bots: [fakeBot({ id: "bot-lumi", name: "Lumi", threadId: approval.id, main: true })],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1728, 994);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${approval.id}`] }),
+  );
+  await router.load();
+  // AppRoot provides its own router.
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+
+  const chat = page.getByRole("region", { name: "Conversation with Lumi" });
+  const approvalRow = chat.getByRole("group", { name: "Command approval" });
+  await expect.element(approvalRow.getByText("publish drafts")).toBeVisible();
+  await expect.element(approvalRow.getByRole("button", { name: "Approve" })).toBeEnabled();
+  await expect.element(approvalRow.getByRole("button", { name: "Decline" })).toBeEnabled();
+  const activity = chat.getByRole("button", { name: /Working….*1 step/ });
+  await expect.element(activity).toHaveAttribute("aria-expanded", "false");
+  expect(chat.getByText("ls queued-drafts", { exact: true }).query()).toBeNull();
+  await activity.click();
+  const tools = chat.getByRole("list", { name: "Tool activity" });
+  await expect.element(tools.getByText("ls queued-drafts", { exact: true })).toBeVisible();
+  await tools.getByRole("button", { name: /Shell/ }).click();
+  await expect.element(tools.getByText(/draft-1\.txt/)).toBeVisible();
+
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${question.id}` as never });
+  await expect.element(page.getByText("Which draft should I publish?")).toBeVisible();
 });
 
 it("credits bot-to-bot messages: Messaged line, a side conversation, and Message from on the receiver", async () => {

@@ -10,6 +10,9 @@ import * as BotMemory from "./BotMemory.ts";
 import * as BotStore from "./BotStore.ts";
 import { BotDailyTokenCapError, capSpentKey, nextUsageDayStart, usageDay } from "./BotUsage.ts";
 
+const BOT_COMMUNICATION_INSTRUCTIONS =
+  "Do routine work silently. Send a short update when you need a decision, hit a blocker, or learn something that changes the plan. End requested work with the outcome and any action I need to take. Include commands or raw output only when I ask or when a short excerpt helps explain a failure.";
+
 export interface BotAppContextEntry {
   readonly key: string;
   readonly text: string;
@@ -82,7 +85,9 @@ const make = Effect.gen(function* () {
       {
         key: `bot_persona_${bot.id}`,
         updatedAt: bot.updatedAt,
-        text: [body, sealed, subagents, tools].filter((part) => part !== null).join("\n\n"),
+        text: [body, sealed, subagents, tools, BOT_COMMUNICATION_INSTRUCTIONS]
+          .filter((part) => part !== null)
+          .join("\n\n"),
       },
     ];
   });

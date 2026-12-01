@@ -10,8 +10,11 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { observeResize } from "~/lib/observeResize";
 import { useQuietBotThreadShells, useThreadVisibleTurnItems } from "~/state/entities";
 import { cn } from "~/lib/utils";
+import type { PendingApproval } from "~/session-logic";
 
 import ChatMarkdown from "../ChatMarkdown";
+import { PendingApprovalRow } from "../chat/TimelinePendingApprovalRow";
+import type { TimelineRowSharedState } from "../chat/timelineRowContext";
 import { BotMascot } from "./BotMascot.tsx";
 import { BotSettingsForm } from "./BotSettingsForm.tsx";
 import {
@@ -213,23 +216,20 @@ function ToolLine(props: { readonly tool: BotChatTool }) {
 }
 
 /**
- * A run of tool calls as one quiet line in the chat: what the bot is doing
- * while it runs, how long it worked once done. It opens to the steps.
+ * A run of tool calls as one quiet status line that opens to the steps.
  */
 function ToolsBlock(props: { readonly entry: Extract<BotChatEntry, { kind: "tools" }> }) {
   const gt = useGT();
-  const label = useToolLabel();
   const [open, setOpen] = useState(false);
   const { tools } = props.entry;
-  const current = tools.findLast((tool) => tool.state === "running") ?? null;
+  const running = tools.some((tool) => tool.state === "running");
   const failed = tools.some((tool) => tool.state === "failed");
   const seconds = workedSeconds(props.entry);
-  const summary =
-    current !== null
-      ? [label(current), current.result].filter((part) => part !== "").join(" · ")
-      : seconds === null
-        ? gt("Worked")
-        : gt("Worked for {seconds}s", { seconds });
+  const summary = running
+    ? gt("Working…")
+    : seconds === null
+      ? gt("Worked")
+      : gt("Worked for {seconds}s", { seconds });
   return (
     <div className="flex w-full min-w-0 flex-col items-start" data-bot-chat-tools>
       <button
@@ -238,7 +238,7 @@ function ToolsBlock(props: { readonly entry: Extract<BotChatEntry, { kind: "tool
         className="flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
         onClick={() => setOpen(!open)}
       >
-        {current !== null ? (
+        {running ? (
           <StepIcon state="running" />
         ) : failed ? (
           <StepIcon state="failed" />
@@ -514,14 +514,21 @@ function sideConversation(input: {
  * and helpers credited inline. It reads the same thread data as the normal
  * timeline; only the presentation differs.
  */
-export function BotChatTimeline(props: {
-  readonly bot: BotCard;
-  readonly thread: OrchestrationV2ThreadShell;
-  readonly threadRef: ScopedThreadRef | null;
-  readonly cwd: string | undefined;
-  /** Space the composer overlay covers at the bottom. */
-  readonly bottomInset: number;
-}) {
+export function BotChatTimeline(
+  props: {
+    readonly bot: BotCard;
+    readonly thread: OrchestrationV2ThreadShell;
+    readonly threadRef: ScopedThreadRef | null;
+    readonly cwd: string | undefined;
+    /** Space the composer overlay covers at the bottom. */
+    readonly bottomInset: number;
+    readonly pendingApprovals: ReadonlyArray<PendingApproval>;
+    readonly heldApprovalRequestIds: ReadonlySet<string>;
+  } & Pick<
+    TimelineRowSharedState,
+    "respondingRequestIds" | "canOperateThread" | "onRespondToApproval"
+  >,
+) {
   const gt = useGT();
   const items = useThreadVisibleTurnItems(props.threadRef);
   const entries = buildBotChatEntries(items);
@@ -586,6 +593,17 @@ export function BotChatTimeline(props: {
               />
             ))
           )}
+          {props.pendingApprovals
+            .filter((approval) => !props.heldApprovalRequestIds.has(approval.requestId))
+            .map((approval) => (
+              <PendingApprovalRow
+                key={approval.requestId}
+                approval={approval}
+                respondingRequestIds={props.respondingRequestIds}
+                canOperateThread={props.canOperateThread}
+                onRespondToApproval={props.onRespondToApproval}
+              />
+            ))}
           {working && last?.kind !== "bot" ? (
             <Row side="start">
               <span
