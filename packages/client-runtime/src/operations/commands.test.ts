@@ -281,6 +281,8 @@ describe("V2 environment commands", () => {
         runtimeMode: "full-access",
         interactionMode: "default",
         titleSeed: "Continue here",
+        modelSelection: v2Projection.thread.modelSelection,
+        explicitAccount: false,
         bootstrap: {
           createThread: {
             projectId: ProjectId.make("project-1"),
@@ -299,6 +301,7 @@ describe("V2 environment commands", () => {
         threadId: v2ThreadId,
         title: "Continue here",
         generateTitle: true,
+        explicitAccount: false,
         workspaceStrategy: {
           type: "existing_worktree",
           worktreePath: "/workspace/project-worktrees/feature",
@@ -333,12 +336,15 @@ describe("V2 environment commands", () => {
           runtimeMode: "full-access",
           interactionMode: "default",
           titleSeed: mode,
+          modelSelection: v2Projection.thread.modelSelection,
+          explicitAccount: false,
           dispatchMode: mode,
         }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
 
         expect(commands.at(-1)).toMatchObject({
           type: "message.dispatch",
           titleSeed: mode,
+          explicitAccount: false,
           dispatchMode: { type: expectedType },
           ...(mode === "queue" || mode === "start" ? {} : { deliveryIntent: mode }),
         });

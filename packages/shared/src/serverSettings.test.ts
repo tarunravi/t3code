@@ -978,6 +978,31 @@ describe("synchronized model preferences", () => {
     expect(first.favorites).toEqual([{ provider, model: "sol" }]);
   });
 
+  it("writes multi-account model visibility across the logical account group", () => {
+    const codex = ProviderDriverKind.make("codex");
+    const work = ProviderInstanceId.make("codex_work");
+    const current: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: {
+        [ProviderInstanceId.make("codex")]: { driver: codex },
+        [work]: { driver: codex },
+      },
+      providerModelPreferences: {
+        [work]: { hiddenModels: ["gpt-6-carbon"], modelOrder: [] },
+      },
+    };
+
+    const hidden = applyServerSettingsPatch(current, {
+      setModelsHidden: [
+        { provider: ProviderInstanceId.make("codex"), model: "gpt-6-carbon", hidden: false },
+      ],
+    });
+    expect(hidden.providerModelPreferences?.[work]?.hiddenModels).toEqual([]);
+    expect(
+      hidden.providerModelPreferences?.[ProviderInstanceId.make("codex")]?.hiddenModels,
+    ).toEqual([]);
+  });
+
   it("preserves unrelated models and providers during bulk visibility and order edits", () => {
     const otherProvider = ProviderInstanceId.make("claude_work");
     const initial = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {

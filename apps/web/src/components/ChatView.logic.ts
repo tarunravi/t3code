@@ -30,6 +30,8 @@ import {
   type CommandId,
   type EnvironmentId,
   isProviderDriverKind,
+  MULTI_ACCOUNT_DRIVERS,
+  defaultInstanceIdForDriver,
   ProjectId,
   type MessageId,
   type ModelSelection,
@@ -542,8 +544,15 @@ export function resolveComposerProviderSelection(input: {
     : input.lockedProvider
       ? (input.lockedInstanceId ?? requestedInstanceId)
       : requestedInstanceId;
+  const selectedInstanceId =
+    selectedProviderEntry !== undefined &&
+    requestedInstanceId === defaultInstanceIdForDriver(selectedProviderEntry.driverKind) &&
+    MULTI_ACCOUNT_DRIVERS.has(selectedProviderEntry.driverKind)
+      ? requestedInstanceId
+      : selectedProviderEntry?.instanceId;
   return {
     selectedProviderEntry,
+    selectedInstanceId,
     requestedInstanceId,
     requestedDriverKind,
     lockedContinuationGroupKey,
@@ -911,6 +920,8 @@ export function getStartedThreadModelChangeBlockReason(
     currentModelSelection: ModelSelection;
     currentProviderInstanceId?: ModelSelection["instanceId"] | null | undefined;
     nextModelSelection: ModelSelection;
+    /** Account picks within one logical multi-account provider are routing choices, not provider switches. */
+    driverOfInstanceId?: (instanceId: ModelSelection["instanceId"]) => ProviderDriverKind | null;
   },
   resolve: MessageResolver = m,
 ): { title: string; description: string } | null {
@@ -921,9 +932,14 @@ export function getStartedThreadModelChangeBlockReason(
     ...input.currentModelSelection,
     instanceId: input.currentProviderInstanceId ?? input.currentModelSelection.instanceId,
   };
+  const currentDriver = input.driverOfInstanceId?.(currentModelSelection.instanceId) ?? null;
+  const nextDriver = input.driverOfInstanceId?.(input.nextModelSelection.instanceId) ?? null;
   if (
     currentModelSelection.instanceId === input.nextModelSelection.instanceId ||
-    input.supportsProviderSwitchingViaHandoff === true
+    input.supportsProviderSwitchingViaHandoff === true ||
+    (currentDriver !== null &&
+      currentDriver === nextDriver &&
+      MULTI_ACCOUNT_DRIVERS.has(currentDriver))
   ) {
     return null;
   }

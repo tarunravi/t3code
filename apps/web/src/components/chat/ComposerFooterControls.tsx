@@ -1,3 +1,4 @@
+import { logicalInstanceIdFor } from "@t3tools/shared/accountPooling";
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
@@ -295,14 +296,19 @@ export function ComposerModelPicker({
   readonly onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; explicitAccount?: boolean | undefined },
   ) => void;
 }) {
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
     const current = multipleModelSelections ?? [selectedModelSelection];
+    const logicalId = (instanceId: ProviderInstanceId) => {
+      const entry = instanceEntries.find((entry) => entry.instanceId === instanceId);
+      return entry === undefined ? instanceId : logicalInstanceIdFor(instanceId, entry.driverKind);
+    };
+    const pickedLogicalId = logicalId(instanceId);
     const matchesModel = (selection: ModelSelection) => {
-      if (selection.instanceId !== instanceId) return false;
+      if (logicalId(selection.instanceId) !== pickedLogicalId) return false;
       const entry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
       const resolvedModel = resolveModelPickerSelectedModel({
         driverKind: entry?.driverKind,
@@ -328,6 +334,7 @@ export function ComposerModelPicker({
   return (
     <ProviderModelPicker
       {...pickerProps}
+      selectLogicalProvider
       {...(multipleModelsEnabled
         ? {
             ...(multipleModelSelections !== null
@@ -336,9 +343,9 @@ export function ComposerModelPicker({
             onToggleModel: toggleModel,
           }
         : {})}
-      onInstanceModelChange={(instanceId, model) => {
+      onInstanceModelChange={(instanceId, model, explicitAccount) => {
         onMultipleModelSelectionsChange(null);
-        onProviderModelSelect(instanceId, model);
+        onProviderModelSelect(instanceId, model, { explicitAccount });
       }}
     />
   );

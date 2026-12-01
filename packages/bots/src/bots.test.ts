@@ -193,25 +193,30 @@ describe("bot token counts", () => {
 describe("bot avatar model", () => {
   it("defaults Lumi and Kai, leaves others unset, and lets a setting or env name the file", () => {
     assert.strictEqual(
-      avatarModelPath({ handle: "lumi", configured: null, env: {} }),
+      avatarModelPath({ handle: "lumi", character: "lumi", configured: null, env: {} }),
       LUMI_AVATAR_MODEL_PATH,
     );
     assert.strictEqual(
-      avatarModelPath({ handle: "kai", configured: null, env: {} }),
+      avatarModelPath({ handle: "kai", character: "kai", configured: null, env: {} }),
       KAI_AVATAR_MODEL_PATH,
     );
-    assert.strictEqual(avatarModelPath({ handle: "nova", configured: null, env: {} }), null);
+    assert.strictEqual(
+      avatarModelPath({ handle: "nova", character: "custom", configured: null, env: {} }),
+      null,
+    );
     assert.strictEqual(
       avatarModelPath({
-        handle: "kai",
+        handle: "nova",
+        character: "kai",
         configured: null,
-        env: { T3_BOT_AVATAR_MODEL_KAI: "avatar/kai/model3.json" },
+        env: { T3_BOT_AVATAR_MODEL_NOVA: "avatar/kai/model3.json" },
       }),
       "avatar/kai/model3.json",
     );
     assert.strictEqual(
       avatarModelPath({
         handle: "lumi",
+        character: "lumi",
         configured: "avatar/custom/model3.json",
         env: { T3_BOT_AVATAR_MODEL_LUMI: "avatar/env/model3.json" },
       }),
@@ -220,6 +225,7 @@ describe("bot avatar model", () => {
     assert.strictEqual(
       avatarModelPath({
         handle: "lumi",
+        character: "lumi",
         configured: LUMI_AVATAR_MODEL_PATH,
         env: { T3_BOT_AVATAR_MODEL_LUMI: "avatar/env/model3.json" },
       }),
@@ -362,7 +368,8 @@ describe("bot voice", () => {
     assert.strictEqual(botVoice("lumi", null), "ara");
     assert.strictEqual(botVoice("kai", undefined), "rex");
     assert.strictEqual(botVoice("kai", "sal"), "sal");
-    assert.strictEqual(botVoice("nova", null), "eve");
+    assert.strictEqual(botVoice("custom", null), "eve");
+    assert.strictEqual(botVoice("kai", null), "rex");
     assert.strictEqual(botVoice("kai", "Not A Voice"), "rex");
     assert.deepStrictEqual(parseBotSettingsPatch({ voice: "leo" }), {
       ok: true,

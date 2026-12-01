@@ -1,5 +1,9 @@
 import { voiceIdAllowed } from "./voice.ts";
 
+/** Personas a new bot may start with. `custom` is a blank persona the user shapes. */
+export const BOT_CHARACTER_IDS = ["custom", "lumi", "kai"] as const;
+export type BotCharacterId = (typeof BOT_CHARACTER_IDS)[number];
+
 /**
  * Per-bot settings a user may change without touching the database. Each field
  * is optional; `null` clears it. Unknown fields are refused so a typo is not
@@ -175,6 +179,8 @@ export interface NewBotInput {
   readonly name: string;
   readonly shape?: string;
   readonly color?: string;
+  readonly characterMode: boolean;
+  readonly character: BotCharacterId;
 }
 
 export type NewBotInputResult =
@@ -187,11 +193,31 @@ export function parseNewBotInput(body: unknown): NewBotInputResult {
     return { ok: false, error: "Send a JSON object." };
   }
   const input = body as Record<string, unknown>;
-  const unknown = Object.keys(input).filter((key) => !["name", "shape", "color"].includes(key));
+  const unknown = Object.keys(input).filter(
+    (key) => !["name", "shape", "color", "characterMode", "character"].includes(key),
+  );
   if (unknown.length > 0) return { ok: false, error: `Unknown field: ${unknown.join(", ")}.` };
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (name.length === 0 || name.length > MAX_BOT_NAME || /[\u0000-\u001f\u007f]/u.test(name)) {
     return { ok: false, error: `name is 1 to ${MAX_BOT_NAME} characters on one line.` };
+  }
+  let characterMode = false;
+  if ("characterMode" in input) {
+    if (typeof input.characterMode !== "boolean") {
+      return { ok: false, error: "characterMode is true or false." };
+    }
+    characterMode = input.characterMode;
+  }
+  let character: BotCharacterId = "custom";
+  if ("character" in input) {
+    const value = input.character;
+    if (typeof value !== "string" || !BOT_CHARACTER_IDS.includes(value as BotCharacterId)) {
+      return { ok: false, error: "character is custom, lumi or kai." };
+    }
+    character = value as BotCharacterId;
+  }
+  if (character !== "custom" && !characterMode) {
+    return { ok: false, error: "A character preset needs characterMode: true." };
   }
   const look: { shape?: string; color?: string } = {};
   for (const field of ["shape", "color"] as const) {
@@ -200,7 +226,7 @@ export function parseNewBotInput(body: unknown): NewBotInputResult {
     if (value === null) return { ok: false, error: `${field} is a short id or hex.` };
     look[field] = value;
   }
-  return { ok: true, input: { name, ...look } };
+  return { ok: true, input: { name, characterMode, character, ...look } };
 }
 
 /**

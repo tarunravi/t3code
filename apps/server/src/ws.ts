@@ -2282,7 +2282,9 @@ export const layerWsRpc = (
                           ? {}
                           : { generateTitle: input.generateTitle }),
                         modelSelection: input.modelSelection,
-                        ...(input.explicitAccount === true ? { explicitAccount: true } : {}),
+                        ...(input.explicitAccount === undefined
+                          ? {}
+                          : { explicitAccount: input.explicitAccount }),
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,
                         workspaceStrategy,

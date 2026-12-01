@@ -728,6 +728,7 @@ function ThreadRouteContent(
         composer.modelSelection ?? undefined,
         selectedThread,
         routeEnvironmentRuntime?.serverConfig?.providers,
+        composer.explicitAccount,
       ),
       messageId: MessageId.make(uuidv4()),
       createdAt: new Date().toISOString(),

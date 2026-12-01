@@ -91,7 +91,7 @@ it("continues on the resumed thread's model after the composer moves to another 
     manualContinuationOfRunId: "run:interrupted",
     modelSelection: threadAModel,
   });
-  expect(input).not.toHaveProperty("explicitAccount");
+  expect(input).toMatchObject({ explicitAccount: false });
 });
 
 it("resumes on an account the user picked, so pooling does not move it back", async () => {

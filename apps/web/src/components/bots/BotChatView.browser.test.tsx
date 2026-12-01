@@ -341,9 +341,9 @@ it("credits bot-to-bot messages: Messaged line, a side conversation, and Message
 
 it("Character Mode puts the character in the middle with the chat and composer in a column beside it", async () => {
   const seeded = threadWithHistory("kai-chat", 1);
-  const kai = { ...seeded, managedByBotId: "bot-kai" };
+  const kai = { ...seeded, managedByBotId: "bot-kai-character" };
   using _environment = installFakeEnvironment([kai], {
-    bots: [fakeBot({ id: "bot-kai", name: "Kai", threadId: kai.id, characterMode: true })],
+    bots: [fakeBot({ id: kai.managedByBotId, name: "Kai", threadId: kai.id, characterMode: true })],
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,

@@ -1,4 +1,4 @@
-/** The seeded bots' Cubism model, relative to each bot's own directory. */
+/** The built-in characters' Cubism model, relative to each bot's own directory. */
 export const LUMI_AVATAR_MODEL_PATH = "avatar/model/model3.json";
 export const KAI_AVATAR_MODEL_PATH = "avatar/model/model3.json";
 
@@ -12,15 +12,16 @@ const envName = (handle: string) =>
 
 /**
  * A stored path that is not the built-in default wins. Otherwise the homeserver
- * env `T3_BOT_AVATAR_MODEL_<HANDLE>` wins. Lumi and Kai then fall back to
- * their seeded model. Other bots stay unset. This is a Cubism file path, not an LLM.
+ * env `T3_BOT_AVATAR_MODEL_<HANDLE>` wins. Lumi and Kai characters then fall back
+ * to their bundled model. Other bots stay unset. This is a Cubism file path, not an LLM.
  */
 export function avatarModelPath(input: {
   readonly handle: string;
+  readonly character: string;
   readonly configured: string | null;
   readonly env: Readonly<Record<string, string | undefined>>;
 }): string | null {
-  const builtin = BUILTIN_MODEL_PATHS[input.handle] ?? null;
+  const builtin = BUILTIN_MODEL_PATHS[input.character] ?? null;
   const configured = input.configured?.trim() || null;
   if (configured !== null && configured !== builtin) return configured;
   const fromEnv = input.env[envName(input.handle)]?.trim();

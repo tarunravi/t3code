@@ -1,4 +1,5 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import type { NewBotInput } from "@t3tools/bots/settings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -13,6 +14,7 @@ import { getRouter } from "~/router";
 import { fakeBot } from "../../test/fakeBots";
 import {
   ENVIRONMENT_ID,
+  emitNewThread,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
@@ -29,6 +31,75 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
     import("effect/Layer"),
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+});
+
+it("creates a bot from an empty sidebar with a Character Mode preset", async () => {
+  const alpha = threadWithHistory("alpha", 1);
+  const bots: Array<ReturnType<typeof fakeBot>> = [];
+  using _environment = installFakeEnvironment([alpha], { bots });
+  const requests: unknown[] = [];
+  const fetchEnvironment = globalThis.fetch;
+  using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname !== "/api/bots" || request.method !== "POST") {
+      return fetchEnvironment(input, init);
+    }
+    const body = (await request.json()) as NewBotInput;
+    requests.push(body);
+    const bot = fakeBot({
+      id: `bot-${body.name.toLowerCase()}`,
+      name: body.name,
+      threadId: `bot-chat-${body.name.toLowerCase()}`,
+      characterMode: body.characterMode,
+    });
+    bots.push(bot);
+    return Response.json({ bot }, { status: 201 });
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  using _auth = vi
+    .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+    .mockResolvedValue({ status: "authenticated" });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${alpha.id}`] }),
+  );
+  await router.load();
+  await using screen = await render(<AppRoot router={router} />, { router: false });
+
+  const section = screen.getByRole("region", { name: "Bots" });
+  await expect.element(section.getByText("No bots yet")).toBeVisible();
+  await expect.element(screen.getByText(alpha.title)).toBeVisible();
+  await section.getByRole("button", { name: "New bot" }).click();
+  const form = section.getByRole("form", { name: "New bot" });
+  const mode = form.getByRole("switch", { name: "Character Mode" });
+  const presets = form.getByRole("radiogroup", { name: "Character" });
+  expect(presets.query()).toBeNull();
+
+  const kai = { ...threadWithHistory("kai-main", 1), managedByBotId: "bot-kai" };
+  bots.push(fakeBot({ id: "bot-kai", name: "Kai", threadId: kai.id }));
+  await emitNewThread(kai);
+  await expect.element(section.getByRole("button", { name: "Chat with Kai" })).toBeVisible();
+
+  await mode.click();
+  await expect.element(presets.getByRole("radio", { name: "Lumi" })).toBeVisible();
+  await presets.getByRole("radio", { name: "Kai" }).click();
+  await expect.element(form.getByRole("textbox", { name: "Bot name" })).toHaveValue("Kai");
+  await mode.click();
+  expect(presets.query()).toBeNull();
+  await form.getByRole("textbox", { name: "Bot name" }).fill("Nova");
+  await form.getByRole("button", { name: "Create bot" }).click();
+  await expect.element(section.getByRole("button", { name: "Chat with Nova" })).toBeVisible();
+  expect(requests[0]).toMatchObject({ name: "Nova", characterMode: false, character: "custom" });
+
+  await section.getByRole("button", { name: "New bot" }).click();
+  await mode.click();
+  await presets.getByRole("radio", { name: "Lumi" }).click();
+  await form.getByRole("button", { name: "Create bot" }).click();
+  await expect.element(section.getByRole("button", { name: "Chat with Lumi" })).toBeVisible();
+  expect(requests[1]).toMatchObject({ name: "Lumi", characterMode: true, character: "lumi" });
 });
 
 it("lists bot threads only as bot rows, hides bot projects, and opening a bot leaves the thread list alone", async () => {

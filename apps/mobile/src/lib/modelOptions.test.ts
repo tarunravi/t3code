@@ -12,6 +12,7 @@ import {
 
 import {
   buildModelOptions,
+  modelOptionForSelection,
   describeUnavailableModelSelection,
   groupByProvider,
   isModelSelectionUnavailable,
@@ -247,11 +248,13 @@ describe("mobile model options", () => {
         models: [{ slug: "test", name: "Test", capabilities: null }],
       })),
     } as unknown as ServerConfig;
-    expect(
-      buildModelOptions(config, null, ProviderInstanceId.make("codex"), null).map(
-        (option) => option.providerKey,
-      ),
-    ).toEqual(["codex", "codex_work"]);
+    const options = buildModelOptions(config, null, ProviderInstanceId.make("codex"), null);
+    expect(options.map((option) => option.providerKey)).toEqual(["codex"]);
+    expect(options.map((option) => option.selection.instanceId)).toEqual(["codex"]);
+    expect(options[0]?.accountOptions?.map((option) => option.selection.instanceId)).toEqual([
+      "codex",
+      "codex_work",
+    ]);
   });
 
   it("matches the web driver fallback without moving unknown Antigravity history", () => {
@@ -273,15 +276,15 @@ describe("mobile model options", () => {
       buildModelOptions(config, null, ProviderInstanceId.make("codex"), null).map(
         (option) => option.providerKey,
       ),
-    ).toEqual(["codex", "codex_work"]);
+    ).toEqual(["codex"]);
     expect(
       buildModelOptions(config, null, ProviderInstanceId.make("google"), null).map(
         (option) => option.providerKey,
       ),
-    ).toEqual(["google"]);
+    ).toEqual(["antigravity"]);
   });
 
-  it("carries account badges into catalog and saved fallback models", () => {
+  it("suppresses account badges inside a logical multi-account provider", () => {
     const config = {
       providers: [
         { instanceId: "codex", driver: "codex", displayName: "Personal" },
@@ -296,21 +299,141 @@ describe("mobile model options", () => {
     } as unknown as ServerConfig;
     const selection = { instanceId: ProviderInstanceId.make("codex_work"), model: "saved" };
     const options = buildModelOptions(config, selection, undefined, null);
-    expect(options[0]?.providerBadge).toEqual({ displayName: "Personal", showBadge: true });
-    expect(options[1]?.providerBadge).toEqual({
-      displayName: "Work",
-      accentColor: "#123456",
-      showBadge: true,
-    });
-    expect(options[2]?.providerBadge).toEqual(options[1]?.providerBadge);
+    expect(options.map((option) => option.providerBadge)).toEqual([undefined, undefined]);
+    expect(options.map((option) => option.providerKey)).toEqual(["codex", "codex"]);
+    expect(options[0]?.selection.instanceId).toBe("codex_work");
+    expect(options[1]?.selection.instanceId).toBe("codex_work");
     expect(
       buildModelOptions(
         { ...config, providers: config.providers.slice(0, 1) },
         null,
         undefined,
         null,
-      )[0]?.providerBadge?.showBadge,
-    ).toBe(false);
+      )[0]?.providerBadge,
+    ).toBeUndefined();
+  });
+
+  it("merges account catalogs and chooses pinned compatible accounts", () => {
+    const personal = ProviderInstanceId.make("codex");
+    const work = ProviderInstanceId.make("codex_work");
+    const config = {
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [personal]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+          [work]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        },
+        modelAccounts: { codex: { shared: work } },
+      },
+      providers: [
+        {
+          instanceId: personal,
+          driver: "codex",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [
+            { slug: "shared", name: "Shared", capabilities: null },
+            { slug: "personal-only", name: "Personal Only", capabilities: null },
+          ],
+        },
+        {
+          instanceId: work,
+          driver: "codex",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [
+            { slug: "shared", name: "Shared", capabilities: null },
+            { slug: "work-only", name: "Work Only", capabilities: null },
+          ],
+        },
+      ],
+    } as unknown as ServerConfig;
+
+    const options = buildModelOptions(config, null, undefined, null);
+
+    expect(options.map((option) => option.selection.model)).toEqual([
+      "shared",
+      "personal-only",
+      "work-only",
+    ]);
+    expect(options.map((option) => option.providerKey)).toEqual(["codex", "codex", "codex"]);
+    expect(options.map((option) => option.providerLabel)).toEqual(["Codex", "Codex", "Codex"]);
+    expect(options.map((option) => option.selection.instanceId)).toEqual([work, personal, work]);
+    expect(groupByProvider(options)).toHaveLength(1);
+
+    const personalOnly = options.find((option) => option.selection.model === "personal-only");
+    expect(personalOnly?.accountOptions).toEqual([
+      expect.objectContaining({ selection: expect.objectContaining({ instanceId: personal }) }),
+      expect.objectContaining({
+        selection: expect.objectContaining({ instanceId: work }),
+        isUnavailable: true,
+        explicitAccount: true,
+      }),
+    ]);
+  });
+
+  it("uses the pinned account before the current account for a merged logical row", () => {
+    const personal = ProviderInstanceId.make("codex");
+    const work = ProviderInstanceId.make("codex_work");
+    const config = {
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [personal]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+          [work]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        },
+        modelAccounts: { codex: { shared: work } },
+      },
+      providers: [personal, work].map((instanceId) => ({
+        instanceId,
+        driver: "codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "shared", name: "Shared", capabilities: null }],
+      })),
+    } as unknown as ServerConfig;
+
+    const [option] = buildModelOptions(
+      config,
+      { instanceId: personal, model: "shared" },
+      undefined,
+      null,
+    );
+
+    expect(option?.selection.instanceId).toBe(work);
+    expect(
+      modelOptionForSelection([option!], { instanceId: personal, model: "shared" }),
+    ).toMatchObject({
+      selection: { instanceId: personal, model: "shared" },
+    });
+  });
+
+  it("keeps the current account as the merged row's compatible selection", () => {
+    const personal = ProviderInstanceId.make("codex");
+    const work = ProviderInstanceId.make("codex_work");
+    const config = {
+      providers: [personal, work].map((instanceId) => ({
+        instanceId,
+        driver: "codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "shared", name: "Shared", capabilities: null }],
+      })),
+    } as unknown as ServerConfig;
+
+    const [option] = buildModelOptions(
+      config,
+      { instanceId: work, model: "shared" },
+      undefined,
+      null,
+    );
+
+    expect(option?.providerKey).toBe("codex");
+    expect(option?.selection.instanceId).toBe(work);
   });
 
   it("only badges ACP accounts that share the same agent", () => {
@@ -479,11 +602,11 @@ describe("mobile model options", () => {
       expect(buildModelOptions(unavailableConfig, null, undefined, null)).toEqual([]);
       const [option] = buildModelOptions(unavailableConfig, selection, undefined, null);
       expect(option).toMatchObject({
-        key: `google_work:${selection.model}`,
+        key: `antigravity:${selection.model}`,
         label: model.name,
         subtitle: "Google",
-        providerKey: "google_work",
-        providerLabel: "Google Work",
+        providerKey: "antigravity",
+        providerLabel: "Antigravity",
         providerDriver: "antigravity",
         isDefault: false,
         isLegacy: true,
@@ -508,7 +631,7 @@ describe("mobile model options", () => {
       const missing = options.find((option) => option.selection.model === selection.model);
       expect(missing).toMatchObject({
         label: selection.model,
-        providerLabel: "Google Work",
+        providerLabel: "Antigravity",
         providerDriver: "antigravity",
         isUnavailable: true,
         capabilities: null,
@@ -550,7 +673,7 @@ describe("mobile model options", () => {
       expect(buildModelOptions(missingStatusConfig, selection, undefined, null)).toMatchObject([
         {
           providerDriver: "antigravity",
-          providerLabel: "Google Work",
+          providerLabel: "Antigravity",
           isUnavailable: true,
           selection,
         },
@@ -810,18 +933,28 @@ describe("synchronized mobile model visibility", () => {
     })),
   } as unknown as ServerConfig;
 
-  it("applies server visibility and ordering independently to each provider instance", () => {
+  it("applies logical provider visibility and ordering across a driver's accounts", () => {
     const options = buildModelOptions(config, null, undefined, null);
-    expect(
-      options
-        .filter((option) => option.providerKey === provider)
-        .map((option) => option.selection.model),
-    ).toEqual(["second", "first", "custom"]);
-    expect(
-      options
-        .filter((option) => option.providerKey === other)
-        .map((option) => option.selection.model),
-    ).toEqual(["hidden", "first", "second", "custom"]);
+    expect(options.map((option) => option.providerKey)).toEqual(["codex", "codex", "codex"]);
+    expect(options.map((option) => option.selection.model)).toEqual(["second", "first", "custom"]);
+    expect(new Set(options.map((option) => option.selection.instanceId))).toEqual(
+      new Set([provider]),
+    );
+  });
+
+  it("keeps logical ordering global when models are split across accounts", () => {
+    const splitConfig = {
+      ...config,
+      providers: config.providers.map((providerConfig, index) => ({
+        ...providerConfig,
+        models: index === 0 ? [models[1]!] : [models[2]!, models[3]!],
+      })),
+    } as unknown as ServerConfig;
+
+    const options = buildModelOptions(splitConfig, null, undefined, null);
+
+    expect(options.map((option) => option.selection.model)).toEqual(["second", "first", "custom"]);
+    expect(options).toHaveLength(3);
   });
 
   it("exposes hidden built-ins for management without offering custom visibility controls", () => {

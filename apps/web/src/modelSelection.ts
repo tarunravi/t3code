@@ -1,7 +1,9 @@
 import {
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
+  MULTI_ACCOUNT_DRIVERS,
   defaultInstanceIdForDriver,
+  multiAccountDriverOf,
   type ModelSelection,
   type ProjectId,
   ProviderDriverKind,
@@ -32,6 +34,8 @@ import {
 import { ModelEsque } from "./components/chat/providerIconUtils";
 import {
   type ProviderInstanceEntry,
+  deriveLogicalProviderInstanceEntries,
+  type LogicalProviderInstanceEntry,
   deriveProviderInstanceEntries,
   NO_PROVIDER_MODEL_SELECTION,
   resolveDefaultProviderModelSelection,
@@ -112,12 +116,34 @@ function toAppModelOption(
   return option;
 }
 
-function readInstanceModelPreferences(
+export function readInstanceModelPreferences(
   settings: UnifiedSettings,
   instanceId: ProviderInstanceId,
+  driverKind?: ProviderDriverKind,
 ): { readonly hiddenModels: ReadonlyArray<string>; readonly modelOrder: ReadonlyArray<string> } {
-  const preferences = settings.providerModelPreferences?.[instanceId];
-  return preferences?.hiddenModels ? preferences : { hiddenModels: [], modelOrder: [] };
+  if (driverKind === undefined || !MULTI_ACCOUNT_DRIVERS.has(driverKind)) {
+    const preferences = settings.providerModelPreferences?.[instanceId];
+    return preferences?.hiddenModels ? preferences : { hiddenModels: [], modelOrder: [] };
+  }
+
+  // Multi-account drivers have one logical catalog. Hiding is global across their accounts;
+  // older per-account hidden entries still count so upgrading cannot resurrect a hidden model.
+  const logicalId = defaultInstanceIdForDriver(driverKind);
+  const instanceIds = new Set<string>([logicalId]);
+  for (const [configuredId, instance] of Object.entries(settings.providerInstances ?? {})) {
+    if (instance.driver === driverKind) instanceIds.add(configuredId);
+  }
+  instanceIds.add(instanceId);
+  const hiddenModels = new Set<string>();
+  const modelOrder: string[] = [];
+  for (const id of instanceIds) {
+    const preferences = settings.providerModelPreferences?.[id as ProviderInstanceId];
+    for (const model of preferences?.hiddenModels ?? []) hiddenModels.add(model);
+  }
+  for (const model of settings.providerModelPreferences?.[logicalId]?.modelOrder ?? []) {
+    if (!modelOrder.includes(model)) modelOrder.push(model);
+  }
+  return { hiddenModels: [...hiddenModels], modelOrder };
 }
 
 function applyInstanceModelPreferences(
@@ -192,7 +218,7 @@ function getAppModelOptions(
     });
   }
 
-  const preferences = readInstanceModelPreferences(settings, defaultInstanceId);
+  const preferences = readInstanceModelPreferences(settings, defaultInstanceId, provider);
   return appendUnavailableDynamicModelSelection(
     applyInstanceModelPreferences(options, preferences),
     rawModels,
@@ -217,7 +243,14 @@ export function getAppModelOptionsForInstance(
     ),
   );
 
-  const customModels = readInstanceCustomModels(settings, entry.instanceId, entry.driverKind);
+  const logicalEntry = entry as LogicalProviderInstanceEntry;
+  const configuredEntries =
+    logicalEntry.accountEntries !== undefined && logicalEntry.accountEntries.length > 0
+      ? logicalEntry.accountEntries
+      : [entry];
+  const customModels = configuredEntries.flatMap((account) =>
+    readInstanceCustomModels(settings, account.instanceId, account.driverKind),
+  );
   for (const custom of normalizeCustomModelEntries(customModels, builtInModelSlugs)) {
     if (seen.has(custom.slug)) {
       continue;
@@ -233,7 +266,7 @@ export function getAppModelOptionsForInstance(
     });
   }
 
-  const preferences = readInstanceModelPreferences(settings, entry.instanceId);
+  const preferences = readInstanceModelPreferences(settings, entry.instanceId, entry.driverKind);
   return appendUnavailableDynamicModelSelection(
     applyInstanceModelPreferences(options, preferences),
     entry.models,
@@ -264,9 +297,17 @@ export function resolveAppModelSelectionForInstance(
   selectedModel: string | null | undefined,
   resolutionOptions?: { readonly preserveUnavailableSelection?: boolean },
 ): string | null {
-  const entry = deriveProviderInstanceEntries(providers).find(
-    (candidate) => candidate.instanceId === instanceId,
-  );
+  const concreteEntries = deriveProviderInstanceEntries(providers);
+  const concreteEntry = concreteEntries.find((candidate) => candidate.instanceId === instanceId);
+  const driver = concreteEntry?.driverKind ?? multiAccountDriverOf(settings, instanceId);
+  const entry =
+    driver !== undefined &&
+    MULTI_ACCOUNT_DRIVERS.has(driver) &&
+    instanceId === defaultInstanceIdForDriver(driver)
+      ? (deriveLogicalProviderInstanceEntries(concreteEntries).find(
+          (candidate) => candidate.instanceId === instanceId,
+        ) ?? concreteEntry)
+      : concreteEntry;
   if (!entry) return null;
   const options = getAppModelOptionsForInstance(
     settings,
@@ -279,7 +320,11 @@ export function resolveAppModelSelectionForInstance(
   }
   if (resolutionOptions?.preserveUnavailableSelection && hasRuntimeModelCatalog(entry.driverKind)) {
     const unavailableSelection = normalizeCustomModelSlug(selectedModel);
-    const hiddenModels = readInstanceModelPreferences(settings, entry.instanceId).hiddenModels;
+    const hiddenModels = readInstanceModelPreferences(
+      settings,
+      entry.instanceId,
+      entry.driverKind,
+    ).hiddenModels;
     if (
       unavailableSelection &&
       !hiddenModels.includes(unavailableSelection) &&

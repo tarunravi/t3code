@@ -882,6 +882,8 @@ export const OrchestrationV2Run = Schema.Struct({
   ordinal: PositiveInt,
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
+  /** The user picked this run's account; absent is an ordinary logical or legacy pick. */
+  explicitAccount: Schema.optional(Schema.Boolean),
   providerThreadId: Schema.NullOr(ProviderThreadId),
   userMessageId: MessageId,
   rootNodeId: Schema.NullOr(NodeId),
@@ -3441,7 +3443,7 @@ export const OrchestrationV2Command = Schema.Union([
     managedByBotId: Schema.optional(BotId),
     titleRenamed: Schema.optional(Schema.Boolean),
     modelSelection: ModelSelection,
-    /** The user picked this account, so a pooled driver runs it there. Older clients omit it. */
+    /** True picks a specific account, false picks the logical provider, absent keeps legacy routing. */
     explicitAccount: Schema.optional(Schema.Boolean),
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
@@ -3720,7 +3722,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     modelSelection: ModelSelection,
-    /** The user picked this account, so a pooled driver runs it there. Older clients omit it. */
+    /** True picks a specific account, false picks the logical provider, absent keeps legacy routing. */
     explicitAccount: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
@@ -3752,7 +3754,7 @@ export const OrchestrationV2Command = Schema.Union([
     attachments: Schema.Array(ChatAttachment),
     titleSeed: Schema.optional(TrimmedNonEmptyString),
     modelSelection: Schema.optional(ModelSelection),
-    /** The user picked this account, so a pooled driver runs it there. Older clients omit it. */
+    /** True picks a specific account, false picks the logical provider, absent keeps legacy routing. */
     explicitAccount: Schema.optional(Schema.Boolean),
     sourcePlanRef: Schema.optional(Schema.Struct({ threadId: ThreadId, planId: PlanId })),
     restartContinuationOfRunId: Schema.optional(RunId),
@@ -3862,7 +3864,7 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("queued-run.edit"),
     modelSelection: Schema.optional(ModelSelection),
-    /** The user picked this account, so a pooled driver runs it there. Older clients omit it. */
+    /** True picks a specific account, false picks the logical provider, absent keeps legacy routing. */
     explicitAccount: Schema.optional(Schema.Boolean),
     context: Schema.optional(OrchestrationMessageContext),
     commandId: CommandId,
@@ -4351,7 +4353,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   title: TrimmedNonEmptyString,
   generateTitle: Schema.optional(Schema.Boolean),
   modelSelection: ModelSelection,
-  /** The user picked this account, so a pooled driver runs it there. Older clients omit it. */
+  /** True picks a specific account, false picks the logical provider, absent keeps legacy routing. */
   explicitAccount: Schema.optional(Schema.Boolean),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,

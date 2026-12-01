@@ -45,9 +45,11 @@ const botCard = (bot: BotStore.StoredBot) => ({
   main: bot.main,
   character: bot.character,
   threadId: bot.mainThreadId,
+  projectId: bot.projectId,
   characterState: bot.characterState,
   modelPath: avatarModelPath({
     handle: bot.handle,
+    character: bot.character,
     configured: bot.modelPath,
     env: process.env,
   }),
@@ -56,7 +58,7 @@ const botCard = (bot: BotStore.StoredBot) => ({
   coreScriptUrl: bot.coreScriptUrl,
   sealed: bot.sealed,
   dailyTokenCap: bot.dailyTokenCap,
-  voice: botVoice(bot.handle, bot.voice),
+  voice: botVoice(bot.character, bot.voice),
   configuredVoice: bot.voice ?? null,
   // Seeded by the handle, so a bot without a stored look shows the same one everywhere.
   shape: normalizeShape(bot.shape, bot.handle),
@@ -94,10 +96,9 @@ const handle = Effect.gen(function* () {
   const route = parseBotHttpPath(pathname);
   if (route === null)
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
-  yield* BotRuntime.ensureSeededBots();
   const store = yield* BotStore.BotStore;
   if (route.kind === "list") {
-    yield* BotRuntime.ensureSeededThreads().pipe(
+    yield* BotRuntime.ensureBotThreads().pipe(
       Effect.tapCause((cause) =>
         Effect.logWarning("The bots' threads were not created.", { cause }),
       ),
@@ -139,6 +140,7 @@ const handle = Effect.gen(function* () {
   }
   const absolute = yield* BotAvatarFiles.resolveAvatarFile({
     handle: bot.handle,
+    character: bot.character,
     memoryRoot: bot.memoryRoot,
     relativePath: route.relativePath,
   });
@@ -170,7 +172,6 @@ const patchSettings = Effect.gen(function* () {
   if (route?.kind !== "bot") {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
-  yield* BotRuntime.ensureSeededBots();
   const store = yield* BotStore.BotStore;
   const bot = yield* store.getByHandle(route.handle);
   if (bot === null) return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
@@ -208,8 +209,7 @@ const createBot = Effect.gen(function* () {
       { status: 400, headers: NO_STORE },
     );
   }
-  yield* BotRuntime.ensureSeededBots();
-  const bot = yield* BotRuntime.createCustomBot(parsed.input);
+  const bot = yield* BotRuntime.createBot(parsed.input);
   if (bot === null) {
     return yield* HttpServerResponse.json(
       { error: "Too many bots share that name." },
@@ -249,7 +249,7 @@ const speak = Effect.fn("BotHttp.speak")(
       );
     }
     const text = spokenText(raw);
-    const voice = botVoice(bot.handle, bot.voice);
+    const voice = botVoice(bot.character, bot.voice);
     const speech = yield* BotVoice.synthesize(text, voice);
     yield* Effect.logInfo("Bot speech", {
       bot: bot.handle,
@@ -347,7 +347,6 @@ const createThread = Effect.gen(function* () {
   ) {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
-  yield* BotRuntime.ensureSeededBots();
   const store = yield* BotStore.BotStore;
   const bot = yield* store.getByHandle(route.handle);
   if (bot === null) return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });

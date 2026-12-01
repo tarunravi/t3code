@@ -90,18 +90,21 @@ export function draftModelSelectionApplies(
 }
 
 /**
- * Whether a send names its account on purpose: the user picked another account of a server
- * thread's driver. A draft's or seeded selection, and a switch to another driver, still pool.
+ * Whether a send names its account on purpose. Older drafts used an instance change within the
+ * same driver to record the pick.
  */
 export function composerPicksAccount(input: {
   readonly serverThread: boolean;
-  readonly draft: Pick<ComposerThreadDraftState, "modelSelectionExplicit"> | null | undefined;
+  readonly draft:
+    | Pick<ComposerThreadDraftState, "modelSelectionExplicit" | "modelAccountExplicit">
+    | null
+    | undefined;
   readonly picked: ProviderInstanceId;
   readonly threadSelection: ModelSelection | null | undefined;
   readonly driverOf: (instanceId: ProviderInstanceId) => ProviderDriverKind | undefined;
-}): boolean {
-  return (
-    input.serverThread &&
+}): boolean | undefined {
+  if (input.draft?.modelAccountExplicit !== undefined) return input.draft.modelAccountExplicit;
+  return input.serverThread &&
     input.draft?.modelSelectionExplicit === true &&
     input.threadSelection !== null &&
     input.threadSelection !== undefined &&
@@ -110,7 +113,8 @@ export function composerPicksAccount(input: {
       current: input.threadSelection.instanceId,
       driverOf: input.driverOf,
     })
-  );
+    ? true
+    : undefined;
 }
 
 export function resolveThreadActionProjectRef(

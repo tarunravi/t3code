@@ -157,23 +157,22 @@ export function resolveQueuedThreadSettings(
   };
 }
 
-/**
- * Whether a composer pick moves an existing thread to another account of its driver. A thread's
- * draft holds a selection only while the user's pick waits for a send, so the pick is explicit.
- */
+/** Older drafts only recorded the concrete selection. Their same-driver switches were explicit. */
 export function picksThreadAccount(
   pick: ModelSelectionType | undefined,
   thread: { readonly modelSelection: ModelSelectionType },
   providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver">> = [],
+  explicitAccount?: boolean,
 ): boolean {
   return (
     pick !== undefined &&
-    isAccountSwitch({
-      picked: pick.instanceId,
-      current: thread.modelSelection.instanceId,
-      driverOf: (instanceId) =>
-        providers.find((provider) => provider.instanceId === instanceId)?.driver,
-    })
+    (explicitAccount ??
+      isAccountSwitch({
+        picked: pick.instanceId,
+        current: thread.modelSelection.instanceId,
+        driverOf: (instanceId) =>
+          providers.find((provider) => provider.instanceId === instanceId)?.driver,
+      }))
   );
 }
 

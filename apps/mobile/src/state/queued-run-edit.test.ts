@@ -318,6 +318,40 @@ describe("beginQueuedRunEdit", () => {
   });
 });
 
+describe("queued edit account provenance", () => {
+  it("seeds an explicit account pick so a text-only save keeps it", () => {
+    const threadKey = "env-provenance:thread-explicit";
+    const modelSelection = { instanceId: ProviderInstanceId.make("codex_work"), model: "gpt-6.2" };
+    const queued = { ...edit([]), modelSelection, explicitAccount: true };
+    const runs = Atom.make([{ id: queued.runId, status: "queued" }]);
+
+    beginQueuedRunEdit(threadKey, queued, runs);
+
+    const draft = getComposerDraftSnapshot(queuedEditDraftKey(threadKey, queued.runId));
+    expect(draft.modelSelection).toEqual(modelSelection);
+    expect(draft.explicitAccount).toBe(true);
+  });
+
+  it.each([undefined, false])(
+    "seeds missing or ordinary provenance as non-explicit instead of inferring it (%s)",
+    (explicitAccount) => {
+      const threadKey = `env-provenance:thread-ordinary-${explicitAccount}`;
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("codex_work"),
+        model: "gpt-6.2",
+      };
+      const queued = { ...edit([]), modelSelection, explicitAccount };
+      const runs = Atom.make([{ id: queued.runId, status: "queued" }]);
+
+      beginQueuedRunEdit(threadKey, queued, runs);
+
+      const draft = getComposerDraftSnapshot(queuedEditDraftKey(threadKey, queued.runId));
+      expect(draft.modelSelection).toEqual(modelSelection);
+      expect(draft.explicitAccount).toBe(false);
+    },
+  );
+});
+
 describe("activeComposerDraftKey", () => {
   const threadKey = "env:thread";
   const editKey = queuedEditDraftKey(threadKey, RunId.make("run-1"));

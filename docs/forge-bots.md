@@ -1,18 +1,18 @@
 # Forge bots: Lumi and Kai
 
-This fork of T3 Code ships two bots with Live2D avatars and voices. Lumi is the starred parent bot. Kai is second.
+This fork of T3 Code ships two character presets with Live2D avatars and voices.
 
-| Bot  | Role                           | Voice (xAI) | Avatar                              |
-| ---- | ------------------------------ | ----------- | ----------------------------------- |
-| Lumi | Main companion, starred parent | `ara`       | `packages/bots/avatars/lumi/model/` |
-| Kai  | Calm senior developer          | `rex`       | `packages/bots/avatars/kai/model/`  |
+| Bot  | Role                    | Voice (xAI) | Avatar                              |
+| ---- | ----------------------- | ----------- | ----------------------------------- |
+| Lumi | Bright junior companion | `ara`       | `packages/bots/avatars/lumi/model/` |
+| Kai  | Calm senior developer   | `rex`       | `packages/bots/avatars/kai/model/`  |
 
 ## Install
 
 You need Node 26.13.1, pnpm 12 (through corepack), git, and at least one coding agent CLI set up (Grok Build, Claude Code, Codex, ...). Voice needs an xAI API key.
 
 ```bash
-git clone --branch forge/bots-vtubers https://github.com/tarunravi/t3code.git
+git clone https://github.com/tarunravi/t3code.git
 cd t3code
 corepack enable
 pnpm install
@@ -20,13 +20,7 @@ export XAI_API_KEY=...        # or XAI_KEY_FILE=/path/to/a/0600/file holding the
 pnpm dev
 ```
 
-Open the pairing URL the server prints (`http://localhost:5733/pair#token=...`). The first start:
-
-- creates Lumi and Kai with their own threads, with Lumi starred,
-- serves their avatars from the bundled library, nothing to copy,
-- downloads Live2D Cubism Core once from `cubism.live2d.com` into `<T3 home>/bots/.cubism/`.
-
-Then add the Grok provider: Settings, Providers, Add provider, Grok (it is off on a fresh install and uses the Grok CLI on your PATH). Lumi and Kai run on Grok 4.7 there.
+Open the pairing URL the server prints (`http://localhost:5733/pair#token=...`). T3 serves the avatars from the bundled library and downloads Live2D Cubism Core on first use.
 
 For a built server instead of dev mode:
 
@@ -39,15 +33,13 @@ node apps/server/dist/bin.mjs serve --port 3773
 
 ## Try it
 
-1. Pick Lumi or Kai in the bot row at the top of the sidebar. The avatar shows next to the chat.
+1. Press the plus button in the sidebar's Bots section. Turn on Character Mode, choose Lumi or Kai, and create the bot.
 2. Press the microphone in the dock for voice mode. Hold to talk, or turn on hands-free. The bot speaks only its final reply, and the mouth follows the words.
 3. "Show chat" goes back to the chat with the avatar docked.
 
 ## Models
 
-Lumi and Kai are seeded with the preferred model `grok-4.7` (Grok 4.7) on the `grok` provider, normal speed, so they do not use the Grok CLI's own default model. Add the Grok provider (Settings, Providers, Add provider, Grok) for them to run. Change it any time in the bot's settings or the composer's model picker. Bots seeded before this change keep their old setting.
-
-A bot with no preferred model uses, in order: the server's default model, then the text-generation model. If that provider is not set up (for example Codex with no CLI), an unstarted bot thread moves to the first usable provider, Grok first.
+A new bot follows the model configured in Settings → Bots. Pick a preferred model in the bot's settings to give it its own default.
 
 ## Settings
 

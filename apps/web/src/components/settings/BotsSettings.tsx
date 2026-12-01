@@ -87,6 +87,7 @@ function BotDefaultsSection() {
         model={shown.model}
         lockedProvider={null}
         instanceEntries={entries}
+        selectLogicalProvider={props.onToggle === undefined}
         modelOptionsByInstance={choices.optionsFor(shown)}
         triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
         triggerAriaLabel={props.ariaLabel}
@@ -171,9 +172,7 @@ function BotDefaultsSection() {
             position: index + 1,
             model: choices.label(entry),
           })}
-          description={
-            entries.find((candidate) => candidate.instanceId === entry.instanceId)?.displayName
-          }
+          description={choices.entryFor(entry)?.displayName}
           control={
             <div className="flex items-center gap-0.5">
               <Button
@@ -257,12 +256,7 @@ function BotListSection({ bots }: { readonly bots: readonly BotCard[] }) {
   const { label } = useBotModelChoices();
   return (
     <SettingsSection {...setting("bots")}>
-      {bots.length === 0 ? (
-        <SettingsRow
-          title={gt("No bots yet")}
-          description={gt("Bots appear here once the server has started them.")}
-        />
-      ) : null}
+      {bots.length === 0 ? <SettingsRow title={gt("No bots yet")} /> : null}
       {mainFirst(bots).map((bot) => (
         <SettingsRow
           key={bot.id}

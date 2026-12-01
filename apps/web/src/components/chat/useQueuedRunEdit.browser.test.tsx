@@ -525,7 +525,7 @@ describe("useQueuedRunEdit", () => {
       const [call] = mocks.editQueuedRun.mock.calls[0] as [{ readonly input: object }];
       expect(call.input).toMatchObject({ modelSelection: savedContent("").modelSelection });
       if (explicitAccount) expect(call.input).toMatchObject({ explicitAccount: true });
-      else expect(call.input).not.toHaveProperty("explicitAccount");
+      else expect(call.input).toMatchObject({ explicitAccount: false });
     }
   });
 

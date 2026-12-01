@@ -1,6 +1,8 @@
 import { pipe } from "effect/Function";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
+  MULTI_ACCOUNT_DRIVERS,
+  PROVIDER_DISPLAY_NAMES,
   defaultInstanceIdForDriver,
   resolveProjectProviderInstanceEnabled,
   type ModelSelection,
@@ -12,6 +14,7 @@ import {
   type ServerSettings,
   type ServerProviderState,
 } from "@t3tools/contracts";
+import { unionProviderModelCatalog } from "@t3tools/shared/accountPooling";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
@@ -111,6 +114,164 @@ export function deriveProviderInstanceEntries(
       models: snapshot.models,
     } satisfies ProviderInstanceEntry;
   });
+}
+
+export interface LogicalProviderInstanceEntry extends ProviderInstanceEntry {
+  /** Concrete accounts collapsed into this logical picker row, default first when present. */
+  readonly accountEntries: ReadonlyArray<ProviderInstanceEntry>;
+}
+
+function accountSortEntries(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): ProviderInstanceEntry[] {
+  const defaults = entries.filter((entry) => entry.isDefault);
+  const customs = entries.filter((entry) => !entry.isDefault);
+  return [...defaults, ...customs];
+}
+
+function logicalSnapshot(
+  accounts: ReadonlyArray<ProviderInstanceEntry>,
+  entry: ProviderInstanceEntry,
+): ServerProvider {
+  const enabledAccounts = accounts.filter((account) => account.enabled);
+  const catalogAccounts = accounts.filter((account) => isProviderInstancePickerReady(account));
+  const authenticated = accounts.find(
+    (account) => account.snapshot.auth.status === "authenticated",
+  );
+  const ready = accounts.some((account) => isProviderInstancePickerReady(account));
+  const enabled = accounts.some((account) => account.enabled);
+  const available = accounts.some((account) => account.isAvailable);
+  const installed = accounts.some((account) => account.installed);
+  const status: ServerProviderState = ready
+    ? "ready"
+    : enabledAccounts.some((account) => account.status === "warning")
+      ? "warning"
+      : enabledAccounts.length > 0 && enabledAccounts.every((account) => account.status === "error")
+        ? "error"
+        : enabled
+          ? entry.status
+          : "disabled";
+  const logicalId = defaultInstanceIdForDriver(entry.driverKind);
+  const label = PROVIDER_DISPLAY_NAMES[entry.driverKind] ?? entry.driverKind;
+  const {
+    continuation: _continuation,
+    subProviders: _subProviders,
+    modelsRetained: _modelsRetained,
+    ...snapshotBase
+  } = entry.snapshot;
+  return {
+    ...snapshotBase,
+    instanceId: logicalId,
+    displayName: label,
+    enabled,
+    installed,
+    status,
+    auth: authenticated?.snapshot.auth ?? entry.snapshot.auth,
+    models: unionProviderModelCatalog(catalogAccounts.map((account) => account.snapshot)),
+    ...(accounts.some((account) => account.snapshot.modelsRetained === true)
+      ? { modelsRetained: true as const }
+      : {}),
+    availability: available ? "available" : "unavailable",
+  };
+}
+
+/**
+ * Collapses Cursor, Antigravity, and Codex accounts into one logical picker provider. Concrete
+ * accounts stay on each returned entry so compatibility and explicit account choices still use
+ * the server's instance ids.
+ */
+export function deriveLogicalProviderInstanceEntries(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): ReadonlyArray<LogicalProviderInstanceEntry> {
+  const byDriver = new Map<ProviderDriverKind, ProviderInstanceEntry[]>();
+  for (const entry of entries) {
+    if (!MULTI_ACCOUNT_DRIVERS.has(entry.driverKind)) continue;
+    const bucket = byDriver.get(entry.driverKind) ?? [];
+    bucket.push(entry);
+    byDriver.set(entry.driverKind, bucket);
+  }
+
+  const emitted = new Set<ProviderDriverKind>();
+  return entries.flatMap<LogicalProviderInstanceEntry>((entry) => {
+    const accounts = byDriver.get(entry.driverKind);
+    if (accounts === undefined) {
+      return [{ ...entry, accountEntries: [entry] }];
+    }
+    if (emitted.has(entry.driverKind)) return [];
+    emitted.add(entry.driverKind);
+
+    const sorted = accountSortEntries(accounts);
+    const representative =
+      sorted.find((account) => account.isDefault) ??
+      sorted.find((account) => isProviderInstancePickerReady(account)) ??
+      sorted.find((account) => account.enabled) ??
+      sorted[0]!;
+    const logicalId = defaultInstanceIdForDriver(entry.driverKind);
+    const snapshot = logicalSnapshot(sorted, representative);
+    const label = PROVIDER_DISPLAY_NAMES[entry.driverKind] ?? entry.driverKind;
+    return [
+      {
+        ...representative,
+        instanceId: logicalId,
+        displayName: label,
+        accentColor: undefined,
+        continuationGroupKey: undefined,
+        enabled: snapshot.enabled,
+        installed: snapshot.installed,
+        status: snapshot.status,
+        isAvailable: snapshot.availability !== "unavailable",
+        isDefault: true,
+        snapshot,
+        models: snapshot.models,
+        accountEntries: sorted,
+      },
+    ];
+  });
+}
+
+/** Unions per-account picker rows under each logical provider id, preserving account order. */
+export function logicalModelOptionsByInstance<
+  Model extends { readonly slug: string; readonly isUnavailable?: boolean | undefined },
+>(
+  logicalEntries: ReadonlyArray<LogicalProviderInstanceEntry>,
+  optionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<Model>>,
+): ReadonlyMap<ProviderInstanceId, ReadonlyArray<Model>> {
+  const out = new Map<ProviderInstanceId, ReadonlyArray<Model>>();
+  for (const entry of logicalEntries) {
+    if (
+      entry.accountEntries.length === 1 &&
+      entry.accountEntries[0]?.instanceId === entry.instanceId
+    ) {
+      out.set(entry.instanceId, optionsByInstance.get(entry.instanceId) ?? []);
+      continue;
+    }
+    const models = new Map<string, Model>();
+    for (const account of entry.accountEntries.filter((account) =>
+      isProviderInstancePickerReady(account),
+    )) {
+      for (const model of optionsByInstance.get(account.instanceId) ?? []) {
+        const existing = models.get(model.slug);
+        if (existing === undefined || (existing.isUnavailable && !model.isUnavailable)) {
+          models.set(model.slug, model);
+        }
+      }
+    }
+    out.set(entry.instanceId, [...models.values()]);
+  }
+  return out;
+}
+
+/** Maps a concrete instance id to the logical picker id used by its driver. */
+export function logicalInstanceIdInEntries(
+  entries: ReadonlyArray<LogicalProviderInstanceEntry>,
+  instanceId: ProviderInstanceId,
+): ProviderInstanceId {
+  for (const entry of entries) {
+    if (entry.accountEntries.some((account) => account.instanceId === instanceId)) {
+      return entry.instanceId;
+    }
+  }
+  return instanceId;
 }
 
 /** Instance ids repeat across environments; lookups must stay scoped. */

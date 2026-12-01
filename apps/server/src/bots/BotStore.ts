@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import { admitTokens } from "@t3tools/bots/policy";
+import { BOT_CHARACTER_IDS } from "@t3tools/bots/settings";
 import { BotId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -30,15 +31,13 @@ export class BotHandleTakenError extends Schema.TaggedError<BotHandleTakenError>
   }
 }
 
-export const BotCharacterKind = Schema.Literals(["lumi", "kai", "custom"]);
-
 export const StoredBot = Schema.Struct({
   id: BotId,
   handle: Schema.String,
   name: Schema.String,
   rolePrompt: Schema.String,
   main: Schema.Boolean,
-  character: BotCharacterKind,
+  character: Schema.Literals(BOT_CHARACTER_IDS),
   preferredModel: Schema.NullOr(Schema.Struct({ instanceId: Schema.String, model: Schema.String })),
   mainThreadId: Schema.NullOr(Schema.String),
   projectId: Schema.NullOr(Schema.String),
@@ -147,6 +146,7 @@ export interface NewBot {
   readonly coreScriptUrl?: string | null;
   readonly shape?: string | null;
   readonly color?: string | null;
+  readonly characterMode?: boolean | null;
 }
 
 const fail = (operation: string) => (cause: unknown) => new BotStoreError({ operation, cause });
@@ -267,6 +267,7 @@ const make = Effect.gen(function* () {
       coreScriptUrl: input.coreScriptUrl ?? null,
       ...(input.shape == null ? {} : { shape: input.shape }),
       ...(input.color == null ? {} : { color: input.color }),
+      ...(input.characterMode == null ? {} : { characterMode: input.characterMode }),
       characterState: "idle",
       createdAt: now,
       updatedAt: now,

@@ -32,6 +32,7 @@ import type { DraftComposerAttachment } from "../../lib/composerImages";
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
 import {
   buildModelOptions,
+  modelOptionForSelection,
   groupByProvider,
   resolveDefaultableModelSelection,
   resolveNewTaskModelSelection,
@@ -206,10 +207,7 @@ type NewTaskFlowContextValue = {
   readonly selectEnvironment: (environmentId: EnvironmentId) => void;
   readonly switchEnvironment: (environmentId: EnvironmentId) => Promise<boolean>;
   readonly switchingToEnvironmentId: EnvironmentId | null;
-  readonly setSelectedModelKey: (
-    key: string | null,
-    options?: ReadonlyArray<ProviderOptionSelection>,
-  ) => void;
+  readonly setSelectedModel: (selection: ModelSelection, explicitAccount: boolean) => void;
   readonly setWorkspaceMode: (mode: WorkspaceMode) => void;
   readonly selectBranch: (branch: VcsRef) => void;
   readonly setStartFromOrigin: (value: boolean) => void;
@@ -501,36 +499,19 @@ export function NewTaskFlowProvider(
     projectId: selectedProject?.id ?? null,
     now: modelSelectionNow,
   }).selection;
-  const selectedModelKey = selectedModel
-    ? `${selectedModel.instanceId}:${selectedModel.model}`
-    : null;
-
-  const selectedModelOption =
-    modelOptions.find(
-      (option) =>
-        selectedModel &&
-        option.selection.instanceId === selectedModel.instanceId &&
-        option.selection.model === selectedModel.model,
-    ) ?? null;
+  const selectedModelOption = modelOptionForSelection(modelOptions, selectedModel) ?? null;
+  const selectedModelKey = selectedModelOption?.key ?? null;
   const selectedProviderStatus =
     selectedEnvironmentServerConfig?.providers.find(
       (provider) => provider.instanceId === selectedModel?.instanceId,
     ) ?? null;
-  const setSelectedModelKey = (
-    key: string | null,
-    options?: ReadonlyArray<ProviderOptionSelection>,
-  ) => {
-    if (!key || !selectedProjectDraftKey) {
-      return;
-    }
-    const option = modelOptions.find((candidate) => candidate.key === key);
-    if (!option) {
-      return;
-    }
-    const selection = withRememberedModelOptions(
-      options ? { ...option.selection, options } : option.selection,
-    );
-    updateComposerDraftSettings(selectedProjectDraftKey, { modelSelection: selection });
+  const setSelectedModel = (pick: ModelSelection, explicitAccount: boolean) => {
+    if (!selectedProjectDraftKey) return;
+    const selection = withRememberedModelOptions(pick);
+    updateComposerDraftSettings(selectedProjectDraftKey, {
+      modelSelection: selection,
+      explicitAccount,
+    });
     setStickyComposerModelSelection(selection);
   };
   const setSelectedModelOptions = (options: ReadonlyArray<ProviderOptionSelection> | undefined) => {
@@ -546,6 +527,7 @@ export function NewTaskFlowProvider(
         };
     updateComposerDraftSettings(selectedProjectDraftKey, {
       modelSelection: nextSelection,
+      explicitAccount: selectedProjectDraft.explicitAccount,
     });
     setStickyComposerModelSelection(nextSelection);
   };
@@ -826,6 +808,10 @@ export function NewTaskFlowProvider(
       attachments: draft.attachments,
       context: draft.context,
       modelSelection: draftModelSelection,
+      ...(draft.explicitAccount &&
+      draft.modelSelection?.instanceId === draftModelSelection.instanceId
+        ? { explicitAccount: true }
+        : {}),
       runtimeMode: resolveNewThreadRuntimeMode(
         draft.runtimeMode,
         defaultRuntimeMode,
@@ -967,7 +953,7 @@ export function NewTaskFlowProvider(
     selectEnvironment,
     switchEnvironment,
     switchingToEnvironmentId,
-    setSelectedModelKey,
+    setSelectedModel,
     setWorkspaceMode,
     selectBranch,
     setStartFromOrigin,

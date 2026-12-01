@@ -13,8 +13,8 @@ export const BUNDLED_AVATARS_DIR = "bot-avatars";
 
 /**
  * Avatar files come from the bot's own `avatar/` folder, then the bundled library
- * (`packages/bots/avatars/<handle>/`, or its copy in the built server's `bot-avatars/`). Cubism Core is proprietary, so it is not in
- * the repo: it is fetched once into `<T3 home>/bots/.cubism/` on first use.
+ * (`packages/bots/avatars/<character>/`, or its copy in the built server's `bot-avatars/`).
+ * Cubism Core is fetched into `<T3 home>/bots/.cubism/` on first use.
  */
 export const CUBISM_CORE_FILE = "live2dcubismcore.min.js";
 const DEFAULT_CORE_URL = "https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js";
@@ -99,6 +99,7 @@ const downloadCore = Effect.fn("BotAvatarFiles.downloadCore")(
 /** The file to serve for `/api/bots/<handle>/avatar/<relativePath>`, or null. */
 export const resolveAvatarFile = Effect.fn("BotAvatarFiles.resolve")(function* (input: {
   readonly handle: string;
+  readonly character: string;
   readonly memoryRoot: string;
   readonly relativePath: string;
 }) {
@@ -107,9 +108,13 @@ export const resolveAvatarFile = Effect.fn("BotAvatarFiles.resolve")(function* (
   const roots = yield* libraryRoots;
   const shared = path.join(path.dirname(input.memoryRoot), ".cubism");
   const isCore = input.relativePath === CUBISM_CORE_FILE;
+  // A chosen character preset is explicit; a same-named bundled bot is only a fallback.
+  const libraryNames = [...new Set([input.character, input.handle])];
   const found = yield* firstExisting([
     inside(path, own, input.relativePath),
-    ...roots.map((root) => inside(path, path.join(root, input.handle), input.relativePath)),
+    ...libraryNames.flatMap((library) =>
+      roots.map((root) => inside(path, path.join(root, library), input.relativePath)),
+    ),
     isCore ? path.join(shared, CUBISM_CORE_FILE) : null,
   ]);
   if (found !== null || !isCore) return found;

@@ -113,7 +113,9 @@ const route = (input: {
     pool: Effect.succeed(input.pool === undefined ? null : input.pool),
   });
 
-const create = (selection: ModelSelection): OrchestrationV2ServerCommand => ({
+const create = (
+  selection: ModelSelection,
+): Extract<OrchestrationV2ServerCommand, { type: "thread.create" }> => ({
   type: "thread.create",
   commandId,
   threadId,
@@ -128,7 +130,10 @@ const create = (selection: ModelSelection): OrchestrationV2ServerCommand => ({
   creationSource: "web",
 });
 
-const turn = (selection: ModelSelection, id = threadId): OrchestrationV2ServerCommand => ({
+const turn = (
+  selection: ModelSelection,
+  id = threadId,
+): Extract<OrchestrationV2ServerCommand, { type: "thread.model-selection.set" }> => ({
   type: "thread.model-selection.set",
   commandId,
   threadId: id,
@@ -183,6 +188,21 @@ describe("routeCommandModelAccount", () => {
     }),
   );
 
+  it.effect("does not place new work on an account the picker could not run", () =>
+    Effect.gen(function* () {
+      const unchecked = account(accountA, 0, {
+        status: "warning",
+        auth: { status: "unknown" },
+        models: [],
+      });
+      const routed = yield* route({
+        command: create({ instanceId: accountA, model }),
+        pool: pool([unchecked, account(accountB, 90)]),
+      });
+      expect(selectionOf(routed.command)?.instanceId).toBe(accountB);
+    }),
+  );
+
   it.effect("keeps the picked account when usage is equal or unknown", () =>
     Effect.gen(function* () {
       const command = create({ instanceId: accountC, model });
@@ -210,6 +230,38 @@ describe("routeCommandModelAccount", () => {
         threads: { [threadId]: thread(accountC) },
       });
       expect(selectionOf(restarted.command)?.instanceId).toBe(accountC);
+    }),
+  );
+
+  it.effect("moves a model pick away from an incompatible bound account or stale pin", () =>
+    Effect.gen(function* () {
+      const neon = "gemini-4-neon";
+      const providers = pool([
+        account(accountA, 10),
+        account(accountB, 50, {
+          models: [{ slug: neon, name: "Neon", isCustom: false, capabilities: null }],
+        }),
+        account(accountC, 0),
+      ]);
+      const withStalePin = { ...settings, modelAccounts: { [antigravity]: { [neon]: accountC } } };
+      const routed = yield* route({
+        command: turn({ instanceId: accountB, model: neon }),
+        threads: { [threadId]: thread(accountA) },
+        pool: providers,
+        settings: withStalePin,
+      });
+      expect(selectionOf(routed.command)).toEqual({ instanceId: accountB, model: neon });
+      expect(routed.switched).toMatchObject({ from: accountA, to: accountB });
+      const logical = yield* route({
+        command: { ...turn({ instanceId: accountA, model: neon }), explicitAccount: false },
+        threads: { [threadId]: thread(accountA) },
+        pool: providers,
+        settings: withStalePin,
+      });
+      expect(logical && selectionOf(logical.command)).toEqual({
+        instanceId: accountB,
+        model: neon,
+      });
     }),
   );
 
@@ -635,6 +687,17 @@ describe("Codex accounts", () => {
     }),
   );
 
+  it.effect("move a logical default pick off an unverified default account", () =>
+    Effect.gen(function* () {
+      const routed = yield* route({
+        settings: codexSettings,
+        command: create({ instanceId: personal, model: gpt }),
+        pool: pool([native(personal, 0, "ws-1", { type: "apiKey" }), native(team, 40, "ws-2")]),
+      });
+      expect(selectionOf(routed.command)?.instanceId).toBe(team);
+    }),
+  );
+
   it.effect("tell apart one email's workspaces and merge its duplicate logins", () =>
     Effect.gen(function* () {
       const routed = yield* route({
@@ -727,48 +790,104 @@ describe("Codex accounts", () => {
     }),
   );
 
-  it.effect("leave a new thread on an API key, custom endpoint, proxy, or managed account", () =>
-    Effect.gen(function* () {
-      const proxy = ProviderInstanceId.make("codex_proxy");
-      const settingsWithProxy = {
-        ...codexSettings,
-        providerInstances: {
-          ...codexSettings.providerInstances,
-          [proxy]: { driver: codex, enabled: true },
-        },
-      } as typeof settings;
-      const providers = pool([
-        native(personal, 5, "ws-1"),
-        native(apiKey, 0, "ws-4", { type: "apiKey" }),
-        native(duplicate, 0, "ws-5", { endpoint: "https://custom.example" }),
-        native(proxy, 0, "ws-6", { endpoint: "http://127.0.0.1:8080" }),
-        native(managed, 0, "ws-3", { subscriptionSharing: true }),
-      ]);
-      for (const requested of [apiKey, duplicate, proxy, managed]) {
-        const command = create({ instanceId: requested, model: gpt });
-        const routed = yield* route({ settings: settingsWithProxy, command, pool: providers });
-        expect(routed.command).toBe(command);
-        // A child of a thread on that account starts there too.
-        const child = yield* route({
-          settings: settingsWithProxy,
-          command: {
-            type: "delegated_task.request",
-            commandId,
-            parentThreadId: parentId,
-            parentRunId: RunId.make("run-parent"),
-            parentNodeId: NodeId.make("node-parent"),
-            task: "Look into it",
-            modelSelection: { instanceId: requested, model: gpt },
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            createdBy: "agent",
-            creationSource: "server",
+  it.effect(
+    "pool a new logical pick away from unverified accounts but keep their anchored children",
+    () =>
+      Effect.gen(function* () {
+        const proxy = ProviderInstanceId.make("codex_proxy");
+        const settingsWithProxy = {
+          ...codexSettings,
+          providerInstances: {
+            ...codexSettings.providerInstances,
+            [proxy]: { driver: codex, enabled: true },
           },
-          threads: { [parentId]: codexThread(requested, { limitedInstanceId: requested }) },
-          pool: providers,
-        });
-        expect(selectionOf(child.command)?.instanceId).toBe(requested);
-      }
+        } as typeof settings;
+        const providers = pool([
+          native(personal, 5, "ws-1"),
+          native(apiKey, 0, "ws-4", { type: "apiKey" }),
+          native(duplicate, 0, "ws-5", { endpoint: "https://custom.example" }),
+          native(proxy, 0, "ws-6", { endpoint: "http://127.0.0.1:8080" }),
+          native(managed, 0, "ws-3", { subscriptionSharing: true }),
+        ]);
+        for (const requested of [apiKey, duplicate, proxy, managed]) {
+          const command = create({ instanceId: requested, model: gpt });
+          const routed = yield* route({ settings: settingsWithProxy, command, pool: providers });
+          expect(selectionOf(routed.command)?.instanceId).toBe(personal);
+          // A child of a thread on that account starts there too.
+          const child = yield* route({
+            settings: settingsWithProxy,
+            command: {
+              type: "delegated_task.request",
+              commandId,
+              parentThreadId: parentId,
+              parentRunId: RunId.make("run-parent"),
+              parentNodeId: NodeId.make("node-parent"),
+              task: "Look into it",
+              modelSelection: { instanceId: requested, model: gpt },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              createdBy: "agent",
+              creationSource: "server",
+            },
+            threads: { [parentId]: codexThread(requested, { limitedInstanceId: requested }) },
+            pool: providers,
+          });
+          expect(selectionOf(child.command)?.instanceId).toBe(requested);
+        }
+      }),
+  );
+
+  it.effect("reject a pooled logical pick when no account is verified", () =>
+    Effect.gen(function* () {
+      const command = {
+        ...create({ instanceId: personal, model: gpt }),
+        explicitAccount: false as const,
+      };
+      const error = yield* route({
+        settings: codexSettings,
+        command,
+        pool: pool([
+          native(personal, 0, "ws-1", { type: "apiKey" }),
+          native(managed, 0, "ws-3", { subscriptionSharing: true }),
+        ]),
+      }).pipe(Effect.flip);
+      expect(error._tag).toBe("ModelAccountNoUsableAccountError");
+    }),
+  );
+
+  it.effect("resolve pooling-disabled logical picks without executing an unverified default", () =>
+    Effect.gen(function* () {
+      const unpooled = { ...codexSettings, accountPools: {} };
+      const providers = pool([
+        native(personal, 0, "ws-1", { type: "apiKey" }),
+        native(team, 40, "ws-2"),
+      ]);
+      const logical = {
+        ...create({ instanceId: personal, model: gpt }),
+        explicitAccount: false as const,
+      };
+      const routed = yield* route({ settings: unpooled, command: logical, pool: providers });
+      expect(selectionOf(routed.command)?.instanceId).toBe(team);
+
+      const boundTurn = {
+        ...turn({ instanceId: personal, model: gpt }),
+        explicitAccount: false as const,
+      };
+      const bound = yield* route({
+        settings: unpooled,
+        command: boundTurn,
+        threads: { [threadId]: codexThread(personal) },
+        pool: providers,
+      });
+      expect(selectionOf(bound.command)?.instanceId).toBe(personal);
+
+      const explicit = {
+        ...create({ instanceId: personal, model: gpt }),
+        explicitAccount: true as const,
+      };
+      expect(
+        (yield* route({ settings: unpooled, command: explicit, pool: providers })).command,
+      ).toBe(explicit);
     }),
   );
 

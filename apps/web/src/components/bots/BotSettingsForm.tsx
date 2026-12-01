@@ -108,6 +108,7 @@ export function BotSettingsForm(props: {
               model={shownModel.model}
               lockedProvider={null}
               instanceEntries={choices.entries}
+              selectLogicalProvider
               modelOptionsByInstance={choices.optionsFor(shownModel)}
               popupAlign="start"
               {...(page ? { triggerClassName: SETTINGS_PICKER_TRIGGER_CLASSNAME } : {})}

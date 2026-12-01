@@ -96,6 +96,75 @@ it("keeps each registry image when adding a model from another ACP agent", async
   await vi.waitFor(() => expect(imageWidths()).toEqual([11, 17]));
 });
 
+it("shows multi-account drivers as one logical provider, while account buttons stay explicit", async () => {
+  const cursor = ProviderDriverKind.make("cursor");
+  const snapshots = [
+    {
+      instanceId: ProviderInstanceId.make("cursor"),
+      driver: cursor,
+      displayName: "Cursor personal",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [{ slug: "composer-2", name: "Composer 2", isCustom: false, capabilities: {} }],
+      slashCommands: [],
+      skills: [],
+    },
+    {
+      instanceId: ProviderInstanceId.make("cursor_work"),
+      driver: cursor,
+      displayName: "Cursor work",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [{ slug: "work-only", name: "Work only", isCustom: false, capabilities: {} }],
+      slashCommands: [],
+      skills: [],
+    },
+  ];
+  const entries = deriveProviderInstanceEntries(snapshots);
+  const options = new Map(entries.map((entry) => [entry.instanceId, entry.models]));
+  const picks: Array<[ProviderInstanceId, string, boolean | undefined]> = [];
+
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={ProviderInstanceId.make("cursor")}
+      model="composer-2"
+      lockedProvider={null}
+      instanceEntries={entries}
+      modelOptionsByInstance={options}
+      triggerAriaLabel="Choose model"
+      selectLogicalProvider
+      onInstanceModelChange={(instanceId, model, explicit) =>
+        picks.push([instanceId, model, explicit])
+      }
+    />,
+  );
+  await screen.getByRole("button", { name: "Choose model" }).click();
+
+  await expect.element(page.getByRole("button", { name: "Cursor", exact: true })).toBeVisible();
+  expect(page.getByRole("button", { name: "Cursor work", exact: true }).elements()).toHaveLength(0);
+  await expect.element(page.getByRole("option", { name: /Work only/ })).toBeVisible();
+
+  await expect
+    .element(page.getByRole("button", { name: "Cursor personal does not offer work-only" }))
+    .toBeDisabled();
+  await page.getByRole("option", { name: /Work only/ }).click();
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "Use Cursor work for work-only" }).click();
+  expect(picks).toEqual([
+    [ProviderInstanceId.make("cursor"), "work-only", false],
+    [ProviderInstanceId.make("cursor_work"), "work-only", true],
+  ]);
+});
+
 it("keeps a docked picker open after a pick and hands focus to that model's effort", async () => {
   const instanceId = ProviderInstanceId.make("codex");
   const entries = deriveProviderInstanceEntries([

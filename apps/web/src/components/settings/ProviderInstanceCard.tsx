@@ -19,6 +19,7 @@ import * as Result from "effect/Result";
 import { Fragment, useState, type ReactElement, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
+  MULTI_ACCOUNT_DRIVERS,
   isProviderDriverKind,
   resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
@@ -191,7 +192,7 @@ function nextConfigBlobWithValue(
 export function deriveProviderModelsForDisplay(input: {
   readonly liveModels: ReadonlyArray<ServerProviderModel> | undefined;
   readonly customModels: ReadonlyArray<CustomModelDefinition>;
-}): ReadonlyArray<ServerProviderModel> {
+}): ServerProviderModel[] {
   const liveCustomModelsBySlug = new Map(
     Arr.filterMap(input.liveModels ?? [], (model) =>
       model.isCustom ? Result.succeed([model.slug, model] as const) : Result.failVoid,
@@ -759,6 +760,10 @@ interface ProviderInstanceCardProps {
   readonly instance: ProviderInstanceConfig;
   readonly driverOption: ProviderClientDefinition | undefined;
   readonly liveProvider: ServerProvider | undefined;
+  /** Logical provider rows aggregate accounts without becoming editable instances. */
+  readonly displayNameOverride?: string | undefined;
+  readonly enabledOverride?: boolean | undefined;
+  readonly catalogModels?: ReadonlyArray<ServerProviderModel> | undefined;
   readonly mode: "list" | "editor";
   readonly selected?: boolean | undefined;
   readonly onSelect?: (() => void) | undefined;
@@ -835,6 +840,9 @@ export function ProviderInstanceCard({
   instance,
   driverOption,
   liveProvider,
+  displayNameOverride,
+  enabledOverride,
+  catalogModels,
   mode,
   selected = false,
   onSelect,
@@ -864,7 +872,10 @@ export function ProviderInstanceCard({
 }: ProviderInstanceCardProps) {
   const gt = useGT();
   const m = useMessages();
-  const enabled = projectOverride?.effectiveEnabled ?? resolveProviderInstanceEnabled(instance);
+  const enabled =
+    projectOverride?.effectiveEnabled ??
+    enabledOverride ??
+    resolveProviderInstanceEnabled(instance);
   const effectiveProvider = liveProvider && { ...liveProvider, enabled };
   const compatibility = enabled ? liveProvider?.compatibilityAdvisory : undefined;
   const statusKey = enabled ? getProviderStatusKey(effectiveProvider) : "disabled";
@@ -927,7 +938,8 @@ export function ProviderInstanceCard({
       : onRunUpdate;
   const urlAuthAction = liveProvider?.auth.action;
   const displayName =
-    instance.displayName?.trim() || driverOption?.label || String(instance.driver);
+    displayNameOverride ??
+    (instance.displayName?.trim() || driverOption?.label || String(instance.driver));
   const accentColor = normalizeProviderAccentColor(instance.accentColor);
   const managedPolicy = useManagedPolicy(environmentId);
   const instanceLocks = managedInstanceLocks(managedPolicy, instance.driver, m);
@@ -978,9 +990,13 @@ export function ProviderInstanceCard({
     },
   );
   const modelsForDisplay = deriveProviderModelsForDisplay({
-    liveModels: liveProvider?.models,
+    liveModels: catalogModels ?? liveProvider?.models,
     customModels,
   });
+  if (catalogModels !== undefined) {
+    const listed = new Set(modelsForDisplay.map((model) => model.slug));
+    modelsForDisplay.push(...catalogModels.filter((model) => !listed.has(model.slug)));
+  }
   const updateDisplayName = (value: string) => {
     const trimmed = value.trim();
     const { displayName: _omit, ...rest } = instance;
@@ -1224,6 +1240,19 @@ export function ProviderInstanceCard({
     </Popover>
   ) : null;
 
+  // The policy refuses switching it on; switching it off stays the user's call.
+  const enableControlNode = (
+    <ManagedControl reason={enabled ? undefined : managedDriverReason}>
+      <Switch
+        checked={enabled}
+        disabled={readOnly || (projectOverride !== undefined && !canWriteSettings)}
+        onCheckedChange={(checked) => updateEnabled(Boolean(checked))}
+        aria-label={gt("Enable {provider}", { provider: displayName })}
+      />
+    </ManagedControl>
+  );
+  const showEditorEnableControl = mode === "editor" && MULTI_ACCOUNT_DRIVERS.has(instance.driver);
+
   if (mode === "list") {
     return (
       <div
@@ -1295,15 +1324,7 @@ export function ProviderInstanceCard({
               />
             </span>
           ) : null}
-          {/* The policy refuses switching it on; switching it off stays the user's call. */}
-          <ManagedControl reason={enabled ? undefined : managedDriverReason}>
-            <Switch
-              checked={enabled}
-              disabled={readOnly || (projectOverride !== undefined && !canWriteSettings)}
-              onCheckedChange={(checked) => updateEnabled(Boolean(checked))}
-              aria-label={gt("Enable {provider}", { provider: displayName })}
-            />
-          </ManagedControl>
+          {enableControlNode}
         </span>
       </div>
     );
@@ -1426,7 +1447,11 @@ export function ProviderInstanceCard({
   return (
     <>
       <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
-        <SettingsRow title={gt("Status")} status={statusContent} />
+        <SettingsRow
+          title={gt("Status")}
+          status={statusContent}
+          control={showEditorEnableControl ? enableControlNode : undefined}
+        />
         <SettingsRow
           title={gt("Display name")}
           control={

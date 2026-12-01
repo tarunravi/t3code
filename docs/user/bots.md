@@ -2,15 +2,17 @@
 
 A bot is a long-lived persona on a normal T3 thread. Any provider can run it. The bot's files and schedule links live in a separate `bots.sqlite` under the T3 home (`<T3 home>/bots/bots.sqlite`), not in the thread database.
 
-Lumi and Kai are created when the server starts. Lumi is the main bot. Each gets its own thread then too, if no thread is already tagged with its id, and that id is kept in `bot_settings` under `main-thread:<bot id>`. Starting the server again does not add a second thread. Each bot's files are `<T3 home>/bots/<handle>/` (for example `bots/lumi/`):
+Create a bot with the plus button in the sidebar's Bots section. Turn on Character Mode to choose Custom, Lumi, or Kai. Each bot gets its own chat and memory. Bots created by earlier versions stay in the sidebar.
+
+Each bot's files are in `<T3 home>/bots/<handle>/`:
 
 - `AGENTS.md` and `IDENTITY.md` are the persona. Providers that read `AGENTS.md` from the project see the same text the turn injects.
 - `MEMORY.md` is durable memory. Topics and playbooks are `topics/*.md` and `playbooks/*.md`.
-- `avatar/model/model3.json` is the default Live2D model for Lumi and Kai. It is not included. Set `modelPath` on the bot, or `T3_BOT_AVATAR_MODEL_<HANDLE>` (for example `T3_BOT_AVATAR_MODEL_KAI`), to point at another `model3.json` under that bot's `avatar/` directory. A custom `modelPath` wins over the environment variable. Other bots have no default model.
+- The Lumi and Kai presets include a bundled Live2D model. Put a replacement under the bot's `avatar/` directory and select it with `modelPath` or `T3_BOT_AVATAR_MODEL_<HANDLE>`. A custom `modelPath` takes precedence.
 
 ## The bot view
 
-The top of the sidebar is a row of bots. The star marks the parent bot, the main VTuber (Lumi by default). Hover another bot and press its star to move the parent there (`PATCH /api/bots/<handle>` with `{"main":true}`).
+The star marks the parent bot, whose avatar is the main VTuber. Hover a bot and press its star to make it the parent (`PATCH /api/bots/<handle>` with `{"main":true}`).
 
 - Pick a bot to open its own thread. The thread list below then shows only that bot's threads. "All" shows every thread again.
 - The plus button starts another thread for the picked bot (`POST /api/bots/<handle>/threads`, scope `orchestration:operate`).
@@ -50,7 +52,7 @@ After that the thread keeps its model like any thread. Change it in the composer
 
 ## Add a bot
 
-Create a row with a handle, a role prompt, and a memory directory. Point `mainThreadId` at the thread it should live on, or set `managedByBotId` when creating that thread. Hatch routines use the task id `hatch:<bot id>:<slug>` and a row in `bot_schedule_links`. That does not add a column to scheduled tasks.
+An agent with full access can create a persistent bot with `t3_bot_create`. Pass a name and optionally set `characterMode: true` with `character: "lumi"` or `"kai"`. The tool returns the bot's id and handle, along with its chat and project ids when ready.
 
 A sealed bot's turn context names an allowlist. A daily token cap counts input and output tokens from each completed provider turn: the provider's per-turn counters (`turnTokenUsage`) when it reports them, then the turn's context snapshot, then the growth in `usedTokens`. Grok reports per-turn counters. The next turn is refused once the cap is spent. The refusal is a usage limit that resets at the next UTC midnight, so the thread shows "Usage limit reached" and can resume at the reset like a provider limit. Neither one is a process sandbox: a sealed bot's allowlist is a line in its prompt, and nothing enforces it.
 

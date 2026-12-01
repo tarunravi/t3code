@@ -131,11 +131,13 @@ function renderSection(
   );
   const onSelect = vi.fn();
   const onRemove = vi.fn();
+  const onToggleEnabled = vi.fn().mockResolvedValue(true);
   const onRouteChange = vi.fn();
   const onPoolChange = vi.fn();
   return {
     onSelect,
     onRemove,
+    onToggleEnabled,
     onRouteChange,
     onPoolChange,
     rendered: render(
@@ -156,6 +158,7 @@ function renderSection(
           }
           onSelect={onSelect}
           onRemove={onRemove}
+          onToggleEnabled={onToggleEnabled}
           onRouteChange={onRouteChange}
         />
       </AppAtomRegistryProvider>,
@@ -177,6 +180,19 @@ describe("ProviderAccountsSection", () => {
     expect(onSelect).toHaveBeenCalledWith(work);
     await userEvent.click(page.getByRole("button", { name: "Remove Antigravity - Work" }));
     expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ instanceId: work }));
+  });
+
+  it("turns one concrete account off without selecting it", async () => {
+    const { onToggleEnabled, onSelect, rendered } = renderSection();
+    await using _screen = await rendered;
+
+    await userEvent.click(page.getByRole("switch", { name: "Disable Antigravity - Work account" }));
+
+    expect(onToggleEnabled).toHaveBeenCalledWith(
+      expect.objectContaining({ instanceId: work }),
+      false,
+    );
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("bills a model from all accounts by default, or from the account picked", async () => {

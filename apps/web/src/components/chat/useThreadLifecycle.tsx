@@ -4,7 +4,10 @@ import { m } from "~/i18n/messages";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { Dispatch } from "react";
-import type { ComposerThreadTarget } from "../../composerDraftStore";
+import {
+  captureExplicitComposerAccountPick,
+  type ComposerThreadTarget,
+} from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import {
   isThreadWokeUnseen,
@@ -549,6 +552,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     if (!context?.providerAvailable) return;
 
     const threadId = activeThread.id;
+    const acknowledgeAccountPick = captureExplicitComposerAccountPick(
+      scopeThreadRef(environmentId, threadId),
+    );
     const messageId = newMessageId();
     const createdAt = new Date().toISOString();
     sendInFlightRef.current = true;
@@ -584,7 +590,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
               threadId,
               message: { messageId, role: "user", text, attachments: [] },
               modelSelection: context.selectedModelSelection,
-              ...(context.explicitAccount ? { explicitAccount: true } : {}),
+              ...(context.explicitAccount !== undefined
+                ? { explicitAccount: context.explicitAccount }
+                : {}),
               runtimeMode,
               interactionMode: DEFAULT_INTERACTION_MODE,
               createdAt,
@@ -600,6 +608,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         setThreadError(threadId, thrownErrorMessage(error, m) ?? failureMessage);
       }
     } else {
+      if (context.explicitAccount) acknowledgeAccountPick();
       clearUsageLimitsFor(routeThreadKey);
     }
     sendInFlightRef.current = false;

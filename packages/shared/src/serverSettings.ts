@@ -13,6 +13,7 @@ import {
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
+  multiAccountDriverOf,
   type ModelSelection,
   type ProjectId,
   type ProjectScopedServerSettingKey,
@@ -500,7 +501,15 @@ export function applyServerSettingsPatch(
   let nextModelPreferences = initialModelPreferences;
   if (setModelsHidden?.length) {
     const updated = { ...initialModelPreferences };
-    for (const change of setModelsHidden) {
+    for (const change of setModelsHidden.flatMap((change) => {
+      const driver = multiAccountDriverOf(current, change.provider);
+      if (driver === undefined) return [change];
+      const providers = new Set<ProviderInstanceId>([defaultInstanceIdForDriver(driver)]);
+      for (const [instanceId, instance] of Object.entries(current.providerInstances ?? {})) {
+        if (instance.driver === driver) providers.add(instanceId as ProviderInstanceId);
+      }
+      return [...providers].map((provider) => ({ ...change, provider }));
+    })) {
       const preferences = (Object.hasOwn(updated, change.provider)
         ? updated[change.provider]
         : undefined) ?? {

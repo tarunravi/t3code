@@ -1,3 +1,4 @@
+import { BOT_CHARACTER_IDS, MAX_BOT_NAME } from "@t3tools/bots/settings";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -65,7 +66,7 @@ const ModelRef = Schema.Struct({ instanceId: Schema.String, model: Schema.String
 export const McpBot = Schema.Struct({
   ...McpBotRef.fields,
   main: Schema.Boolean,
-  character: Schema.String,
+  character: Schema.Literals(BOT_CHARACTER_IDS),
   characterMode: Schema.Boolean,
   pet: Schema.Boolean,
   look: Schema.Struct({ shape: Schema.String, color: Schema.String }),
@@ -74,6 +75,7 @@ export const McpBot = Schema.Struct({
   dailyTokenCap: Schema.NullOr(Schema.Number),
   status: Schema.Literals(["working", "waiting", "idle"]),
   threadId: Schema.NullOr(Schema.String),
+  projectId: Schema.NullOr(Schema.String),
 });
 export type McpBot = typeof McpBot.Type;
 
@@ -158,11 +160,22 @@ const BotSendTool = Tool.make("t3_bot_send", {
 
 const BotCreateTool = Tool.make("t3_bot_create", {
   ...shared,
-  description: "Create a bot with its own chat, on the bot default model.",
+  description:
+    "Create a bot with its own chat, on the bot default model. In Character Mode, `character` chooses the custom, Lumi or Kai persona preset. Returns the bot id, handle, chat threadId and projectId.",
   parameters: Schema.Struct({
-    name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40)),
+    name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BOT_NAME)),
     shape: Schema.optional(Schema.String),
     color: Schema.optional(Schema.String),
+    characterMode: Schema.optional(
+      Schema.Boolean.annotate({
+        description: "Show the character beside the chat. Default false.",
+      }),
+    ),
+    character: Schema.optional(
+      Schema.Literals(BOT_CHARACTER_IDS).annotate({
+        description: "Persona preset. Lumi and Kai require characterMode true. Default custom.",
+      }),
+    ),
   }),
   success: McpBot,
 })

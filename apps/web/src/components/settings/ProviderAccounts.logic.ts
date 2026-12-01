@@ -19,6 +19,8 @@ export interface ProviderAccount {
   readonly enabled: boolean;
   /** The driver's default instance resets to its defaults instead of going away. */
   readonly isDefault: boolean;
+  /** Set on per-model account choices; absent in the account list itself. */
+  readonly compatible?: boolean;
 }
 
 export interface ModelAccountChoice {
@@ -26,7 +28,7 @@ export interface ModelAccountChoice {
   readonly name: string;
   /** Null when the model bills from all accounts. */
   readonly instanceId: ProviderInstanceId | null;
-  /** The enabled accounts whose catalog offers the model, plus its current pin. */
+  /** The enabled accounts, including those that don't offer this model. */
   readonly accounts: ReadonlyArray<ProviderAccount>;
 }
 
@@ -87,10 +89,11 @@ export function providerAccounts(
       slug,
       name,
       instanceId,
-      accounts: billable.filter(
-        (account) =>
+      accounts: billable.map((account) => ({
+        ...account,
+        compatible:
           account.instanceId === instanceId || offers.get(account.instanceId)?.has(slug) === true,
-      ),
+      })),
     };
   });
   return { accounts, billable, models };

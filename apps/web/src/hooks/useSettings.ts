@@ -5,6 +5,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   DEFAULT_SERVER_SETTINGS,
   AuthSettingsWriteScope,
+  multiAccountDriverOf,
   requiredScopesForServerSettingsPatch,
   type EnvironmentId,
   type ProviderInstanceMutation,
@@ -502,12 +503,27 @@ export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId |
     const currentSettings = registry.get(settingsAtom) ?? settings;
     const favorites = resolveModelPreferences(currentSettings, getClientSettings()).favorites;
     const key = JSON.stringify([environmentId, provider, model]);
+    const driver = multiAccountDriverOf(currentSettings, provider);
+    const affectedProviders =
+      driver === undefined
+        ? [provider]
+        : [
+            provider,
+            ...Object.entries(currentSettings.providerInstances ?? {}).flatMap(
+              ([instanceId, instance]) =>
+                instance.driver === driver && instanceId !== provider
+                  ? [instanceId as ProviderInstanceId]
+                  : [],
+            ),
+          ];
     const previous = pendingFavorites.current.get(key);
     // Keep the acknowledged choice until the config stream catches up with the RPC reply.
     const previousFavorite =
       previous && (previous.pending || previous.settings.favorites === currentSettings.favorites)
         ? previous.favorite
-        : favorites.some((favorite) => favorite.provider === provider && favorite.model === model);
+        : favorites.some(
+            (favorite) => affectedProviders.includes(favorite.provider) && favorite.model === model,
+          );
     const pending = {
       favorite: !previousFavorite,
       settings: currentSettings,
@@ -515,7 +531,11 @@ export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId |
     };
     pendingFavorites.current.set(key, pending);
     const result = await save({
-      setModelFavorites: [{ provider, model, favorite: pending.favorite }],
+      setModelFavorites: affectedProviders.map((provider) => ({
+        provider,
+        model,
+        favorite: pending.favorite,
+      })),
     });
     if (
       result &&

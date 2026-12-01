@@ -7,11 +7,20 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  accountPoolDefault,
   AuthProvidersManageScope,
+  isAccountPoolEnabled,
+  defaultInstanceIdForDriver,
+  isManagedSettingPath,
   isManagedDriverAllowed,
+  MULTI_ACCOUNT_DRIVERS,
+  PROVIDER_DISPLAY_NAMES,
   type ProviderAuthResponse,
+  type ProviderDriverKind,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { remainingPercent } from "@t3tools/shared/usageLimits";
+import { accountPoolDescriptor, applicableUsageWindows } from "@t3tools/shared/accountPooling";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
@@ -21,10 +30,13 @@ import { m } from "../../i18n/messages";
 
 import type { MenuAction } from "@react-native-menu/menu";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu } from "../../components/ui/Menu";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
@@ -35,9 +47,18 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
+import { useNowMinuteMs } from "../../lib/clock";
+import {
+  accountPoolPatch,
+  createProviderAccount,
+  accountUsageRemainingPercent,
+  providerAccountListEntries,
+  providerAccounts,
+} from "./providerAccountGroups";
 
 export function SettingsProviderAccountsRouteScreen() {
   const gt = useGT();
@@ -73,12 +94,12 @@ export function SettingsProviderAccountsRouteScreen() {
                     )}
                   </Text>
                 </View>
-              ) : (
-                <EnvironmentProviders
-                  environment={environment}
-                  providers={managedProviders(environment, providersByEnvironment)}
-                />
-              )}
+              ) : null}
+              <EnvironmentProviders
+                canManage={permittedEnvironments.has(environment.environmentId)}
+                environment={environment}
+                providers={managedProviders(environment, providersByEnvironment)}
+              />
             </SettingsSection>
           ))
         )}
@@ -88,13 +109,19 @@ export function SettingsProviderAccountsRouteScreen() {
 }
 
 function EnvironmentProviders({
+  canManage,
   environment,
   providers,
 }: {
   readonly environment: SettingsTarget;
   readonly providers: ReadonlyArray<ServerProvider>;
+  readonly canManage: boolean;
 }) {
-  const accounts = providers.filter(canManageProvider);
+  // Multi-account providers stay visible even when their sign-in is external: the logical
+  // account group is also where mobile shows their limits, pooling, and billing pins.
+  const accounts = providers.filter(
+    (provider) => canManageProvider(provider) || MULTI_ACCOUNT_DRIVERS.has(provider.driver),
+  );
   // Claude has no in-app sign-in; each account is its own instance on a signed-in config folder.
   const claudeAccounts = providers.filter(
     (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
@@ -105,23 +132,37 @@ function EnvironmentProviders({
   );
   return (
     <>
-      {accounts.map((provider, index) => (
-        <ProviderAccount
-          key={provider.instanceId}
-          environment={environment}
-          provider={provider}
-          divider={index > 0}
-        />
-      ))}
-      {accounts.length === 0 ? (
+      {providerAccountListEntries(accounts).map((entry, index) =>
+        entry.type === "single" ? (
+          canManage && (
+            <ProviderAccount
+              key={entry.provider.instanceId}
+              environment={environment}
+              provider={entry.provider}
+              divider={index > 0}
+            />
+          )
+        ) : (
+          <MultiAccountProviderGroup
+            key={entry.driver}
+            canManage={canManage}
+            environment={environment}
+            driver={entry.driver}
+            providers={entry.providers}
+            divider={index > 0}
+          />
+        ),
+      )}
+      {canManage && accounts.length === 0 ? (
         <Text className="p-4 text-foreground-muted">
           <T>Configure a provider with in-app sign-in in web or desktop Settings.</T>
         </Text>
       ) : null}
-      {claudeAccounts.map((provider) => (
-        <ClaudeAccount key={provider.instanceId} environment={environment} provider={provider} />
-      ))}
-      {canAddClaude ? <AddClaudeAccount environment={environment} /> : null}
+      {canManage &&
+        claudeAccounts.map((provider) => (
+          <ClaudeAccount key={provider.instanceId} environment={environment} provider={provider} />
+        ))}
+      {canManage && canAddClaude ? <AddClaudeAccount environment={environment} /> : null}
     </>
   );
 }
@@ -142,13 +183,399 @@ function canManageProvider(provider: ServerProvider) {
   );
 }
 
+function MultiAccountProviderGroup({
+  canManage,
+  environment,
+  driver,
+  providers,
+  divider,
+}: {
+  readonly environment: SettingsTarget;
+  readonly driver: ProviderDriverKind;
+  readonly canManage: boolean;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly divider: boolean;
+}) {
+  const gt = useGT();
+  const environmentId = environment.environmentId;
+  const settings = environment.serverConfig.settings;
+  const capabilities = environment.serverConfig.environment.capabilities;
+  const supportsModelAccounts = capabilities.modelAccounts === true;
+  // Older servers drop accountPools: they always pool Cursor/Antigravity and never route Codex.
+  const supportsAccountPools = capabilities.accountPools === true;
+  const supportsBilling =
+    supportsModelAccounts && (supportsAccountPools || accountPoolDefault(driver));
+  const canWriteSettings = useAtomValue(
+    serverEnvironment.updateSettings.permissionAtom(environmentId),
+  );
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "provider account settings update",
+    reportFailure: true,
+  });
+  const [expanded, setExpanded] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const now = useNowMinuteMs();
+  const policy = environment.serverConfig.managedPolicy;
+  const canEdit = canWriteSettings && canManage;
+  const routes = settings.modelAccounts?.[driver] ?? {};
+  const { accounts, billable, models } = providerAccounts(driver, providers, routes);
+  const labels = new Map(accounts.map((account) => [account.instanceId, account.label]));
+  const driverLabel = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
+  const pooled = isAccountPoolEnabled(settings, driver);
+  const failsOver = accountPoolDescriptor(driver)?.automaticFailover === true;
+  const allAccounts = gt("All accounts", { $context: "a model bills from any account" });
+  const accountCount = gt("{count, plural, one {{count} account} other {{count} accounts}}", {
+    count: providers.length,
+  });
+  const poolingDescription = failsOver
+    ? gt(
+        "New threads use the account with the most measured headroom and can move when that account hits a usage limit. Models pinned to an account stay there.",
+      )
+    : gt(
+        "New threads use the account with the most measured headroom. Threads stay on their account when it hits a usage limit, and models pinned to an account stay there.",
+      );
+  const billingDescription = !pooled
+    ? gt(
+        "With All accounts, a new thread runs on the account picked in the model picker. A specific account always runs the model.",
+      )
+    : failsOver
+      ? gt(
+          "With All accounts, a new thread starts on the account with the most headroom and can move when that account hits a usage limit. A specific account always runs the model.",
+        )
+      : gt(
+          "With All accounts, a new thread starts on the account with the most headroom and stays there, even when that account hits a usage limit. A specific account always runs the model.",
+        );
+
+  const create = async () => {
+    if (!canEdit || !name.trim() || pending.current) return;
+    const mutation = createProviderAccount(
+      driver,
+      driverLabel,
+      name,
+      new Set([
+        ...Object.keys(settings.providerInstances),
+        ...providers.map((provider) => provider.instanceId),
+        defaultInstanceIdForDriver(driver),
+      ]),
+    );
+    if (isManagedSettingPath(policy, `providerInstances.${mutation.instanceId}`)) return;
+    pending.current = true;
+    setBusy(true);
+    const result = await updateSettings({
+      environmentId,
+      input: { patch: {}, providerInstanceMutation: mutation },
+    });
+    pending.current = false;
+    setBusy(false);
+    if (result._tag === "Success") {
+      setAdding(false);
+      setName("");
+    }
+  };
+  const remove = (provider: ServerProvider) => {
+    const id = provider.instanceId;
+    const reset = id === defaultInstanceIdForDriver(driver);
+    Dialog.alert(
+      reset
+        ? gt("Reset the {provider} provider to its defaults?", { provider: driverLabel })
+        : gt("Remove {account}?", { account: labels.get(id) ?? id }),
+      undefined,
+      [
+        { text: gt("Cancel"), style: "cancel" },
+        {
+          text: reset ? gt("Reset") : gt("Remove"),
+          style: "destructive",
+          onPress: () => {
+            const cleared = Object.fromEntries(
+              Object.entries(routes)
+                .filter(([, target]) => target === id)
+                .map(([model]) => [model, null]),
+            );
+            void updateSettings({
+              environmentId,
+              input: {
+                providerInstanceMutation: { operation: "remove", instanceId: id },
+                patch: Object.keys(cleared).length ? { modelAccounts: { [driver]: cleared } } : {},
+              },
+            });
+          },
+        },
+      ],
+    );
+  };
+
+  const writePool = (enabled: boolean) => {
+    void updateSettings({
+      environmentId,
+      input: { patch: { accountPools: accountPoolPatch(driver, enabled) } },
+    });
+  };
+  const writeRoute = (
+    model: string,
+    instanceId: (typeof billable)[number]["instanceId"] | null,
+  ) => {
+    void updateSettings({
+      environmentId,
+      input: { patch: { modelAccounts: { [driver]: { [model]: instanceId } } } },
+    });
+  };
+
+  return (
+    <View className={divider ? "border-t border-border-subtle" : undefined}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded(!expanded)}
+        className="flex-row items-center gap-3 px-4 py-3"
+      >
+        <ProviderIcon provider={driver} size={22} />
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text textRole="body" className="text-foreground">
+            {driverLabel}
+          </Text>
+          <Text textRole="footnote" className="text-foreground-muted">
+            {accountCount}
+          </Text>
+        </View>
+        <SymbolView
+          name={expanded ? "chevron.up" : "chevron.down"}
+          size={15}
+          tintColorClassName="accent-icon"
+        />
+      </Pressable>
+      {expanded ? (
+        <>
+          <View className="border-t border-border-subtle">
+            {supportsAccountPools ? (
+              <SettingsSwitchRow
+                leading={<ProviderIcon provider={driver} size={22} />}
+                label={gt("Pool accounts")}
+                subtitle={poolingDescription}
+                value={pooled}
+                disabled={!canEdit || isManagedSettingPath(policy, `accountPools.${driver}`)}
+                onValueChange={writePool}
+              />
+            ) : (
+              <ListRowLayout
+                leading={<ProviderIcon provider={driver} size={22} />}
+                label={gt("Pool accounts")}
+                description={poolingDescription}
+                detail={
+                  pooled
+                    ? gt("On", { $context: "setting enabled" })
+                    : gt("Off", { $context: "setting disabled" })
+                }
+              />
+            )}
+          </View>
+          {providers.map((provider) => {
+            const id = provider.instanceId;
+            const windows = !provider.usageLimits?.unavailable
+              ? applicableUsageWindows(provider, now)
+              : [];
+            const label = labels.get(id) ?? id;
+            return (
+              <View key={id} className="border-t border-border-subtle">
+                {canManage ? (
+                  <ProviderAccount
+                    environment={environment}
+                    provider={provider}
+                    name={label}
+                    divider={false}
+                  />
+                ) : (
+                  <ListRowLayout
+                    label={label}
+                    description={provider.enabled ? undefined : gt("Turned off")}
+                  />
+                )}
+                <View className="gap-1 px-4 pb-3">
+                  {windows.length ? (
+                    windows.map((window) => (
+                      <Text key={window.id} textRole="footnote" className="text-foreground-muted">
+                        {gt("{window} · {remaining}% left", {
+                          window: window.label,
+                          remaining: remainingPercent(window),
+                        })}
+                        {window.resetsAt
+                          ? ` · ${gt("Reset {time}", { time: new Date(window.resetsAt).toLocaleString() })}`
+                          : ""}
+                      </Text>
+                    ))
+                  ) : (
+                    <Text textRole="footnote" className="text-foreground-muted">
+                      {provider.usageLimits?.unavailable?.message ?? gt("No limits reported.")}
+                    </Text>
+                  )}
+                </View>
+                {canEdit &&
+                settings.providerInstances[id] &&
+                !isManagedSettingPath(policy, `providerInstances.${id}`) ? (
+                  <SettingsActionRow
+                    icon="trash"
+                    label={
+                      id === defaultInstanceIdForDriver(driver)
+                        ? gt("Reset")
+                        : gt("Remove {name}", { name: label })
+                    }
+                    onPress={() => remove(provider)}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+          {canEdit && !isManagedSettingPath(policy, "providerInstances") ? (
+            adding ? (
+              <View className="gap-2 border-t border-border-subtle p-4">
+                <TextInput
+                  accessibilityLabel={gt("Account name")}
+                  placeholder={gt("Account name")}
+                  value={name}
+                  onChangeText={setName}
+                  editable={!busy}
+                  className="rounded-lg border border-border-subtle px-3 py-2 text-base text-foreground"
+                />
+                <SettingsActionRow
+                  icon="plus"
+                  label={gt("Add {provider} account", { provider: driverLabel })}
+                  disabled={busy || !name.trim()}
+                  onPress={() => void create()}
+                />
+                <SettingsActionRow
+                  icon="xmark"
+                  label={gt("Cancel")}
+                  disabled={busy}
+                  onPress={() => {
+                    setAdding(false);
+                    setName("");
+                  }}
+                />
+              </View>
+            ) : (
+              <SettingsActionRow
+                icon="plus"
+                label={gt("Add {provider} account", { provider: driverLabel })}
+                onPress={() => setAdding(true)}
+              />
+            )
+          ) : null}
+          {supportsBilling ? (
+            <>
+              <View className="gap-1 border-t border-border-subtle px-4 py-3">
+                <Text className="text-sm font-t3-medium text-foreground">
+                  <T>Billed from</T>
+                </Text>
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {billingDescription}
+                </Text>
+              </View>
+              {billable.length < 2 && Object.keys(routes).length === 0 ? (
+                <View className="border-t border-border-subtle">
+                  <ListRowLayout
+                    label={gt("{provider} accounts", { provider: driverLabel })}
+                    description={gt("Add another account to spread models across accounts.")}
+                  />
+                </View>
+              ) : models.length === 0 ? (
+                <View className="border-t border-border-subtle">
+                  <ListRowLayout
+                    label={gt("No models yet")}
+                    description={gt("Sign in and refresh the accounts to list their models here.")}
+                  />
+                </View>
+              ) : (
+                models.map((model) => {
+                  const selectedLabel = model.instanceId
+                    ? (labels.get(model.instanceId) ?? model.instanceId)
+                    : allAccounts;
+                  const actions: MenuAction[] = [
+                    {
+                      id: "all",
+                      title: allAccounts,
+                      state: model.instanceId === null ? "on" : "off",
+                      attributes: { disabled: !canEdit },
+                    },
+                    ...model.accounts.map((account) => ({
+                      id: `account:${account.instanceId}`,
+                      title: account.label,
+                      state:
+                        model.instanceId === account.instanceId
+                          ? ("on" as const)
+                          : ("off" as const),
+                      attributes: { disabled: account.compatible === false || !canEdit },
+                    })),
+                  ];
+                  const choose = (id: string) => {
+                    if (id === "all") {
+                      writeRoute(model.slug, null);
+                      return;
+                    }
+                    const account = model.accounts.find(
+                      (candidate) => `account:${candidate.instanceId}` === id,
+                    );
+                    if (account) writeRoute(model.slug, account.instanceId);
+                  };
+                  return (
+                    <View key={model.slug} className="border-t border-border-subtle">
+                      <ListRowLayout
+                        label={model.name}
+                        accessory={
+                          canEdit &&
+                          !isManagedSettingPath(policy, `modelAccounts.${driver}.${model.slug}`) ? (
+                            <Menu
+                              accessible
+                              accessibilityRole="button"
+                              accessibilityLabel={gt("Billed from for {model}", {
+                                model: model.name,
+                              })}
+                              title={model.name}
+                              actions={actions}
+                              onPressAction={({ nativeEvent }) => choose(nativeEvent.event)}
+                            >
+                              <ControlPill
+                                variant="pill"
+                                label={selectedLabel}
+                                accessibilityLabel={gt("Billed from for {model}", {
+                                  model: model.name,
+                                })}
+                              />
+                            </Menu>
+                          ) : (
+                            <ControlPill
+                              variant="pill"
+                              label={selectedLabel}
+                              accessibilityLabel={gt("Billed from for {model}", {
+                                model: model.name,
+                              })}
+                              disabled
+                            />
+                          )
+                        }
+                      />
+                    </View>
+                  );
+                })
+              )}
+            </>
+          ) : null}
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 function ProviderAccount({
+  name: accountName,
   environment,
   provider,
   divider,
 }: {
   readonly environment: SettingsTarget;
   readonly provider: ServerProvider;
+  readonly name?: string;
   readonly divider: boolean;
 }) {
   const gt = useGT();
@@ -166,6 +593,7 @@ function ProviderAccount({
   const canRemoveMethod = useAtomValue(
     serverEnvironment.removeProviderAuthMethod.permissionAtom(environmentId),
   );
+  const nowMs = useNowMinuteMs();
   // Matches ListRowLayout: large text stacks the action below instead of squeezing the status.
   const stacked = useWindowDimensions().fontScale >= 1.5;
   const [pending, setPending] = useState(false);
@@ -242,7 +670,7 @@ function ProviderAccount({
       />
     );
   }
-  const name = provider.displayName ?? provider.driver;
+  const name = accountName ?? provider.displayName ?? provider.driver;
   const email = signedIn && !active && provider.enabled ? provider.auth.email?.trim() : undefined;
   const methods = state?.methods ?? [];
   // The status line says why a provider that is missing or turned off can't sign in.
@@ -276,6 +704,11 @@ function ProviderAccount({
                 : usesCredentials
                   ? gt("Connect to load models")
                   : gt("Not signed in");
+  const usageRemaining = accountUsageRemainingPercent(provider, nowMs);
+  const statusWithUsage =
+    signedIn && !active && provider.enabled && usageRemaining !== null && status
+      ? gt("{status} · {remaining}% left", { status, remaining: usageRemaining })
+      : status;
   // A provider with several sign-in methods picks one from a menu on the same control.
   const methodActions: MenuAction[] = methods.map((method) => ({
     id: `method:${method.id}`,
@@ -436,7 +869,7 @@ function ProviderAccount({
             : "min-h-16 flex-row items-center gap-3 px-4 py-3"
         }
       >
-        <ProviderAccountSummary key={email} name={name} status={status} email={email} />
+        <ProviderAccountSummary key={email} name={name} status={statusWithUsage} email={email} />
         {trailing}
       </View>
       {interaction?.type === "deviceCode" ||

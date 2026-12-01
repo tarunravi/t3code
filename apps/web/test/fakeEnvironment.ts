@@ -447,6 +447,23 @@ let pendingAssetUrls: Array<Deferred.Deferred<AssetCreateUrlResult>> = [];
 let sequence = 1;
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
 
+const shellSnapshot = () => ({
+  schemaVersion: 1 as const,
+  snapshotSequence: sequence,
+  projects,
+  threads: threads.filter((thread) => !thread.olderSettled).map(shellOf),
+  archivedThreads: [],
+});
+
+// An installation can reuse a connection the prior scenario left mounted. Its server state has
+// been replaced, so that connection needs the replacement's authoritative rows.
+const publishShellSnapshot = () => {
+  const queue = shellSubscriber;
+  if (queue === null) return;
+  sequence += 1;
+  void Effect.runPromise(Queue.offer(queue, { kind: "snapshot", snapshot: shellSnapshot() }));
+};
+
 const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -508,13 +525,7 @@ const handlers: Record<string, (input: never) => unknown> = {
       [
         {
           kind: "snapshot",
-          snapshot: {
-            schemaVersion: 1,
-            snapshotSequence: sequence,
-            projects,
-            threads: threads.filter((thread) => !thread.olderSettled).map(shellOf),
-            archivedThreads: [],
-          },
+          snapshot: shellSnapshot(),
         },
         { kind: "synchronized" },
       ],
@@ -646,6 +657,7 @@ export function installFakeEnvironment(
     })),
   ];
   holdCommand = options?.holdCommand ?? (() => false);
+  publishShellSnapshot();
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     if (url.origin !== window.location.origin) return realFetch(input, init);
@@ -718,6 +730,21 @@ export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
 }
 
 type ThreadEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>["event"];
+
+/** Adds a thread created outside this client and publishes its shell. */
+export async function emitNewThread(thread: FakeThread): Promise<void> {
+  if (shellSubscriber === null) throw new Error("No live shell subscription");
+  threads = [...threads, thread];
+  sequence += 1;
+  await Effect.runPromise(
+    Queue.offer(shellSubscriber, {
+      kind: "thread.updated",
+      sequence,
+      location: "active",
+      thread: shellOf(thread),
+    }),
+  );
+}
 
 /** Answers one RPC method with `handler` until disposed. */
 export function answerRpc(method: string, handler: (input: never) => unknown): Disposable {

@@ -103,6 +103,7 @@ import {
   scheduleUnusedComposerAttachmentCleanup,
   setComposerDraftText,
   setFreshSessionPending,
+  updateComposerDraftSettings,
   useComposerDraft,
   useComposerDraftSettings,
 } from "./use-composer-drafts";
@@ -583,6 +584,7 @@ export function useThreadComposerState(input: {
       draftAttachments: draft.attachments,
       uploaded: prepared.value.attachments,
     });
+    const explicitAccount = draft.explicitAccount === true;
     const result = await editQueuedRun({
       environmentId: thread.environmentId,
       input: {
@@ -593,13 +595,7 @@ export function useThreadComposerState(input: {
           ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
           : {}),
         // The edit draft holds the run's own selection or the user's pick, either one decided.
-        ...(picksThreadAccount(
-          draft.modelSelection,
-          thread,
-          selectedEnvironmentRuntime?.serverConfig?.providers,
-        )
-          ? { explicitAccount: true }
-          : {}),
+        ...(explicitAccount ? { explicitAccount: true } : {}),
         edit: {
           messageId: edit.messageId,
           attachments: payload.attachments,
@@ -867,6 +863,7 @@ export function useThreadComposerState(input: {
         current.text !== draft.text ||
         JSON.stringify(current.context) !== JSON.stringify(draft.context) ||
         JSON.stringify(current.modelSelection) !== JSON.stringify(draft.modelSelection) ||
+        current.explicitAccount !== draft.explicitAccount ||
         current.runtimeMode !== draft.runtimeMode ||
         current.interactionMode !== draft.interactionMode ||
         current.attachments.length !== attachments.length ||
@@ -908,6 +905,12 @@ export function useThreadComposerState(input: {
       appAtomRegistry.get(fullHistoryThreadKeysAtom)[threadKey] !== true &&
       resumeCompactionTokens(modelSelection, text, metadata.createdAt) !== null;
     const messageId = MessageId.make(metadata.messageId);
+    const explicitAccount = picksThreadAccount(
+      draft.modelSelection,
+      thread,
+      serverConfig?.providers,
+      draft.explicitAccount,
+    );
     onWillEnqueue?.();
     clearThreadComposerError(threadKey);
     const enqueuePromise = enqueueThreadOutboxMessage({
@@ -919,9 +922,7 @@ export function useThreadComposerState(input: {
       attachments,
       context: draft.context,
       modelSelection,
-      ...(picksThreadAccount(draft.modelSelection, thread, serverConfig?.providers)
-        ? { explicitAccount: true }
-        : {}),
+      ...(explicitAccount ? { explicitAccount: true } : {}),
       runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(compactBeforeSend
@@ -940,6 +941,10 @@ export function useThreadComposerState(input: {
         scheduleUnusedComposerAttachmentCleanup(attachments);
       },
       (error: unknown) => {
+        updateComposerDraftSettings(threadKey, {
+          modelSelection: draft.modelSelection,
+          explicitAccount: draft.explicitAccount,
+        });
         // Restore with uncapped append; capped merge could drop attachments added during the failed write.
         void mergeComposerDraftContent(threadKey, {
           text,
@@ -1093,6 +1098,7 @@ export function useThreadComposerState(input: {
     cancelQueuedRunEdit,
     onRemoveQueuedEditAttachment,
     modelSelection,
+    explicitAccount: selectedDraft.explicitAccount,
     pendingHandoff,
     canSwitchThreadProvider,
     runtimeMode,

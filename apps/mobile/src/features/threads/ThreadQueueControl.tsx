@@ -186,6 +186,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
             ? (appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(target))?.projection
                 .thread.modelSelection ?? entry.run.modelSelection)
             : entry.run.modelSelection,
+          explicitAccount: entry.run.explicitAccount === true,
           followsThreadSelection: entry.message?.followsThreadSelection === true,
           existingAttachments: entry.attachments,
           ...(entry.context ? { context: entry.context } : {}),

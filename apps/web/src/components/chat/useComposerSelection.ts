@@ -12,6 +12,9 @@ import {
   type ServerProvider,
   type ThreadId,
   RuntimeMode,
+  isProviderDriverKind,
+  multiAccountDriverOf,
+  ProviderDriverKind,
 } from "@t3tools/contracts";
 import type { deriveThreadStructureRuntime } from "@t3tools/client-runtime/state/thread-execution";
 import { type SetStateAction } from "react";
@@ -119,6 +122,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const hasStartedSession = activeRuntime !== null;
   const runtimeProviderInstanceId = activeRuntime?.providerInstanceId ?? null;
   const currentModelSelection = activeThread?.modelSelection ?? null;
+  const driverOfInstanceId = (instanceId: ProviderInstanceId): ProviderDriverKind | null =>
+    providerStatuses.find((snapshot) => snapshot.instanceId === instanceId)?.driver ??
+    multiAccountDriverOf(settings, instanceId) ??
+    (isProviderDriverKind(instanceId) ? ProviderDriverKind.make(instanceId) : null);
+
   const getModelDisabledReason = makeModelDisabledReason(
     currentModelSelection
       ? {
@@ -126,6 +134,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           supportsProviderSwitchingViaHandoff,
           currentModelSelection,
           currentProviderInstanceId: runtimeProviderInstanceId,
+          driverOfInstanceId,
         }
       : null,
     messages,
@@ -134,12 +143,12 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const onProviderModelSelect = (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; explicitAccount?: boolean | undefined },
   ) => {
     if (!activeThread) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
     const entry = providerStatuses.find((snapshot) => snapshot.instanceId === instanceId);
-    const resolvedDriverKind = entry?.driver ?? null;
+    const resolvedDriverKind = driverOfInstanceId(instanceId);
     if (
       !supportsProviderSwitchingViaHandoff &&
       lockedProvider !== null &&
@@ -184,9 +193,13 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       activeThread.modelSelection.instanceId;
     const shownSelection =
       draft?.modelSelectionByProvider[shownInstanceId] ?? activeThread.modelSelection;
+    const accountPickChanged =
+      options?.explicitAccount !== undefined &&
+      options.explicitAccount !== (draft?.modelAccountExplicit ?? false);
     if (
       !resolvedModel ||
-      (instanceId === shownInstanceId &&
+      (!accountPickChanged &&
+        instanceId === shownInstanceId &&
         shownSelection.instanceId === instanceId &&
         shownSelection.model === resolvedModel)
     ) {
@@ -221,6 +234,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       currentModelSelection: activeThread.modelSelection,
       currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
       nextModelSelection,
+      driverOfInstanceId,
     });
     if (modelChangeBlockReason) {
       toastManager.add({
@@ -233,10 +247,13 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     }
     setComposerDraftModelSelection(composerDraftTarget, nextModelSelection, {
       explicit: true,
+      explicitAccount: options?.explicitAccount,
       replaceOptions: true,
     });
     setStickyComposerModelSelection(nextModelSelection);
-    if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
+    if (!isLocalDraftThread && options?.explicitAccount !== true) {
+      applyThreadModelPick(composerDraftTarget);
+    }
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };
   const onProviderModelSelectStable = useStableCallback(onProviderModelSelect);

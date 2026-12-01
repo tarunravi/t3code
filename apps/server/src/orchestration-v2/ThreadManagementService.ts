@@ -879,6 +879,14 @@ const make = Effect.gen(function* () {
           }),
         }),
       ),
+      Effect.mapError(
+        (cause) =>
+          new Orchestrator.OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause,
+          }),
+      ),
       Effect.map(({ command: routed }) => routed),
     );
 

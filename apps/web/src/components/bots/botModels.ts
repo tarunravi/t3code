@@ -3,7 +3,11 @@ import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "~/modelSelection";
-import { providerInstanceEntriesFor } from "~/providerInstances";
+import {
+  deriveLogicalProviderInstanceEntries,
+  logicalInstanceIdInEntries,
+  providerInstanceEntriesFor,
+} from "~/providerInstances";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryServerProvidersAtom } from "~/state/server";
 
@@ -23,6 +27,14 @@ export function useBotModelChoices() {
   const settings = usePrimarySettings();
   const providers = useAtomValue(primaryServerProvidersAtom);
   const entries = providerInstanceEntriesFor(providers, settings, null);
+  const logicalEntries = deriveLogicalProviderInstanceEntries(entries);
+  const entryFor = (selection: BotModelRef) => {
+    const instanceId = logicalInstanceIdInEntries(
+      logicalEntries,
+      selection.instanceId as ProviderInstanceId,
+    );
+    return logicalEntries.find((entry) => entry.instanceId === instanceId);
+  };
   const optionsFor = (selection: BotModelRef | null) =>
     getCustomModelOptionsByInstance(
       settings,
@@ -31,11 +43,16 @@ export function useBotModelChoices() {
       selection?.model ?? null,
     );
   const label = (selection: BotModelRef) => {
-    const entry = entries.find((candidate) => candidate.instanceId === selection.instanceId);
-    const model = entry?.models.find((candidate) => candidate.slug === selection.model);
+    const entry = entryFor(selection);
+    const model = entry?.models.find(
+      (candidate) =>
+        candidate.slug === selection.model || candidate.aliases?.includes(selection.model),
+    );
     return model ? getDisplayModelName(model) : selection.model;
   };
-  const firstAvailable = entries.find((entry) => entry.isAvailable && entry.models.length > 0);
+  const firstAvailable = logicalEntries.find(
+    (entry) => entry.isAvailable && entry.models.length > 0,
+  );
   const firstModel =
     firstAvailable?.models.find((model) => model.isDefault === true) ?? firstAvailable?.models[0];
   // Where an empty picker opens; a pick still has to be made.
@@ -43,7 +60,7 @@ export function useBotModelChoices() {
     firstAvailable && firstModel
       ? { instanceId: firstAvailable.instanceId, model: firstModel.slug }
       : null;
-  return { environmentId, settings, entries, optionsFor, label, pickerStart };
+  return { environmentId, settings, entries, optionsFor, label, pickerStart, entryFor };
 }
 
 export const sameBotModel = (left: BotModelRef | null, right: BotModelRef | null) =>

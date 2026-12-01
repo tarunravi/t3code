@@ -336,7 +336,9 @@ export function ProviderModelsSection({
         isFiltering={isFiltering}
         flagMissingReasoning={flagMissingReasoning}
         canWritePreferences={canWritePreferences}
-        canManageCustomModels={canManageCustomModels}
+        canManageCustomModels={
+          canManageCustomModels && customModels.some((entry) => entry.slug === model.slug)
+        }
         {...rowHandlers}
       />
     );

@@ -13401,7 +13401,6 @@
   "ccd90881c3d531fa": "Modele podagentów botów",
   "232cb9689f078827": "Ogranicz modele podagentów botów",
   "c22b2f04cd0f6071": "Nie ma jeszcze botów",
-  "9a330801182acd3d": "Boty pojawią się tutaj, gdy serwer je uruchomi.",
   "4bad71266817cf16": "Główny",
   "88fa104fe09e1ec7": "Własny model: {model}",
   "3006b0b33eae4df9": "Wróć do botów",
@@ -13430,5 +13429,13 @@
   "e95e716792c3cdc9": "Sterowanie głosem: {name}",
   "4eb9f15722252eaf": "Bot",
   "da18a13df913991a": "Nie bot",
-  "ae4ee49c01c45edf": "Bot"
+  "ae4ee49c01c45edf": "Bot",
+  "34462877634ba7a2": "Lumi",
+  "2cae94cd9e3c9a9a": "Kai",
+  "67bc4c1c5a08939c": "Konto {account} jest niedostępne dla modelu {model}",
+  "6dfb5117be272c43": "Konto {account} nie oferuje modelu {model}",
+  "ff46c0e07ee9198b": "Użyj konta {account} dla modelu {model}",
+  "07825754790c7b93": "Niedostępne",
+  "e688a0899a818828": "Wyłącz konto {account}",
+  "166d7a284e3146ab": "Włącz konto {account}"
 }

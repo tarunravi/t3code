@@ -139,6 +139,50 @@ describe("thread settings sheet state", () => {
   });
 
   // regression: #16816 sync model favorites and visibility across clients
+  it("stages a different explicit account even when it shares the logical model row", () => {
+    const logical = modelOption("gpt-next");
+    const personal = {
+      ...logical,
+      selection: { ...logical.selection, instanceId: ProviderInstanceId.make("codex") },
+      explicitAccount: true,
+    };
+    const work = {
+      ...logical,
+      selection: { ...logical.selection, instanceId: ProviderInstanceId.make("codex_work") },
+      explicitAccount: true,
+    };
+
+    expect(
+      pendingModelAfterPress({ current: personal, pressed: work, pressedIsApplied: false })
+        ?.selection.instanceId,
+    ).toBe("codex_work");
+  });
+
+  it("cannot commit an explicit account that does not offer the staged model", () => {
+    const logical = modelOption("gpt-next");
+    const work = {
+      ...logical,
+      selection: { ...logical.selection, instanceId: ProviderInstanceId.make("codex_work") },
+      explicitAccount: true,
+      isUnavailable: true,
+    };
+    const grouped = {
+      ...logical,
+      accountOptions: [logical, work],
+    };
+
+    expect(
+      canCommitPendingModel(work, [
+        { providerKey: "codex", providerLabel: "Codex", models: [grouped] },
+      ]),
+    ).toBe(false);
+    expect(
+      canCommitPendingModel(logical, [
+        { providerKey: "codex", providerLabel: "Codex", models: [grouped] },
+      ]),
+    ).toBe(true);
+  });
+
   it("cannot select a hidden model exposed only for visibility management", () => {
     const pending = modelOption("gpt-next");
     expect(

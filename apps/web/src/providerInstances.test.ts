@@ -10,8 +10,10 @@ import {
   applyProviderInstanceSettings,
   brandProviderInstanceEntries,
   deriveProviderEntriesByEnvironment,
+  deriveLogicalProviderInstanceEntries,
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
+  logicalModelOptionsByInstance,
   isProviderInstancePickerReady,
   resolveDefaultProviderModelSelection,
   resolveSelectableProviderInstance,
@@ -649,5 +651,97 @@ describe("provider icon metadata", () => {
     expect(restoredEntry?.acpRegistryAgentId).toBe("swe-agent");
     expect(restoredEntry?.acpRegistryIconUrl).toBe(iconUrl);
     expect(restoredEntry?.enabled).toBe(true);
+  });
+});
+
+describe("deriveLogicalProviderInstanceEntries", () => {
+  it("collapses same-driver accounts and unions their catalogs without duplicate slugs", () => {
+    const cursor = ProviderDriverKind.make("cursor");
+    const concrete = deriveProviderInstanceEntries([
+      provider({
+        provider: cursor,
+        instanceId: "cursor",
+        displayName: "Cursor personal",
+        models: [model("composer-2", false, true), model("gpt-6")],
+      }),
+      provider({
+        provider: cursor,
+        instanceId: "cursor_work",
+        displayName: "Cursor work",
+        models: [model("composer-2"), model("work-only")],
+      }),
+    ]);
+
+    const logical = deriveLogicalProviderInstanceEntries(concrete);
+    expect(logical).toHaveLength(1);
+    expect(logical[0]?.instanceId).toBe("cursor");
+    expect(logical[0]?.displayName).toBe("Cursor");
+    expect(logical[0]?.accountEntries.map((entry) => entry.instanceId)).toEqual([
+      "cursor",
+      "cursor_work",
+    ]);
+    expect(logical[0]?.models.map((entry) => entry.slug)).toEqual([
+      "composer-2",
+      "gpt-6",
+      "work-only",
+    ]);
+
+    const options = logicalModelOptionsByInstance(
+      logical,
+      new Map([
+        [ProviderInstanceId.make("cursor"), [{ slug: "composer-2" }, { slug: "gpt-6" }]],
+        [ProviderInstanceId.make("cursor_work"), [{ slug: "composer-2" }, { slug: "work-only" }]],
+      ]),
+    );
+    expect(options.get(ProviderInstanceId.make("cursor"))?.map((entry) => entry.slug)).toEqual([
+      "composer-2",
+      "gpt-6",
+      "work-only",
+    ]);
+  });
+
+  it("keeps models exclusive to disabled or unavailable accounts out of the logical catalog", () => {
+    const cursor = ProviderDriverKind.make("cursor");
+    const concrete = deriveProviderInstanceEntries([
+      provider({
+        provider: cursor,
+        instanceId: "cursor",
+        models: [model("composer-2", false, true)],
+      }),
+      provider({
+        provider: cursor,
+        instanceId: "cursor_work",
+        enabled: false,
+        models: [model("composer-2"), model("work-only")],
+      }),
+      provider({
+        provider: cursor,
+        instanceId: "cursor_side",
+        availability: "unavailable",
+        models: [model("side-only")],
+      }),
+    ]);
+
+    const logical = deriveLogicalProviderInstanceEntries(concrete);
+    expect(logical[0]?.models.map((entry) => entry.slug)).toEqual(["composer-2"]);
+    const options = logicalModelOptionsByInstance(
+      logical,
+      new Map(concrete.map((entry) => [entry.instanceId, entry.models])),
+    );
+    expect(options.get(ProviderInstanceId.make("cursor"))?.map((entry) => entry.slug)).toEqual([
+      "composer-2",
+    ]);
+  });
+
+  it("keeps non-account driver instances independent", () => {
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const logical = deriveLogicalProviderInstanceEntries(
+      deriveProviderInstanceEntries([
+        provider({ provider: claude, instanceId: "claudeAgent" }),
+        provider({ provider: claude, instanceId: "claude_openrouter" }),
+      ]),
+    );
+
+    expect(logical.map((entry) => entry.instanceId)).toEqual(["claudeAgent", "claude_openrouter"]);
   });
 });

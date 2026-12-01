@@ -3,6 +3,7 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
+  ProjectId,
   ProviderInstanceId,
   type ProviderAuthState,
   type ServerProvider,
@@ -211,6 +212,7 @@ const setProviders = (providers: ReadonlyArray<ServerProvider>) =>
 function panel(options?: {
   readonly readOnly?: boolean;
   readonly targetInstanceId?: ProviderInstanceId;
+  readonly projectIds?: readonly ProjectId[];
 }) {
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
@@ -222,6 +224,7 @@ function panel(options?: {
           {...(options?.targetInstanceId === undefined
             ? {}
             : { targetInstanceId: options.targetInstanceId })}
+          {...(options?.projectIds === undefined ? {} : { projectIds: options.projectIds })}
         />
       </div>
     </RegistryContext.Provider>
@@ -284,7 +287,7 @@ describe("EnvironmentProviderSettings routing", () => {
         },
       },
     };
-    await using _screen = await render(panel());
+    await using _screen = await render(panel({ targetInstanceId: customId }));
     await userEvent.click(page.getByRole("switch", { name: "Enable Work" }).first());
 
     expect(state.mutateProviderInstance).toHaveBeenCalledWith(
@@ -295,6 +298,140 @@ describe("EnvironmentProviderSettings routing", () => {
       },
       {},
     );
+  });
+
+  it("turns every account in a logical group off from its one visible row", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        [customId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          displayName: "Work",
+        },
+      },
+    };
+    await setProviders([provider(), { ...provider(), instanceId: customId, displayName: "Work" }]);
+    await using _screen = await render(panel());
+
+    await userEvent.click(page.getByRole("switch", { name: "Enable Codex" }).first());
+
+    await vi.waitFor(() => expect(state.mutateProviderInstance).toHaveBeenCalledTimes(2));
+    expect(state.mutateProviderInstance.mock.calls.map(([mutation]) => mutation)).toEqual([
+      {
+        operation: "upsert",
+        instanceId: codexId,
+        instance: { driver: ProviderDriverKind.make("codex"), enabled: false },
+      },
+      {
+        operation: "upsert",
+        instanceId: customId,
+        instance: { driver: ProviderDriverKind.make("codex"), enabled: false, displayName: "Work" },
+      },
+    ]);
+    expect(state.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("turns every account in a logical group on from its one visible row", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexId]: { driver: ProviderDriverKind.make("codex"), enabled: false },
+        [customId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: false,
+          displayName: "Work",
+        },
+      },
+    };
+    await setProviders([
+      { ...provider(), enabled: false },
+      { ...provider(), instanceId: customId, enabled: false, displayName: "Work" },
+    ]);
+    await using _screen = await render(panel());
+
+    await userEvent.click(page.getByRole("switch", { name: "Enable Codex" }).first());
+
+    await vi.waitFor(() => expect(state.mutateProviderInstance).toHaveBeenCalledTimes(2));
+    expect(state.mutateProviderInstance.mock.calls.map(([mutation]) => mutation)).toEqual([
+      {
+        operation: "upsert",
+        instanceId: codexId,
+        instance: { driver: ProviderDriverKind.make("codex"), enabled: true },
+      },
+      {
+        operation: "upsert",
+        instanceId: customId,
+        instance: { driver: ProviderDriverKind.make("codex"), enabled: true, displayName: "Work" },
+      },
+    ]);
+  });
+
+  it("writes a project-scoped logical enablement switch to every account in the group", async () => {
+    await setup();
+    const projectId = ProjectId.make("project-a");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        [customId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          displayName: "Work",
+        },
+      },
+    };
+    await setCapabilities({ projectProviderInstanceOverrides: true });
+    await setProviders([provider(), { ...provider(), instanceId: customId, displayName: "Work" }]);
+    await using _screen = await render(panel({ projectIds: [projectId] }));
+
+    await userEvent.click(page.getByRole("switch", { name: "Enable Codex" }).first());
+
+    expect(state.updateSettings).toHaveBeenCalledWith({
+      projectSettingsOverrides: {
+        [projectId]: {
+          providerInstances: {
+            [codexId]: { enabled: false },
+            [customId]: { enabled: false },
+          },
+        },
+      },
+    });
+    expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+  });
+
+  it("enables a non-default account from account management without a whole-map write", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [customId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: false,
+          displayName: "Work",
+        },
+      },
+    };
+    await setProviders([
+      provider(),
+      { ...provider(), instanceId: customId, enabled: false, displayName: "Work" },
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: customId }));
+
+    await userEvent.click(page.getByRole("switch", { name: "Enable Work account" }));
+
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
+      {
+        operation: "upsert",
+        instanceId: customId,
+        instance: { driver: ProviderDriverKind.make("codex"), enabled: true, displayName: "Work" },
+      },
+      {},
+    );
+    expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
   it.each([false, true])(
@@ -618,6 +755,35 @@ describe("EnvironmentProviderSettings account pooling", () => {
     ...DEFAULT_UNIFIED_SETTINGS,
     providerInstances: { [customId]: { driver: codex, enabled: true } },
     ...extra,
+  });
+
+  it("opens one provider row, edits its accounts, and hides a model from the shared catalog", async () => {
+    await setup();
+    await setCapabilities({ modelAccounts: true, accountPools: true });
+    state.settings = withWorkAccount();
+    await setProviders([
+      codexAccounts[0]!,
+      {
+        ...codexAccounts[1]!,
+        models: [{ slug: "work-only", name: "Work only", isCustom: false, capabilities: null }],
+      },
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+
+    const providerRow = page.getByRole("button", { name: "Select Codex", exact: true });
+    await expect.element(providerRow).toHaveAttribute("aria-pressed", "true");
+    expect(
+      page.getByRole("button", { name: "Select ChatGPT - Work", exact: true }).elements(),
+    ).toHaveLength(0);
+    await userEvent.click(page.getByRole("switch", { name: "Show Work only in the model picker" }));
+    expect(state.updateModelPreferences).toHaveBeenCalledWith({
+      setModelsHidden: [{ provider: codexId, model: "work-only", hidden: true }],
+    });
+    await userEvent.click(page.getByRole("button", { name: "Select account", exact: true }));
+    await expect.element(providerRow).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(page.getByRole("button", { name: `Delete instance ${customId}` }))
+      .toBeVisible();
   });
 
   it("turns Codex pooling on from its off default", async () => {

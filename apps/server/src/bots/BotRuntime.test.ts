@@ -32,8 +32,32 @@ const layerTest = Layer.mergeAll(
 
 const opus = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
 
-describe("Lumi's main thread", () => {
+describe("bot creation and threads", () => {
   it.layer(layerTest)("startup", (it) => {
+    it.effect("does not seed Lumi or Kai on a fresh home", () =>
+      Effect.gen(function* () {
+        const creates = yield* Ref.make(0);
+        const deps = Layer.mergeAll(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            dispatch: () =>
+              Ref.update(creates, (count) => count + 1).pipe(
+                Effect.as({ sequence: 1, storedEvents: [] }),
+              ),
+            findManagedBotThreadId: () => Effect.succeed(null),
+            findThread: () => Effect.succeed(null),
+          }),
+          Layer.mock(ProjectService.ProjectService)({}),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+          }),
+        );
+        yield* BotRuntime.ensureBotThreads().pipe(Effect.provide(deps));
+        const store = yield* BotStore.BotStore;
+        assert.deepStrictEqual(yield* store.list(), []);
+        assert.strictEqual(yield* Ref.get(creates), 0);
+      }),
+    );
+
     it.effect("creates one thread through thread.create and remembers its id", () =>
       Effect.gen(function* () {
         const created = yield* Ref.make<{
@@ -87,17 +111,28 @@ describe("Lumi's main thread", () => {
             }),
           }),
         );
-        const first = yield* BotRuntime.ensureMainThread().pipe(Effect.provide(deps));
-        const second = yield* BotRuntime.ensureMainThread().pipe(Effect.provide(deps));
+        const bot = yield* BotRuntime.createBot({
+          name: "Lumi",
+          characterMode: true,
+          character: "lumi",
+        }).pipe(Effect.provide(deps));
+        const first = bot?.mainThreadId;
+        yield* BotRuntime.ensureBotThreads().pipe(Effect.provide(deps));
+        const second = (yield* (yield* BotStore.BotStore).getByHandle("lumi"))?.mainThreadId;
+        assert.ok(first);
         assert.strictEqual(first, second);
         assert.strictEqual(yield* Ref.get(creates), 1);
         const row = yield* Ref.get(created);
-        // A new seed has no pin of its own and follows the bot parent model.
+        // A new bot has no pin of its own and follows the bot parent model.
         assert.deepStrictEqual(row?.modelSelection, opus);
         const store = yield* BotStore.BotStore;
         const lumi = yield* store.getByHandle("lumi");
         assert.ok(lumi);
         assert.strictEqual(lumi.modelPath, null);
+        assert.strictEqual(lumi.character, "lumi");
+        assert.strictEqual(lumi.characterMode, true);
+        assert.strictEqual(lumi.main, false);
+        assert.isTrue(lumi.rolePrompt.includes("You are Lumi"));
         assert.strictEqual(lumi.preferredModel, null);
         assert.strictEqual(lumi.mainThreadId, first);
         assert.strictEqual(lumi.projectId, projectId);
@@ -110,90 +145,116 @@ describe("Lumi's main thread", () => {
   });
 });
 
-describe("seeded bots and settings", () => {
-  it.layer(layerTest)("Kai", (it) => {
-    it.effect("seeds Kai with his own thread, and a preferred model switches it", () =>
-      Effect.gen(function* () {
-        const threads = yield* Ref.make<ReadonlyArray<{ id: ThreadId; botId: BotId }>>([]);
-        const switched = yield* Ref.make<ReadonlyArray<{ threadId: ThreadId; model: string }>>([]);
-        const deps = Layer.mergeAll(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            dispatch: (command) =>
-              Effect.gen(function* () {
-                if (command.type === "thread.create" && command.managedByBotId !== undefined) {
-                  const botId = command.managedByBotId;
-                  yield* Ref.update(threads, (rows) => [...rows, { id: command.threadId, botId }]);
-                } else if (command.type === "thread.model-selection.set") {
-                  const row = { threadId: command.threadId, model: command.modelSelection.model };
-                  yield* Ref.update(switched, (rows) => [...rows, row]);
-                } else {
-                  return yield* Effect.die(`unexpected ${command.type}`);
-                }
-                return { sequence: 1, storedEvents: [] };
-              }),
-            findManagedBotThreadId: (botId) =>
-              Ref.get(threads).pipe(
-                Effect.map((rows) => rows.find((row) => row.botId === botId)?.id ?? null),
-              ),
-            findThread: (id) =>
-              Ref.get(threads).pipe(
-                Effect.map((rows) => {
-                  const row = rows.find((candidate) => candidate.id === id);
-                  return row === undefined
-                    ? null
-                    : ({
-                        id,
-                        managedByBotId: row.botId,
-                        deletedAt: null,
-                      } as OrchestrationV2AppThread);
+describe("existing bots and settings", () => {
+  it.layer(layerTest)("Lumi and Kai rows", (it) => {
+    it.effect(
+      "keeps existing bots running with their threads, and a preferred model switches it",
+      () =>
+        Effect.gen(function* () {
+          const threads = yield* Ref.make<ReadonlyArray<{ id: ThreadId; botId: BotId }>>([]);
+          const switched = yield* Ref.make<ReadonlyArray<{ threadId: ThreadId; model: string }>>(
+            [],
+          );
+          const deps = Layer.mergeAll(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              dispatch: (command) =>
+                Effect.gen(function* () {
+                  if (command.type === "thread.create" && command.managedByBotId !== undefined) {
+                    const botId = command.managedByBotId;
+                    yield* Ref.update(threads, (rows) => [
+                      ...rows,
+                      { id: command.threadId, botId },
+                    ]);
+                  } else if (command.type === "thread.model-selection.set") {
+                    const row = { threadId: command.threadId, model: command.modelSelection.model };
+                    yield* Ref.update(switched, (rows) => [...rows, row]);
+                  } else {
+                    return yield* Effect.die(`unexpected ${command.type}`);
+                  }
+                  return { sequence: 1, storedEvents: [] };
                 }),
-              ),
-          }),
-          Layer.mock(ProjectService.ProjectService)({
-            bootstrap: (input) =>
-              Effect.succeed({ created: true, project: { id: input.projectId } as Project }),
-          }),
-          Layer.mock(ServerSettings.ServerSettingsService)({
-            getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
-          }),
-        );
-        yield* BotRuntime.ensureSeededThreads().pipe(Effect.provide(deps));
-        yield* BotRuntime.ensureSeededThreads().pipe(Effect.provide(deps));
-        const store = yield* BotStore.BotStore;
-        const kai = yield* store.getByHandle("kai");
-        assert.ok(kai);
-        assert.strictEqual(kai.main, false);
-        assert.strictEqual(kai.character, "kai");
-        assert.strictEqual((yield* Ref.get(threads)).length, 2);
-        assert.strictEqual(kai.mainThreadId, `bot-main:${kai.id}`);
+              findManagedBotThreadId: (botId) =>
+                Ref.get(threads).pipe(
+                  Effect.map((rows) => rows.find((row) => row.botId === botId)?.id ?? null),
+                ),
+              findThread: (id) =>
+                Ref.get(threads).pipe(
+                  Effect.map((rows) => {
+                    const row = rows.find((candidate) => candidate.id === id);
+                    return row === undefined
+                      ? null
+                      : ({
+                          id,
+                          managedByBotId: row.botId,
+                          deletedAt: null,
+                        } as OrchestrationV2AppThread);
+                  }),
+                ),
+            }),
+            Layer.mock(ProjectService.ProjectService)({
+              bootstrap: (input) =>
+                Effect.succeed({ created: true, project: { id: input.projectId } as Project }),
+            }),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+            }),
+          );
+          const store = yield* BotStore.BotStore;
+          yield* store.create({
+            handle: "lumi",
+            name: "Lumi",
+            rolePrompt: "Lumi persona",
+            main: true,
+            character: "lumi",
+            memoryRoot: "/tmp/t3-bot-runtime/lumi",
+          });
+          yield* store.create({
+            handle: "kai",
+            name: "Kai",
+            rolePrompt: "Kai persona",
+            main: false,
+            character: "kai",
+            memoryRoot: "/tmp/t3-bot-runtime/kai",
+          });
+          yield* BotRuntime.ensureBotThreads().pipe(Effect.provide(deps));
+          yield* BotRuntime.ensureBotThreads().pipe(Effect.provide(deps));
+          const kai = yield* store.getByHandle("kai");
+          assert.ok(kai);
+          assert.strictEqual(kai.main, false);
+          assert.strictEqual(kai.character, "kai");
+          assert.strictEqual((yield* Ref.get(threads)).length, 2);
+          assert.strictEqual(kai.mainThreadId, `bot-main:${kai.id}`);
 
-        const updated = yield* BotRuntime.updateBotSettings(kai, {
-          preferredModel: { instanceId: "grok", model: "grok-4.7" },
-          dailyTokenCap: 50_000,
-          modelPath: "avatar/model/model3.json",
-        }).pipe(Effect.provide(deps));
-        assert.deepStrictEqual(updated?.preferredModel, { instanceId: "grok", model: "grok-4.7" });
-        assert.strictEqual(updated?.dailyTokenCap, 50_000);
-        assert.strictEqual(updated?.modelPath, "avatar/model/model3.json");
-        assert.deepStrictEqual(yield* Ref.get(switched), [
-          { threadId: ThreadId.make(`bot-main:${kai.id}`), model: "grok-4.7" },
-        ]);
+          const updated = yield* BotRuntime.updateBotSettings(kai, {
+            preferredModel: { instanceId: "grok", model: "grok-4.7" },
+            dailyTokenCap: 50_000,
+            modelPath: "avatar/model/model3.json",
+          }).pipe(Effect.provide(deps));
+          assert.deepStrictEqual(updated?.preferredModel, {
+            instanceId: "grok",
+            model: "grok-4.7",
+          });
+          assert.strictEqual(updated?.dailyTokenCap, 50_000);
+          assert.strictEqual(updated?.modelPath, "avatar/model/model3.json");
+          assert.deepStrictEqual(yield* Ref.get(switched), [
+            { threadId: ThreadId.make(`bot-main:${kai.id}`), model: "grok-4.7" },
+          ]);
 
-        yield* BotRuntime.updateBotSettings(kai, { dailyTokenCap: null }).pipe(
-          Effect.provide(deps),
-        );
-        assert.strictEqual((yield* Ref.get(switched)).length, 1);
-        assert.strictEqual((yield* store.getByHandle("kai"))?.dailyTokenCap, null);
+          yield* BotRuntime.updateBotSettings(kai, { dailyTokenCap: null }).pipe(
+            Effect.provide(deps),
+          );
+          assert.strictEqual((yield* Ref.get(switched)).length, 1);
+          assert.strictEqual((yield* store.getByHandle("kai"))?.dailyTokenCap, null);
 
-        yield* BotRuntime.updateBotSettings(kai, { main: true }).pipe(Effect.provide(deps));
-        assert.strictEqual((yield* store.getByHandle("kai"))?.main, true);
-        assert.strictEqual((yield* store.getByHandle("lumi"))?.main, false);
+          yield* BotRuntime.updateBotSettings(kai, { main: true }).pipe(Effect.provide(deps));
+          assert.strictEqual((yield* store.getByHandle("kai"))?.main, true);
+          assert.strictEqual((yield* store.getByHandle("lumi"))?.main, false);
 
-        const extra = yield* BotRuntime.createBotThread(kai).pipe(Effect.provide(deps));
-        assert.isTrue(extra.startsWith(`bot-thread:${kai.id}:`));
-        const kaiThreads = (yield* Ref.get(threads)).filter((row) => row.botId === kai.id);
-        assert.strictEqual(kaiThreads.length, 2);
-      }),
+          const extra = yield* BotRuntime.createBotThread(kai).pipe(Effect.provide(deps));
+          assert.isTrue(extra.startsWith(`bot-thread:${kai.id}:`));
+          const kaiThreads = (yield* Ref.get(threads)).filter((row) => row.botId === kai.id);
+          assert.strictEqual(kaiThreads.length, 2);
+        }),
     );
   });
 });
@@ -269,7 +330,17 @@ describe("seeded model migration", () => {
         const store = yield* BotStore.BotStore;
         yield* oldSeed("lumi", legacy);
         yield* oldSeed("kai", { instanceId: "codex", model: "gpt-6.2" });
-        yield* BotRuntime.ensureSeededBots().pipe(Effect.provide(deps));
+        const nova = yield* store.create({
+          handle: "nova",
+          name: "Nova",
+          rolePrompt: "",
+          main: false,
+          character: "lumi",
+          memoryRoot: "/tmp/t3-bot-migration/nova",
+          preferredModel: legacy,
+        });
+        yield* BotRuntime.ensureBotThreads().pipe(Effect.provide(deps));
+        assert.deepStrictEqual((yield* store.get(nova.id))?.preferredModel, legacy);
         const lumi = yield* store.getByHandle("lumi");
         assert.strictEqual(lumi?.preferredModel, null);
         // Kai's model is not the seed value, so it is the user's and stays.
@@ -281,7 +352,7 @@ describe("seeded model migration", () => {
         yield* BotRuntime.updateBotSettings(lumi, { preferredModel: legacy }).pipe(
           Effect.provide(deps),
         );
-        yield* BotRuntime.ensureSeededBots().pipe(Effect.provide(deps));
+        yield* BotRuntime.ensureBotThreads().pipe(Effect.provide(deps));
         assert.deepStrictEqual((yield* store.getByHandle("lumi"))?.preferredModel, legacy);
       }),
     );
@@ -293,7 +364,7 @@ describe("seeded model migration", () => {
         const store = yield* BotStore.BotStore;
         const lumi = yield* oldSeed("lumi", legacy);
         yield* store.writeJsonSetting(BotRuntime.preferredModelEditedKey(lumi.id), true);
-        yield* BotRuntime.ensureSeededBots().pipe(Effect.provide(deps));
+        yield* BotRuntime.ensureBotThreads().pipe(Effect.provide(deps));
         assert.deepStrictEqual((yield* store.getByHandle("lumi"))?.preferredModel, legacy);
         assert.strictEqual(
           yield* store.readJsonSetting(BotRuntime.seededModelMigrationKey(lumi.id)),

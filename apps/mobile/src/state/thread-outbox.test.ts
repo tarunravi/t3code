@@ -351,7 +351,7 @@ describe("thread outbox", () => {
     });
   });
 
-  it("keeps a queued message's account pick and marks only a same-driver account switch", () => {
+  it("keeps a queued message's account pick and distinguishes explicit account choices from logical model picks", () => {
     const codex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.2" };
     const codexWork = { instanceId: ProviderInstanceId.make("codex_work"), model: "gpt-6.2" };
     const claude = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" };
@@ -362,9 +362,12 @@ describe("thread outbox", () => {
     ];
     const thread = { modelSelection: codex };
     expect(picksThreadAccount(codexWork, thread, providers)).toBe(true);
+    expect(picksThreadAccount(codexWork, thread, providers, true)).toBe(true);
+    expect(picksThreadAccount(codexWork, thread, providers, false)).toBe(false);
+    expect(picksThreadAccount(codex, thread, providers, true)).toBe(true);
     expect(picksThreadAccount(codex, thread, providers)).toBe(false);
     expect(picksThreadAccount(claude, thread, providers)).toBe(false);
-    expect(picksThreadAccount(undefined, thread, providers)).toBe(false);
+    expect(picksThreadAccount(undefined, thread, providers, true)).toBe(false);
 
     const picked = {
       ...queuedMessage({ messageId: "message-1", createdAt: "2026-06-08T10:00:01.000Z" }),

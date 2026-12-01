@@ -8,6 +8,8 @@ import {
   type OrchestratorMcpThreadReadResult,
   type OrchestratorMcpThreadSendInput,
   type OrchestratorMcpThreadWaitResult,
+  type Project,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -38,6 +40,7 @@ interface World {
   /** One bot database per test, shared by its sessions. */
   readonly database: string;
   readonly sends: Array<OrchestratorMcpThreadSendInput>;
+  readonly botThreads: Map<string, ThreadId>;
   /** Thread ids whose shell reports a running turn. */
   readonly running: Set<string>;
   wait: Pick<OrchestratorMcpThreadWaitResult, "status" | "timedOut">;
@@ -46,7 +49,7 @@ interface World {
 
 type Caller =
   | { readonly kind: "client"; readonly access: "full-access" | "approval-required" | "read-only" }
-  | { readonly kind: "bot"; readonly threadId: string }
+  | { readonly kind: "bot"; readonly threadId: string; readonly runtimeMode?: RuntimeMode }
   | { readonly kind: "no-orchestration" };
 
 const botIdOf = (threadId: string) => threadId.replace(/^bot-main:/u, "");
@@ -63,7 +66,7 @@ const harness = (world: World, caller: Caller) => {
       id: ThreadId.make(threadId),
       projectId: `bot-project:${botIdOf(threadId)}`,
       managedByBotId: botIdOf(threadId),
-      runtimeMode: "full-access",
+      runtimeMode: caller.kind === "bot" ? (caller.runtimeMode ?? "full-access") : "full-access",
       interactionMode: "default",
       archivedAt: null,
       deletedAt: null,
@@ -102,8 +105,18 @@ const harness = (world: World, caller: Caller) => {
     Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
     ServerSettings.layerTest(),
     Layer.mock(Orchestrator.OrchestratorV2)({
-      findManagedBotThreadId: (botId) => Effect.succeed(ThreadId.make(`bot-main:${botId}`)),
-      findThread: () => Effect.succeed(null),
+      dispatch: (command) =>
+        Effect.sync(() => {
+          if (command.type === "thread.create" && command.managedByBotId !== undefined) {
+            world.botThreads.set(command.managedByBotId, command.threadId);
+          }
+          return { sequence: 1, storedEvents: [] };
+        }),
+      findManagedBotThreadId: (botId) => Effect.succeed(world.botThreads.get(botId) ?? null),
+      findThread: (threadId) =>
+        Effect.succeed(
+          world.botThreads.get(botIdOf(threadId)) === threadId ? shell(threadId) : null,
+        ),
       getThreadShell: (threadId) => Effect.succeed(shell(threadId)),
     }),
     Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -159,7 +172,10 @@ const harness = (world: World, caller: Caller) => {
           ].slice(0, input.limit),
         } as unknown as OrchestratorMcpThreadReadResult),
     }),
-    Layer.mock(ProjectService.ProjectService)({}),
+    Layer.mock(ProjectService.ProjectService)({
+      bootstrap: ({ projectId }) =>
+        Effect.succeed({ created: true, project: { id: projectId } as Project }),
+    }),
   ).pipe(
     Layer.provideMerge(
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-bots-mcp-" }).pipe(
@@ -177,6 +193,7 @@ const newWorld = Effect.gen(function* () {
   return {
     database: path.join(directory, "bots.sqlite"),
     sends: [],
+    botThreads: new Map(),
     running: new Set(),
     wait: { status: "completed", timedOut: false },
     reply: "Kai here.",
@@ -206,19 +223,23 @@ const session = (world: World, caller: Caller) =>
   });
 
 it.layer(NodeServices.layer)("bot MCP tools", (it) => {
-  it.effect("lists the seeded bots with model, Character Mode, status and chat thread", () =>
+  it.effect("lists created bots with model, Character Mode, status and chat thread", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const world = yield* newWorld;
         const { call } = yield* session(world, { kind: "client", access: "full-access" });
+        expect(
+          yield* call("t3_bot_create", { name: "Lumi", characterMode: true, character: "lumi" }),
+        ).toMatchObject({ handle: "lumi", characterMode: true });
+        yield* call("t3_bot_create", { name: "Kai", characterMode: true, character: "kai" });
         const first = (yield* call("t3_bot_list", {})) as { bots: Array<Record<string, unknown>> };
         expect(first.bots.map((bot) => bot.handle).toSorted()).toEqual(["kai", "lumi"]);
         const lumi = first.bots.find((bot) => bot.handle === "lumi")!;
         expect(lumi).toMatchObject({
           name: "Lumi",
-          main: true,
-          characterMode: false,
-          pet: false,
+          main: false,
+          characterMode: true,
+          pet: true,
           status: "idle",
           threadId: `bot-main:${lumi.id as string}`,
         });
@@ -250,6 +271,7 @@ it.layer(NodeServices.layer)("bot MCP tools", (it) => {
       Effect.gen(function* () {
         const world = yield* newWorld;
         const { call } = yield* session(world, { kind: "client", access: "full-access" });
+        yield* call("t3_bot_create", { name: "Kai", characterMode: true, character: "kai" });
         const sent = yield* call("t3_bot_send", { bot: "Kai", message: "Hello Kai" });
         expect(sent).toMatchObject({ status: "sent", reply: null, bot: { handle: "kai" } });
         expect(world.sends[0]).toMatchObject({ message: "Hello Kai", mode: "queue" });
@@ -276,7 +298,7 @@ it.layer(NodeServices.layer)("bot MCP tools", (it) => {
       Effect.gen(function* () {
         const world = yield* newWorld;
         const { call, context } = yield* session(world, { kind: "client", access: "full-access" });
-        yield* call("t3_bot_list", {});
+        yield* call("t3_bot_create", { name: "Kai", characterMode: true, character: "kai" });
         const store = yield* Effect.provide(BotStore.BotStore, context);
         const kai = (yield* store.getByHandle("kai"))!;
         yield* store.update(kai.id, { dailyTokenCap: 10 });
@@ -294,6 +316,11 @@ it.layer(NodeServices.layer)("bot MCP tools", (it) => {
       Effect.gen(function* () {
         const world = yield* newWorld;
         const setup = yield* session(world, { kind: "client", access: "full-access" });
+        yield* setup.call("t3_bot_create", {
+          name: "Lumi",
+          characterMode: true,
+          character: "lumi",
+        });
         const listed = (yield* setup.call("t3_bot_list", {})) as {
           bots: Array<{ handle: string; threadId: string }>;
         };
@@ -345,6 +372,38 @@ it.layer(NodeServices.layer)("bot MCP tools", (it) => {
         expect(yield* call("t3_bot_update", { bot: "nova", dailyTokenCap: -1 })).toMatchObject({
           code: "invalid_request",
         });
+        expect(yield* call("t3_bot_create", { name: "Bad", character: "kai" })).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("characterMode"),
+        });
+
+        const asBot = yield* session(world, {
+          kind: "bot",
+          threadId: created.threadId as string,
+        });
+        const byBot = yield* asBot.call("t3_bot_create", {
+          name: "Scout",
+          characterMode: true,
+          character: "lumi",
+        });
+        expect(byBot).toMatchObject({
+          handle: "scout",
+          name: "Scout",
+          character: "lumi",
+          characterMode: true,
+          threadId: `bot-main:${byBot.id}`,
+          projectId: `bot-project:${byBot.id}`,
+        });
+
+        const limitedBot = yield* session(world, {
+          kind: "bot",
+          threadId: created.threadId as string,
+          runtimeMode: "approval-required",
+        });
+        expect(yield* limitedBot.call("t3_bot_create", { name: "Denied" })).toMatchObject({
+          code: "capability_denied",
+        });
+        expect(world.botThreads.size).toBe(2);
       }),
     ),
   );

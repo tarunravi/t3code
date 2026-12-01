@@ -24,7 +24,8 @@ export function useApplyThreadModelPick() {
     if (typeof target === "string") return;
     const store = useComposerDraftStore.getState();
     const draft = store.draftsByThreadKey[scopedThreadKey(target)];
-    if (!draft?.modelSelectionExplicit || !draft.activeProvider) return;
+    if (!draft?.modelSelectionExplicit || draft.modelAccountExplicit || !draft.activeProvider)
+      return;
     const pick = draft.modelSelectionByProvider[draft.activeProvider];
     const thread = registry.get(environmentThreadShells.threadShellAtom(target));
     if (!pick || !thread || store.draftThreadsByThreadKey[scopedThreadKey(target)]) return;
@@ -33,7 +34,11 @@ export function useApplyThreadModelPick() {
     if (pick.instanceId !== thread.modelSelection.instanceId) return;
     const result = await setModelSelection({
       environmentId: target.environmentId,
-      input: { threadId: target.threadId, modelSelection: pick },
+      input: {
+        threadId: target.threadId,
+        modelSelection: pick,
+        ...(draft.modelAccountExplicit === false ? { explicitAccount: false } : {}),
+      },
     });
     if (result._tag === "Success") {
       useComposerDraftStore.getState().releaseModelSelection(target, pick);

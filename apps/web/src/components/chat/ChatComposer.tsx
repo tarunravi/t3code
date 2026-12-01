@@ -384,7 +384,7 @@ export interface ChatComposerHandle {
     selectedPromptEffort: string | null;
     selectedModelSelection: ModelSelection;
     /** The user picked another account of the thread's driver, so pooling leaves it there. */
-    explicitAccount: boolean;
+    explicitAccount: boolean | undefined;
     multipleModelSelections: ReadonlyArray<ModelSelection> | null;
     providerAvailable: boolean;
     selectedProvider: ProviderDriverKind;
@@ -536,7 +536,7 @@ export interface ChatComposerProps {
   onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; explicitAccount?: boolean | undefined },
   ) => void;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;

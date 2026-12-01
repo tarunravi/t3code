@@ -26,7 +26,14 @@ import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
-import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
+import {
+  deriveLogicalProviderInstanceEntries,
+  logicalInstanceIdInEntries,
+  logicalModelOptionsByInstance,
+  isProviderInstancePickerReady,
+  shouldShowInstanceBadge,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -92,6 +99,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   environmentId: EnvironmentId | null;
   workspaceCwd?: string | null;
   activeInstanceId: ProviderInstanceId;
+  /** Consumers that resolve a logical selection at execution time, such as chat and bots. */
+  selectLogicalProvider?: boolean;
   model: string;
   selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
   onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
@@ -115,7 +124,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onOpenChange?: (open: boolean) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
-  onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  onInstanceModelChange: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    explicitAccount?: boolean,
+  ) => void;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
@@ -157,11 +170,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
 
+  const logicalInstanceEntries = deriveLogicalProviderInstanceEntries(props.instanceEntries);
+  const logicalOptionsByInstance = logicalModelOptionsByInstance(
+    logicalInstanceEntries,
+    props.modelOptionsByInstance,
+  );
+  const logicalActiveInstanceId = logicalInstanceIdInEntries(
+    logicalInstanceEntries,
+    props.activeInstanceId,
+  );
   const activeEntry =
-    props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
+    logicalInstanceEntries.find((entry) => entry.instanceId === logicalActiveInstanceId) ?? null;
 
-  const activeInstanceId = props.activeInstanceId;
-  const selectedInstanceOptions = props.modelOptionsByInstance.get(activeInstanceId) ?? [];
+  const activeInstanceId = logicalActiveInstanceId;
+  const selectedInstanceOptions = logicalOptionsByInstance.get(activeInstanceId) ?? [];
   const selectedModel =
     resolveModelPickerSelectedModel({
       driverKind: activeEntry?.driverKind,
@@ -183,7 +205,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
     : triggerTitle;
   const showInstanceBadge =
-    activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
+    activeEntry !== null && shouldShowInstanceBadge(activeEntry, logicalInstanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
     props.onOpenChange?.(open);
@@ -222,9 +244,54 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ?.click();
   };
 
-  const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
+  const availableModelsByAccount = new Map(
+    [...props.modelOptionsByInstance].map(([instanceId, models]) => [
+      instanceId,
+      new Set(
+        models.flatMap((option) =>
+          option.isUnavailable ? [] : [option.slug, ...(option.aliases ?? [])],
+        ),
+      ),
+    ]),
+  );
+  const accountOffersModel = (entry: ProviderInstanceEntry, model: string) =>
+    availableModelsByAccount.get(entry.instanceId)?.has(model) === true;
+
+  const accountsFor = (instanceId: ProviderInstanceId) =>
+    logicalInstanceEntries.find((entry) => entry.instanceId === instanceId)?.accountEntries ?? [];
+  const selectsLogical = (instanceId: ProviderInstanceId) =>
+    props.selectLogicalProvider === true && accountsFor(instanceId).length > 1;
+
+  const resolveCompatibleInstance = (instanceId: ProviderInstanceId, model: string) => {
+    const accounts = accountsFor(instanceId);
+    const candidates = accounts.filter(
+      (account) => isProviderInstancePickerReady(account) && accountOffersModel(account, model),
+    );
+    return (
+      candidates.find((account) => account.instanceId === props.activeInstanceId)?.instanceId ??
+      candidates[0]?.instanceId ??
+      accounts[0]?.instanceId ??
+      instanceId
+    );
+  };
+
+  const resolveSelectionInstance = (instanceId: ProviderInstanceId, model: string) =>
+    selectsLogical(instanceId) ? instanceId : resolveCompatibleInstance(instanceId, model);
+
+  const handleInstanceModelChange = (
+    instanceId: ProviderInstanceId,
+    model: string,
+    accountInstanceId?: ProviderInstanceId,
+  ) => {
     if (props.disabled) return;
-    props.onInstanceModelChange(instanceId, model);
+    const pickedInstanceId = accountInstanceId ?? resolveSelectionInstance(instanceId, model);
+    if (props.getModelDisabledReason?.(pickedInstanceId, model)) return;
+    if (accountInstanceId === undefined) {
+      if (selectsLogical(instanceId)) props.onInstanceModelChange(pickedInstanceId, model, false);
+      else props.onInstanceModelChange(pickedInstanceId, model);
+    } else {
+      props.onInstanceModelChange(accountInstanceId, model, true);
+    }
     if (!docked) {
       setIsMenuOpen(false);
       return;
@@ -237,13 +304,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     ? shortcutLabelForCommand(props.keybindings, "modelPicker.toggle")
     : null;
   const selectedEntries = props.selectedModels?.map((selection) => {
-    const entry = props.instanceEntries.find(
-      (candidate) => candidate.instanceId === selection.instanceId,
-    );
+    const logicalId = logicalInstanceIdInEntries(logicalInstanceEntries, selection.instanceId);
+    const entry = logicalInstanceEntries.find((candidate) => candidate.instanceId === logicalId);
     const model = resolveModelPickerSelectedModel({
       driverKind: entry?.driverKind,
       model: selection.model,
-      options: props.modelOptionsByInstance.get(selection.instanceId) ?? [],
+      options: logicalOptionsByInstance.get(logicalId) ?? [],
     });
     return {
       ...selection,
@@ -296,27 +362,40 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       environmentId={props.environmentId}
       workspaceCwd={props.workspaceCwd ?? null}
       activeInstanceId={activeInstanceId}
+      activeAccountInstanceId={props.activeInstanceId}
       model={props.model}
       {...(props.selectedModels !== undefined ? { selectedModels: props.selectedModels } : {})}
       {...(props.onToggleModel
         ? {
             onToggleModel: (instanceId: ProviderInstanceId, model: string) => {
-              if (!props.disabled) props.onToggleModel?.(instanceId, model);
+              if (!props.disabled)
+                props.onToggleModel?.(resolveCompatibleInstance(instanceId, model), model);
             },
           }
         : {})}
       lockedProvider={props.lockedProvider}
       lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
-      instanceEntries={props.instanceEntries}
+      instanceEntries={logicalInstanceEntries}
       {...(props.keybindings ? { keybindings: props.keybindings } : {})}
-      modelOptionsByInstance={props.modelOptionsByInstance}
+      modelOptionsByInstance={logicalOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}
       onRequestClose={() => setIsMenuOpen(false)}
-      {...(props.onOpenProviderSetup ? { onOpenProviderSetup: props.onOpenProviderSetup } : {})}
+      {...(props.onOpenProviderSetup
+        ? {
+            onOpenProviderSetup: (instanceId: ProviderInstanceId) =>
+              props.onOpenProviderSetup?.(
+                logicalInstanceEntries.find((entry) => entry.instanceId === instanceId)
+                  ?.accountEntries[0]?.instanceId ?? instanceId,
+              ),
+          }
+        : {})}
+      accountOffersModel={accountOffersModel}
+      getAccountDisabledReason={props.getModelDisabledReason}
       getModelDisabledReason={(instanceId, model) =>
         props.disabled
           ? gt("Model picker is disabled")
-          : (props.getModelDisabledReason?.(instanceId, model) ?? null)
+          : (props.getModelDisabledReason?.(resolveSelectionInstance(instanceId, model), model) ??
+            null)
       }
       onInstanceModelChange={handleInstanceModelChange}
       {...(docked

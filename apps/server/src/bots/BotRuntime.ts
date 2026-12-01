@@ -4,11 +4,15 @@ import {
   ProviderInstanceId,
   ThreadId,
   isProviderAvailable,
+  isAccountPoolEnabled,
+  modelAccountRoute,
+  multiAccountDriverOf,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
   type ServerProvider,
   type ServerSettings as ServerSettingsShape,
 } from "@t3tools/contracts";
+import { providerOffersModel } from "@t3tools/shared/accountPooling";
 import { exhaustedUsageWindow, resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Clock from "effect/Clock";
@@ -20,6 +24,10 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import {
+  pickModelAccount,
+  type ModelAccountRoutingSettings,
+} from "../orchestration-v2/modelAccountRouting.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { DEV_REPLAY_INSTANCE_ID } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -35,13 +43,7 @@ import { recordCompletedTurn } from "./BotUsage.ts";
 import type { TurnTokenCounts } from "@t3tools/bots/policy";
 import { normalizeColor, normalizeShape } from "@t3tools/bots/look";
 import { handleFromName, type BotSettingsPatch, type NewBotInput } from "@t3tools/bots/settings";
-import {
-  botMemory,
-  customRolePrompt,
-  LEGACY_SEEDED_BOT_MODEL,
-  SEEDED_BOTS,
-  type SeededBot,
-} from "./mainBot.ts";
+import { botMemory, LEGACY_SEEDED_BOT_MODEL, rolePromptForCharacter } from "./mainBot.ts";
 
 const databasePath = (baseDir: string, join: (left: string, ...rest: string[]) => string) =>
   join(baseDir, "bots", "bots.sqlite");
@@ -76,6 +78,7 @@ export const preferredModelEditedKey = (botId: string) => `preferred-model-edite
 const clearLegacySeededModel = Effect.fn("BotRuntime.clearLegacySeededModel")(function* (
   bot: BotStore.StoredBot,
 ) {
+  if (bot.character === "custom" || bot.handle !== bot.character) return bot;
   const store = yield* BotStore.BotStore;
   if ((yield* store.readJsonSetting(seededModelMigrationKey(bot.id))) !== null) return bot;
   const edited = (yield* store.readJsonSetting(preferredModelEditedKey(bot.id))) !== null;
@@ -98,45 +101,6 @@ const clearLegacySeededModel = Effect.fn("BotRuntime.clearLegacySeededModel")(fu
     bot: bot.handle,
   });
   return cleared;
-});
-
-const ensureSeededBot = Effect.fn("BotRuntime.ensureSeededBot")(function* (seed: SeededBot) {
-  const store = yield* BotStore.BotStore;
-  const path = yield* Path.Path;
-  const config = yield* ServerConfig.ServerConfig;
-  const existing = yield* store.getByHandle(seed.handle);
-  if (existing !== null) return yield* clearLegacySeededModel(existing);
-  const root = path.join(config.baseDir, "bots", seed.handle);
-  const bot = yield* store
-    .create({
-      handle: seed.handle,
-      name: seed.name,
-      rolePrompt: seed.rolePrompt,
-      main: seed.main,
-      character: seed.character,
-      memoryRoot: root,
-      dailyTokenCap: null,
-      sealed: false,
-    })
-    .pipe(Effect.catchTags({ BotHandleTakenError: () => Effect.succeed(null) }));
-  // A concurrent request seeded it first.
-  if (bot === null) {
-    return (
-      (yield* store.getByHandle(seed.handle)) ?? (yield* Effect.die(`${seed.name} is missing.`))
-    );
-  }
-  yield* writeStarterMemory(bot);
-  return bot;
-});
-
-/** Lumi, the main bot. */
-const ensureMainBot = () => ensureSeededBot(SEEDED_BOTS[0]);
-
-/** Every seeded bot (Lumi, then Kai). */
-export const ensureSeededBots = Effect.fn("BotRuntime.ensureSeededBots")(function* () {
-  const bots: BotStore.StoredBot[] = [];
-  for (const seed of SEEDED_BOTS) bots.push(yield* ensureSeededBot(seed));
-  return bots;
 });
 
 /** A provider a new bot thread can run on right now. Dev servers' replay agent never counts. */
@@ -193,7 +157,58 @@ const selectionUsable = (
 type BotModelSettingsInput = Pick<
   ServerSettingsShape,
   "bots" | "defaultModelSelection" | "fallbackModelSelection" | "textGenerationModelSelection"
->;
+> &
+  ModelAccountRoutingSettings;
+
+function resolveBotModelAccount(
+  settings: BotModelSettingsInput,
+  providers: ReadonlyArray<ServerProvider>,
+  selection: ModelSelection,
+  now: number,
+): ModelSelection | undefined {
+  const driver = multiAccountDriverOf(settings, selection.instanceId);
+  if (driver === undefined)
+    return selectionUsable(providers, selection, now) ? selection : undefined;
+
+  const compatibleAccounts = providers.filter(
+    (account) => account.driver === driver && providerOffersModel(account, selection.model),
+  );
+  const pin = modelAccountRoute(settings, driver, selection.model);
+  if (pin !== undefined && compatibleAccounts.some((account) => account.instanceId === pin)) {
+    const pinned = { ...selection, instanceId: pin };
+    return selectionUsable(providers, pinned, now) ? pinned : undefined;
+  }
+
+  const pooling = isAccountPoolEnabled(settings, driver);
+  if (pooling) {
+    const ranked = pickModelAccount({
+      settings,
+      projectId: null,
+      driver,
+      model: selection.model,
+      requested: selection.instanceId,
+      bound: null,
+      limited: null,
+      pool: { providers, cooldowns: new Map() },
+      nowMs: now,
+    });
+    if (ranked.instanceId !== selection.instanceId) {
+      return { ...selection, instanceId: ranked.instanceId };
+    }
+  }
+  const accounts = compatibleAccounts.filter(usableProvider);
+  const selectedAccount = accounts.find((account) => account.instanceId === selection.instanceId);
+  if (selectedAccount === undefined && accounts.length > 0) {
+    for (const account of accounts) {
+      const candidate = { ...selection, instanceId: account.instanceId };
+      if (selectionUsable(providers, candidate, now)) return candidate;
+    }
+  }
+  return (compatibleAccounts.length === 0 || selectedAccount !== undefined) &&
+    selectionUsable(providers, selection, now)
+    ? selection
+    : undefined;
+}
 
 /**
  * Order: the bot's `preferredModel`, the bot parent model, the first usable bot
@@ -231,9 +246,17 @@ export const resolveBotModelSelection = (input: {
     configuredDefault ?? firstUsableSelection(providers) ?? settings.textGenerationModelSelection;
   const first = candidates[0] ?? defaultSelection;
   if (providers.length === 0 || stillChecking(providers)) return first;
-  const usable = candidates.find((candidate) => selectionUsable(providers, candidate, now));
-  if (usable !== undefined) return usable;
-  if (providerUsable(providers, defaultSelection)) return defaultSelection;
+  for (const candidate of candidates) {
+    const usable = resolveBotModelAccount(settings, providers, candidate, now);
+    if (usable !== undefined) return usable;
+  }
+  const resolvedDefault = resolveBotModelAccount(settings, providers, defaultSelection, now);
+  if (resolvedDefault !== undefined) return resolvedDefault;
+  if (
+    multiAccountDriverOf(settings, defaultSelection.instanceId) === undefined &&
+    providerUsable(providers, defaultSelection)
+  )
+    return defaultSelection;
   return firstUsableSelection(providers) ?? first;
 };
 
@@ -354,12 +377,12 @@ const ensureBotThread = Effect.fn("BotRuntime.ensureBotThread")(function* (
     createdBy: "system" as const,
     creationSource: "server" as const,
   };
-  const dispatched = yield* orchestrator.dispatch(command).pipe(
+  yield* orchestrator.dispatch(command).pipe(
     Effect.catchTags({
       OrchestratorThreadAlreadyExistsError: () => Effect.succeed(null),
     }),
   );
-  const stored = dispatched === null ? null : yield* orchestrator.findThread(threadId);
+  const stored = yield* orchestrator.findThread(threadId);
   const reusable = stored !== null && stored.deletedAt === null && stored.managedByBotId === bot.id;
   const createdId = reusable
     ? threadId
@@ -374,11 +397,6 @@ const ensureBotThread = Effect.fn("BotRuntime.ensureBotThread")(function* (
   const current = (yield* store.get(bot.id)) ?? bot;
   yield* rememberThread(current, createdId, bootstrapped.project.id);
   return createdId;
-});
-
-/** Lumi's thread. */
-export const ensureMainThread = Effect.fn("BotRuntime.ensureMainThread")(function* () {
-  return yield* ensureBotThread(yield* ensureMainBot());
 });
 
 /**
@@ -418,18 +436,16 @@ export const createBotThread = Effect.fn("BotRuntime.createBotThread")(function*
 const MAX_HANDLE_SUFFIX = 99;
 
 /**
- * Creates a bot from the sidebar: a custom character on the server's default
- * model, with its own memory directory and thread. The look is normalised like
- * a patch; a missing one stays unset so the bot keeps its seeded fallback.
+ * Creates a bot from the sidebar or MCP: its character preset on the server's
+ * default model, with its own memory directory and thread. The look is normalised
+ * like a patch; a missing one stays unset so the bot keeps its seeded fallback.
  */
-export const createCustomBot = Effect.fn("BotRuntime.createCustomBot")(function* (
-  input: NewBotInput,
-) {
+export const createBot = Effect.fn("BotRuntime.createBot")(function* (input: NewBotInput) {
   const store = yield* BotStore.BotStore;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const base = handleFromName(input.name);
-  const rolePrompt = customRolePrompt(input.name);
+  const rolePrompt = rolePromptForCharacter(input.character, input.name);
   let bot: BotStore.StoredBot | null = null;
   // A concurrent create can claim a free handle between the check and the insert, so a conflict
   // on insert moves on to the next suffix too.
@@ -443,7 +459,8 @@ export const createCustomBot = Effect.fn("BotRuntime.createCustomBot")(function*
         name: input.name,
         rolePrompt,
         main: false,
-        character: "custom",
+        character: input.character,
+        characterMode: input.characterMode,
         memoryRoot: path.join(config.baseDir, "bots", handle),
         ...(input.shape === undefined ? {} : { shape: normalizeShape(input.shape, handle) }),
         ...(input.color === undefined ? {} : { color: normalizeColor(input.color, handle).id }),
@@ -460,11 +477,11 @@ export const createCustomBot = Effect.fn("BotRuntime.createCustomBot")(function*
   return (yield* store.get(bot.id)) ?? bot;
 });
 
-/** Seeds every bot and gives each its own thread. One bot failing does not stop the rest. */
-export const ensureSeededThreads = Effect.fn("BotRuntime.ensureSeededThreads")(function* () {
-  const bots = yield* ensureSeededBots();
-  for (const bot of bots) {
-    yield* ensureBotThread(bot).pipe(
+/** Gives every bot already in the store its own thread. One failing does not stop the rest. */
+export const ensureBotThreads = Effect.fn("BotRuntime.ensureBotThreads")(function* () {
+  const store = yield* BotStore.BotStore;
+  for (const bot of yield* store.list()) {
+    yield* Effect.flatMap(clearLegacySeededModel(bot), ensureBotThread).pipe(
       Effect.tapCause((cause) =>
         Effect.logWarning(`${bot.name}'s thread was not created.`, { cause }),
       ),
@@ -646,10 +663,10 @@ const observeCompletedTurns = Effect.fn("BotRuntime.observeCompletedTurns")(func
   );
 });
 
-/** Seeds the bots and their threads when the process starts. A failure here does not stop the server. */
+/** Prepares existing bots' threads when the process starts. A failure here does not stop the server. */
 export const startupLayer = Layer.effectDiscard(
   Effect.gen(function* () {
-    yield* ensureSeededThreads().pipe(
+    yield* ensureBotThreads().pipe(
       Effect.tapCause((cause) =>
         Effect.logWarning("The bots' threads were not created.", { cause }),
       ),

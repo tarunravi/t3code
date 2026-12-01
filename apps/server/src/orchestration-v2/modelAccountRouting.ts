@@ -1,4 +1,5 @@
 import {
+  defaultInstanceIdForDriver,
   isAccountPoolEnabled,
   isProviderAvailable,
   modelAccountRoute,
@@ -18,6 +19,7 @@ import {
 import {
   accountPoolDescriptor,
   accountQuotaScope,
+  providerOffersModel,
   rankPoolAccounts,
   shareScopeCooldowns,
   shareScopeUsage,
@@ -25,6 +27,7 @@ import {
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import { DEFAULT_ACCOUNT_COOLDOWN_MS } from "./ModelAccountPool.ts";
 
@@ -103,6 +106,57 @@ export interface RoutedModelAccountCommand {
   readonly switched: ModelAccountSwitch | null;
 }
 
+export class ModelAccountNoUsableAccountError extends Schema.TaggedError<ModelAccountNoUsableAccountError>()(
+  "ModelAccountNoUsableAccountError",
+  { driver: Schema.String, model: Schema.String },
+) {
+  override get message(): string {
+    return `No verified ${this.driver} account can run ${this.model}.`;
+  }
+}
+
+function knownModelAccount(
+  providers: ReadonlyArray<ServerProvider>,
+  driver: ProviderDriverKind,
+  model: string,
+) {
+  const isKnown = providers.some(
+    (provider) => provider.driver === driver && providerOffersModel(provider, model),
+  );
+  return (provider: ServerProvider) =>
+    !isKnown ||
+    provider.status !== "ready" ||
+    provider.modelsRetained === true ||
+    providerOffersModel(provider, model);
+}
+
+/** Mirrors the web picker: retained catalogs stay runnable, but unchecked accounts do not. */
+const pickerReadyAccount = (provider: ServerProvider): boolean => {
+  if (!provider.enabled || !isProviderAvailable(provider)) return false;
+  if (provider.status === "ready") return true;
+  const usableSubProviders = new Set(
+    provider.subProviders?.flatMap((subProvider) =>
+      subProvider.unavailableReason === undefined ? [subProvider.name] : [],
+    ),
+  );
+  if (
+    provider.status === "warning" &&
+    provider.models.some(
+      (model) => model.subProvider !== undefined && usableSubProviders.has(model.subProvider),
+    )
+  ) {
+    return true;
+  }
+  if (provider.subProviders !== undefined) return false;
+  if (provider.modelsRetained === true) return true;
+  return (
+    provider.status === "warning" &&
+    provider.installed &&
+    provider.auth.status === "authenticated" &&
+    provider.models.length > 0
+  );
+};
+
 /**
  * The accounts that can take a turn with the model now, best first. Instances of one physical
  * login share its usage and cooldown, and an account whose allowance the adapter cannot verify
@@ -124,22 +178,19 @@ function usableModelAccounts(input: {
   const cooldowns = shareScopeCooldowns(providers, input.pool.cooldowns);
   const excluded = providers.find((provider) => provider.instanceId === input.exclude);
   const excludedScope = excluded === undefined ? undefined : accountQuotaScope(excluded);
+  const isCompatible = knownModelAccount(providers, input.driver, input.model);
   const usable = providers.filter(
     (provider) =>
       provider.instanceId !== input.exclude &&
       (excludedScope === undefined || accountQuotaScope(provider) !== excludedScope) &&
       accountQuotaScope(provider) !== undefined &&
-      provider.enabled &&
       provider.installed &&
       provider.auth.status !== "unauthenticated" &&
-      isProviderAvailable(provider) &&
+      pickerReadyAccount(provider) &&
       resolveProjectProviderInstanceEnabled(input.settings, input.projectId, provider.instanceId) &&
       (cooldowns.get(provider.instanceId) ?? 0) <= input.nowMs &&
-      // An account that does not offer the model cannot run it; the picked one gets the benefit.
-      (provider.instanceId === input.preferred ||
-        provider.models.some(
-          (model) => model.slug === input.model || model.aliases?.includes(input.model),
-        )) &&
+      (providerOffersModel(provider, input.model) ||
+        (provider.instanceId === input.preferred && isCompatible(provider))) &&
       exhaustedUsageWindow(provider, input.nowMs, input.model) === undefined,
   );
   return rankPoolAccounts({
@@ -179,9 +230,11 @@ export function pickModelAccount(input: {
   };
   if (input.pool === null) return stay;
   // An account the adapter cannot verify (an API key, a custom endpoint, managed sharing) bills
-  // somewhere pooling cannot compare, so a thread or child anchored there stays.
+  // somewhere pooling cannot compare. A thread or child already anchored there stays, but a new
+  // logical pick is only a starting preference: verified accounts beat it for placement.
   const anchor = input.pool.providers.find((provider) => provider.instanceId === stay.instanceId);
   if (
+    input.bound !== null &&
     accountPoolDescriptor(input.driver)?.requiresPlacementVerification === true &&
     (anchor === undefined || accountQuotaScope(anchor) === undefined)
   ) {
@@ -199,6 +252,9 @@ export function pickModelAccount(input: {
   });
   if (input.bound === null)
     return { ...stay, instanceId: usable[0]?.instanceId ?? input.requested };
+  const compatible =
+    anchor === undefined ||
+    knownModelAccount(input.pool.providers, input.driver, input.model)(anchor);
   if (accountPoolDescriptor(input.driver)?.automaticFailover !== true && !input.inherited) {
     return stay;
   }
@@ -216,6 +272,7 @@ export function pickModelAccount(input: {
   // A snapshot still checking (or not installed yet) says nothing about the account, so only a
   // definite signal moves the thread; otherwise a restart could shuffle bound threads.
   const unusable =
+    !compatible ||
     bound?.enabled === false ||
     bound?.auth.status === "unauthenticated" ||
     !resolveProjectProviderInstanceEnabled(input.settings, input.projectId, input.bound);
@@ -278,12 +335,30 @@ export const routeCommandModelAccount = Effect.fn("modelAccountRouting.route")(f
   settings: RoutingSettings,
   command: OrchestrationV2ServerCommand,
   context: ModelAccountRoutingContext<E, R>,
-): Effect.fn.Return<RoutedModelAccountCommand, E, R> {
+): Effect.fn.Return<RoutedModelAccountCommand, E | ModelAccountNoUsableAccountError, R> {
   const unchanged = { command, switched: null };
   if (!isRoutedCommand(command) || command.modelSelection === undefined) return unchanged;
-  if (namesAccount(command)) return unchanged;
   const requested = command.modelSelection;
   const driver = multiAccountDriverOf(settings, requested.instanceId);
+  if (driver === undefined) return unchanged;
+  const noAccount = () => new ModelAccountNoUsableAccountError({ driver, model: requested.model });
+  const pool = yield* context.pool;
+  const providers = pool?.providers ?? [];
+  const compatible = knownModelAccount(providers, driver, requested.model);
+  const canUse = (instanceId: ProviderInstanceId) => {
+    const provider = providers.find((entry) => entry.instanceId === instanceId);
+    return provider === undefined || compatible(provider);
+  };
+  if (namesAccount(command)) {
+    if (
+      "explicitAccount" in command &&
+      command.explicitAccount === true &&
+      !canUse(requested.instanceId)
+    ) {
+      return yield* noAccount();
+    }
+    return unchanged;
+  }
   const own =
     command.type === "thread.create" || command.type === "delegated_task.request"
       ? null
@@ -298,18 +373,45 @@ export const routeCommandModelAccount = Effect.fn("modelAccountRouting.route")(f
     modelSelection.instanceId === requested.instanceId && switched === null
       ? unchanged
       : { command: { ...command, modelSelection }, switched };
-  if (driver === undefined) return unchanged;
   const ownBinding = sameDriverInstance(settings, driver, own?.modelSelection);
   const keepsBinding =
     ownBinding !== null && accountPoolDescriptor(driver)?.automaticFailover !== true;
-  if (
-    !keepsBinding &&
-    modelAccountRoute(settings, driver, requested.model, projectId) !== undefined
-  ) {
+  const pin = modelAccountRoute(settings, driver, requested.model, projectId);
+  if (!keepsBinding && pin !== undefined && canUse(pin)) {
     return routed(routePinnedModelAccount(settings, projectId, requested), null);
   }
-  if (!isAccountPoolEnabled(settings, driver)) return unchanged;
   const bound = ownBinding ?? sameDriverInstance(settings, driver, parent?.modelSelection);
+  // `false` is wire provenance for a logical provider row. Unlike an omitted legacy selection,
+  // it is never permission to execute the concrete default account that shares the logical id.
+  const strictLogical =
+    "explicitAccount" in command &&
+    command.explicitAccount === false &&
+    requested.instanceId === defaultInstanceIdForDriver(driver);
+  const pooling = isAccountPoolEnabled(settings, driver);
+  if (strictLogical && keepsBinding && !canUse(ownBinding)) return yield* noAccount();
+  if (strictLogical && !pooling && bound !== null && canUse(bound)) {
+    return routed({ ...requested, instanceId: bound }, null);
+  }
+  if (strictLogical && (bound === null || !pooling)) {
+    const usable =
+      pool === null
+        ? []
+        : usableModelAccounts({
+            settings,
+            projectId,
+            driver,
+            model: requested.model,
+            pool,
+            nowMs: context.nowMs,
+            preferred: requested.instanceId,
+          });
+    const resolved = pooling
+      ? usable[0]
+      : (usable.find((provider) => provider.instanceId === requested.instanceId) ?? usable[0]);
+    if (resolved === undefined) return yield* noAccount();
+    return routed({ ...requested, instanceId: resolved.instanceId }, null);
+  }
+  if (!pooling) return unchanged;
   const pick = pickModelAccount({
     settings,
     projectId,
@@ -319,9 +421,10 @@ export const routeCommandModelAccount = Effect.fn("modelAccountRouting.route")(f
     bound,
     inherited: ownBinding === null && bound !== null,
     limited: ownBinding === null ? null : (own?.limitedInstanceId ?? null),
-    pool: yield* context.pool,
+    pool,
     nowMs: context.nowMs,
   });
+  if (strictLogical && !canUse(pick.instanceId)) return yield* noAccount();
   const threadId = command.type === "delegated_task.request" ? null : command.threadId;
   return routed(
     { ...requested, instanceId: pick.instanceId },

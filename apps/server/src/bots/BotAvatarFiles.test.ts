@@ -23,6 +23,7 @@ describe("bot avatar files", () => {
         for (const handle of ["lumi", "kai"]) {
           const found = yield* BotAvatarFiles.resolveAvatarFile({
             handle,
+            character: handle,
             memoryRoot: path.join(home, "bots", handle),
             relativePath: "model/model3.json",
           });
@@ -37,21 +38,65 @@ describe("bot avatar files", () => {
             assert.isTrue(yield* fs.exists(path.join(dir, texture)));
           }
         }
+        const renamed = yield* BotAvatarFiles.resolveAvatarFile({
+          handle: "nova",
+          character: "lumi",
+          memoryRoot: path.join(home, "bots", "nova"),
+          relativePath: "model/model3.json",
+        });
+        assert.include(renamed ?? "", path.join("packages", "bots", "avatars", "lumi", "model"));
+        const conflicting = yield* BotAvatarFiles.resolveAvatarFile({
+          handle: "kai",
+          character: "lumi",
+          memoryRoot: path.join(home, "bots", "kai"),
+          relativePath: "model/model3.json",
+        });
+        assert.include(
+          conflicting ?? "",
+          path.join("packages", "bots", "avatars", "lumi", "model"),
+        );
         const own = path.join(home, "bots", "lumi", "avatar", "model");
         yield* fs.makeDirectory(own, { recursive: true });
         yield* fs.writeFileString(path.join(own, "model3.json"), "{}");
         const override = yield* BotAvatarFiles.resolveAvatarFile({
           handle: "lumi",
+          character: "lumi",
           memoryRoot: path.join(home, "bots", "lumi"),
           relativePath: "model/model3.json",
         });
         assert.strictEqual(override, path.join(own, "model3.json"));
         const nobody = yield* BotAvatarFiles.resolveAvatarFile({
           handle: "nova",
+          character: "custom",
           memoryRoot: path.join(home, "bots", "nova"),
           relativePath: "model/model3.json",
         });
         assert.isNull(nobody);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("searches a character in every library root before any handle fallback", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-home-" });
+        const libraryRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-library-" });
+        const handleModel = path.join(libraryRoot, "kai", "model");
+        yield* fs.makeDirectory(handleModel, { recursive: true });
+        yield* fs.writeFileString(path.join(handleModel, "model3.json"), "{}");
+        const library = ConfigProvider.fromUnknown({ T3_BOT_AVATAR_LIBRARY: libraryRoot });
+
+        const found = yield* BotAvatarFiles.resolveAvatarFile({
+          handle: "kai",
+          character: "lumi",
+          memoryRoot: path.join(home, "bots", "kai"),
+          relativePath: "model/model3.json",
+        }).pipe(Effect.provide(ConfigProvider.layer(library)));
+
+        assert.include(
+          found ?? "",
+          path.join("packages", "bots", "avatars", "lumi", "model", "model3.json"),
+        );
       }).pipe(Effect.scoped),
     );
 
@@ -69,6 +114,7 @@ describe("bot avatar files", () => {
         });
         const found = yield* BotAvatarFiles.resolveAvatarFile({
           handle: "lumi",
+          character: "lumi",
           memoryRoot: path.join(home, "bots", "lumi"),
           relativePath: "model/model3.json",
         }).pipe(Effect.provide(ConfigProvider.layer(library)));
@@ -87,6 +133,7 @@ describe("bot avatar files", () => {
         const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-core-" });
         const input = {
           handle: "lumi",
+          character: "lumi",
           memoryRoot: path.join(home, "bots", "lumi"),
           relativePath: BotAvatarFiles.CUBISM_CORE_FILE,
         };

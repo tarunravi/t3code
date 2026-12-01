@@ -99,6 +99,119 @@ it.effect("records each mapped Antigravity model on the account that runs it", (
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("keeps queued-edit account provenance explicit only for explicit picks", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:model-accounts-queued-provenance");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-model-accounts-queued-provenance"),
+      threadId,
+      projectId: ProjectId.make("project:model-accounts"),
+      title: "Queued provenance",
+      modelSelection: { instanceId: accountA, model: unpinned },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("send-model-accounts-active-provenance"),
+      threadId,
+      messageId: MessageId.make("message:model-accounts-active-provenance"),
+      text: "active",
+      attachments: [],
+      modelSelection: { instanceId: accountA, model: unpinned },
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+
+    const pinnedModel = "gemini-4-neon";
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("send-model-accounts-explicit-queued"),
+      threadId,
+      messageId: MessageId.make("message:model-accounts-explicit-queued"),
+      text: "explicit",
+      attachments: [],
+      modelSelection: { instanceId: accountB, model: pinnedModel },
+      explicitAccount: true,
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "mobile",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("send-model-accounts-logical-queued"),
+      threadId,
+      messageId: MessageId.make("message:model-accounts-logical-queued"),
+      text: "logical",
+      attachments: [],
+      modelSelection: { instanceId: accountB, model: pinnedModel },
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "mobile",
+    });
+
+    const before = yield* projections.getThreadProjection(threadId);
+    const explicitQueued = before.runs.find(
+      (run) => run.userMessageId === MessageId.make("message:model-accounts-explicit-queued"),
+    )!;
+    const logicalQueued = before.runs.find(
+      (run) => run.userMessageId === MessageId.make("message:model-accounts-logical-queued"),
+    )!;
+    assert.equal(explicitQueued.modelSelection.instanceId, accountB);
+    assert.equal(explicitQueued.explicitAccount, true);
+    assert.equal(logicalQueued.modelSelection.instanceId, accountA);
+    assert.isUndefined(logicalQueued.explicitAccount);
+
+    yield* orchestrator.dispatch({
+      type: "queued-run.edit",
+      commandId: CommandId.make("edit-model-accounts-explicit-text-only"),
+      threadId,
+      runId: explicitQueued.id,
+      text: "explicit text only",
+    });
+    yield* orchestrator.dispatch({
+      type: "queued-run.edit",
+      commandId: CommandId.make("edit-model-accounts-explicit-selection"),
+      threadId,
+      runId: explicitQueued.id,
+      text: "explicit selection",
+      modelSelection: { instanceId: accountB, model: pinnedModel },
+      explicitAccount: true,
+    });
+    yield* orchestrator.dispatch({
+      type: "queued-run.edit",
+      commandId: CommandId.make("edit-model-accounts-logical-text-only"),
+      threadId,
+      runId: logicalQueued.id,
+      text: "logical text only",
+    });
+    yield* orchestrator.dispatch({
+      type: "queued-run.edit",
+      commandId: CommandId.make("edit-model-accounts-logical-selection"),
+      threadId,
+      runId: logicalQueued.id,
+      text: "logical selection",
+      modelSelection: { instanceId: accountB, model: pinnedModel },
+    });
+
+    const after = yield* projections.getThreadProjection(threadId);
+    const explicitAfter = after.runs.find((run) => run.id === explicitQueued.id)!;
+    const logicalAfter = after.runs.find((run) => run.id === logicalQueued.id)!;
+    assert.equal(explicitAfter.modelSelection.instanceId, accountB);
+    assert.equal(explicitAfter.explicitAccount, true);
+    assert.equal(logicalAfter.modelSelection.instanceId, accountA);
+    assert.isUndefined(logicalAfter.explicitAccount);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps the picked account when the route's account is disabled for the project", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

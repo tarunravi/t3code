@@ -1,3 +1,4 @@
+import type { BotCharacterId, NewBotInput } from "@t3tools/bots/settings";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { fetchPrimaryEnvironment } from "~/environments/primary/primaryFetch";
@@ -8,7 +9,7 @@ export interface BotCard {
   readonly handle: string;
   readonly name: string;
   readonly main: boolean;
-  readonly character: "lumi" | "kai" | "custom";
+  readonly character: BotCharacterId;
   readonly threadId: string | null;
   readonly characterState: "idle" | "thinking" | "speaking" | "error";
   readonly modelPath: string | null;
@@ -42,8 +43,8 @@ function emit() {
 }
 
 /** Reloads the bot list, for example after the bot defaults changed the models it shows. */
-export function loadBotRegistry(): Promise<void> {
-  if (loading !== null) return loading;
+export function loadBotRegistry(options?: { readonly refresh?: boolean }): Promise<void> {
+  if (loading !== null) return options?.refresh ? loading.then(() => loadBotRegistry()) : loading;
   loading = (async () => {
     try {
       const response = await fetchPrimaryEnvironment(
@@ -101,11 +102,9 @@ export async function saveBotSettings(
 }
 
 /** `POST /api/bots`. Resolves to the new bot, or an error message. */
-export async function createBot(input: {
-  readonly name: string;
-  readonly shape: string;
-  readonly color: string;
-}): Promise<{ readonly bot: BotCard } | { readonly error: string }> {
+export async function createBot(
+  input: NewBotInput,
+): Promise<{ readonly bot: BotCard } | { readonly error: string }> {
   try {
     const response = await fetchPrimaryEnvironment(resolvePrimaryEnvironmentHttpUrl("/api/bots"), {
       method: "POST",

@@ -20,6 +20,7 @@ import {
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
   OrchestrationV2RpcSchemas,
+  OrchestrationV2Run,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShellJson,
   OrchestrationV2SubagentJson,
@@ -54,6 +55,33 @@ describe("orchestration V2 contracts", () => {
     const encoded = Schema.encodeSync(codec)(result);
     expect(encoded).toEqual(result);
     expect(Schema.decodeSync(codec)(result)).toEqual(result);
+  });
+
+  it("decodes queued runs with missing account provenance and preserves explicit picks", () => {
+    const codec = Schema.toCodecJson(OrchestrationV2Run);
+    const run = {
+      id: "run-1",
+      threadId: "thread-1",
+      ordinal: 1,
+      providerInstanceId: "codex_work",
+      modelSelection: { instanceId: "codex_work", model: "gpt-6.2" },
+      providerThreadId: null,
+      userMessageId: "message-1",
+      rootNodeId: null,
+      activeAttemptId: null,
+      status: "queued",
+      requestedAt: DateTime.formatIso(now),
+      startedAt: null,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    };
+
+    const legacy = Schema.decodeSync(codec)(run);
+    expect(legacy.explicitAccount).toBeUndefined();
+    const explicit = Schema.decodeSync(codec)({ ...run, explicitAccount: true });
+    expect(explicit.explicitAccount).toBe(true);
+    expect(Schema.encodeSync(codec)(explicit)).toMatchObject({ explicitAccount: true });
   });
 
   it("decodes thread event types from a newer server as skippable items", () => {

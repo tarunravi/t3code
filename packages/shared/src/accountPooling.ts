@@ -1,8 +1,11 @@
-import type {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerProviderUsageWindow,
+import {
+  defaultInstanceIdForDriver,
+  MULTI_ACCOUNT_DRIVERS,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type ServerProvider,
+  type ServerProviderModel,
+  type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
 
 /**
@@ -119,6 +122,61 @@ const descriptors = new Map<string, AccountPoolDescriptor>([
 ]);
 
 export const accountPoolDescriptor = (driver: ProviderDriverKind) => descriptors.get(driver);
+
+/** The instance id pickers and logical model preferences use for one multi-account driver. */
+const logicalProviderInstanceId = (driver: ProviderDriverKind): ProviderInstanceId =>
+  defaultInstanceIdForDriver(driver);
+
+/** The logical picker/preference id an instance belongs to; non-account drivers keep their id. */
+export function logicalInstanceIdFor(
+  instanceId: ProviderInstanceId,
+  driver: ProviderDriverKind,
+): ProviderInstanceId {
+  return MULTI_ACCOUNT_DRIVERS.has(driver) ? logicalProviderInstanceId(driver) : instanceId;
+}
+
+/** True when a provider instance's catalog offers a model, including through an alias. */
+export function providerOffersModel(provider: ServerProvider, model: string): boolean {
+  return provider.models.some(
+    (candidate) => candidate.slug === model || candidate.aliases?.includes(model) === true,
+  );
+}
+
+const mergeModelAliases = (
+  left: ServerProviderModel,
+  right: ServerProviderModel,
+): ServerProviderModel => {
+  const aliases = [...new Set([...(left.aliases ?? []), ...(right.aliases ?? [])])];
+  return {
+    ...left,
+    ...(aliases.length > 0 ? { aliases } : {}),
+    isDefault: left.isDefault === true || right.isDefault === true ? true : undefined,
+    isLegacy: left.isLegacy === true || right.isLegacy === true ? true : undefined,
+    supportsTextGeneration:
+      left.supportsTextGeneration === false && right.supportsTextGeneration === false
+        ? false
+        : left.supportsTextGeneration,
+    capabilities: left.capabilities ?? right.capabilities,
+  };
+};
+
+/**
+ * Unions the catalogs of a logical driver's accounts by model slug. The first account's display
+ * metadata wins; aliases, default markers, and missing capabilities are merged so routing can
+ * still decide which concrete account is compatible.
+ */
+export function unionProviderModelCatalog(
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ServerProviderModel> {
+  const bySlug = new Map<string, ServerProviderModel>();
+  for (const provider of providers) {
+    for (const model of provider.models) {
+      const existing = bySlug.get(model.slug);
+      bySlug.set(model.slug, existing === undefined ? model : mergeModelAliases(existing, model));
+    }
+  }
+  return [...bySlug.values()];
+}
 
 export function applicableUsageWindows(
   provider: ServerProvider | undefined,
@@ -286,5 +344,14 @@ export function isAccountSwitch(input: {
 }): boolean {
   if (input.picked === input.current) return false;
   const driver = input.driverOf(input.picked);
+  if (
+    driver !== undefined &&
+    MULTI_ACCOUNT_DRIVERS.has(driver) &&
+    input.picked === defaultInstanceIdForDriver(driver)
+  ) {
+    // The default id is the logical provider row. Only a pick marked explicit by the picker is an
+    // account choice; otherwise an existing thread stays on its bound account server-side.
+    return false;
+  }
   return driver !== undefined && driver === input.driverOf(input.current);
 }

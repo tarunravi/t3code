@@ -1,3 +1,5 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { captureExplicitComposerAccountPick } from "../../composerDraftStore";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -114,6 +116,9 @@ export function useComposerResume(input: ComposerResumeInput) {
       // threads it holds the other thread's model.
       const sendContext = composerRef.current?.getSendContext();
       const modelSelection = sendContext?.selectedModelSelection;
+      const acknowledgeAccountPick = captureExplicitComposerAccountPick(
+        scopeThreadRef(environmentId, threadId),
+      );
       const createdAt = new Date().toISOString();
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId,
@@ -131,7 +136,9 @@ export function useComposerResume(input: ComposerResumeInput) {
           threadId,
           manualContinuationOfRunId: resumableRunId,
           ...(modelSelection ? { modelSelection } : {}),
-          ...(modelSelection && sendContext?.explicitAccount ? { explicitAccount: true } : {}),
+          ...(modelSelection && sendContext?.explicitAccount !== undefined
+            ? { explicitAccount: sendContext.explicitAccount }
+            : {}),
           message: {
             messageId: newMessageId(),
             role: "user",
@@ -143,6 +150,7 @@ export function useComposerResume(input: ComposerResumeInput) {
           dispatchMode: "start",
         },
       });
+      if (turnResult._tag === "Success" && sendContext?.explicitAccount) acknowledgeAccountPick();
       if (turnResult._tag === "Failure" || !hasHeldQueuedRuns) return turnResult;
       clearUsageLimitsFor(routeThreadKey);
       return resumeThreadQueue({ environmentId, input: { threadId } });

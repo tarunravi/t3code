@@ -10,8 +10,11 @@ import {
   accountHeadroom,
   accountQuotaScope,
   isAccountSwitch,
+  logicalInstanceIdFor,
+  providerOffersModel,
   rankPoolAccounts,
   shareScopeCooldowns,
+  unionProviderModelCatalog,
   shareScopeUsage,
 } from "./accountPooling.ts";
 
@@ -234,8 +237,55 @@ describe("isAccountSwitch", () => {
 
   it("counts only a move to another account of the same driver", () => {
     expect(isSwitch("codex_work", "codex")).toBe(true);
+    expect(isSwitch("codex", "codex_work")).toBe(false);
     expect(isSwitch("codex", "codex")).toBe(false);
     expect(isSwitch("claude", "codex")).toBe(false);
     expect(isSwitch("codex_gone", "codex")).toBe(false);
+  });
+});
+
+describe("logical provider catalogs", () => {
+  it("maps only multi-account driver instances to their logical default id", () => {
+    expect(
+      logicalInstanceIdFor(
+        ProviderInstanceId.make("cursor_work"),
+        ProviderDriverKind.make("cursor"),
+      ),
+    ).toBe("cursor");
+    expect(
+      logicalInstanceIdFor(
+        ProviderInstanceId.make("claude_openrouter"),
+        ProviderDriverKind.make("claudeAgent"),
+      ),
+    ).toBe("claude_openrouter");
+  });
+
+  it("unions account catalogs by slug and preserves model compatibility through aliases", () => {
+    const first = account("antigravity", "antigravity", null, {
+      models: [
+        { slug: "gemini-4-neon", name: "Neon", isCustom: false, capabilities: null },
+        { slug: "gemini-4-hydrogen", name: "Hydrogen", isCustom: false, capabilities: null },
+      ],
+    });
+    const second = account("antigravity_work", "antigravity", null, {
+      models: [
+        {
+          slug: "gemini-4-hydrogen",
+          name: "Hydrogen",
+          isCustom: false,
+          aliases: ["hydrogen"],
+          capabilities: null,
+        },
+        { slug: "gemini-4-argon", name: "Argon", isCustom: false, capabilities: null },
+      ],
+    });
+
+    expect(unionProviderModelCatalog([first, second]).map((model) => model.slug)).toEqual([
+      "gemini-4-neon",
+      "gemini-4-hydrogen",
+      "gemini-4-argon",
+    ]);
+    expect(providerOffersModel(second, "hydrogen")).toBe(true);
+    expect(providerOffersModel(second, "gemini-4-neon")).toBe(false);
   });
 });

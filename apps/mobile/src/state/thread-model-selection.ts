@@ -28,6 +28,7 @@ export function selectThreadModel(
     readonly draftKey?: string;
   },
   value: ModelSelection,
+  explicitAccount?: boolean,
 ): void {
   const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
   // Its own object, so an older reply for an equal pick cannot release this one.
@@ -38,12 +39,13 @@ export function selectThreadModel(
     getQueuedRunEdit(threadKey),
   );
   if (draftKey !== threadKey && isQueuedRunEditSaving(threadKey)) return;
-  updateComposerDraftSettings(draftKey, { modelSelection });
+  updateComposerDraftSettings(draftKey, { modelSelection, explicitAccount });
   if (draftKey !== threadKey) return;
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
   // Another instance replaces the live session, which may hold an open question; that pick
   // still waits for a sent message.
   if (
+    explicitAccount ||
     thread?.modelSelection.instanceId !== modelSelection.instanceId ||
     !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
   ) {

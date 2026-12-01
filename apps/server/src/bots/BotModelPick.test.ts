@@ -109,6 +109,25 @@ describe("bot model order", () => {
     );
   });
 
+  it("keeps a bot's model when only another account of its provider offers it", () => {
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const neon = "gemini-4-neon";
+    const work = ProviderInstanceId.make("antigravity_work");
+    const defaults = settings({ parentModelSelection: select("grok", "grok-a") });
+    assert.deepStrictEqual(
+      pick(
+        { instanceId: "antigravity", model: neon },
+        { ...defaults, providerInstances: { [work]: { driver: antigravity, enabled: true } } },
+        [
+          provider("antigravity", { models: [model("gemini-4-hydrogen")] }),
+          provider(work, { driver: antigravity, models: [model(neon)] }),
+          provider("grok"),
+        ],
+      ),
+      select(work, neon),
+    );
+  });
+
   it("then the bot parent model", () => {
     assert.deepStrictEqual(
       pick(null, settings({ parentModelSelection: select("claude", "claude-a") }), everyone),

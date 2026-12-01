@@ -93,17 +93,36 @@ describe("providerAccounts", () => {
         entry.slug,
         entry.name,
         entry.instanceId,
-        entry.accounts.map((account) => account.instanceId),
+        entry.accounts.map((account) => [account.instanceId, account.compatible]),
       ]),
     ).toEqual([
-      ["gemini-4-neon", "Gemini Neon", null, [personal.instanceId]],
+      [
+        "gemini-4-neon",
+        "Gemini Neon",
+        null,
+        [
+          [personal.instanceId, true],
+          [work.instanceId, false],
+        ],
+      ],
       [
         "gemini-4-hydrogen",
         "Gemini Hydrogen",
         work.instanceId,
-        [personal.instanceId, work.instanceId],
+        [
+          [personal.instanceId, true],
+          [work.instanceId, true],
+        ],
       ],
-      ["gemini-4-argon", "Gemini Argon", null, [work.instanceId]],
+      [
+        "gemini-4-argon",
+        "Gemini Argon",
+        null,
+        [
+          [personal.instanceId, false],
+          [work.instanceId, true],
+        ],
+      ],
     ]);
   });
 
@@ -112,11 +131,21 @@ describe("providerAccounts", () => {
       "gemini-4-neon": work.instanceId,
     });
     expect(
-      models.find((entry) => entry.slug === "gemini-4-neon")?.accounts.map((a) => a.instanceId),
-    ).toEqual([personal.instanceId, work.instanceId]);
+      models
+        .find((entry) => entry.slug === "gemini-4-neon")
+        ?.accounts.map((a) => [a.instanceId, a.compatible]),
+    ).toEqual([
+      [personal.instanceId, true],
+      [work.instanceId, true],
+    ]);
     expect(
-      models.find((entry) => entry.slug === "gemini-4-argon")?.accounts.map((a) => a.instanceId),
-    ).toEqual([work.instanceId]);
+      models
+        .find((entry) => entry.slug === "gemini-4-argon")
+        ?.accounts.map((a) => [a.instanceId, a.compatible]),
+    ).toEqual([
+      [personal.instanceId, false],
+      [work.instanceId, true],
+    ]);
   });
 
   it("tells apart accounts whose instances share a name", () => {

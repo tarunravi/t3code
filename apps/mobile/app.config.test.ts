@@ -6,7 +6,19 @@ import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
-  loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
+  loadRepoEnv: () =>
+    Object.fromEntries(
+      [
+        "APP_VARIANT",
+        "T3CODE_IOS_APP_NAME",
+        "T3CODE_IOS_APPLE_TEAM_ID",
+        "T3CODE_IOS_BUILD_NUMBER",
+        "T3CODE_IOS_BUNDLE_IDENTIFIER",
+      ].flatMap((name) => {
+        const value = process.env[name];
+        return value === undefined ? [] : [[name, value]];
+      }),
+    ),
 }));
 
 afterEach(() => {
@@ -44,4 +56,20 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("applies explicit iOS fork overrides without changing the Android identifier", async () => {
+  vi.stubEnv("APP_VARIANT", "production");
+  vi.stubEnv("T3CODE_IOS_APP_NAME", "T3Code Bots");
+  vi.stubEnv("T3CODE_IOS_APPLE_TEAM_ID", "6H5JQWHG3S");
+  vi.stubEnv("T3CODE_IOS_BUILD_NUMBER", "42");
+  vi.stubEnv("T3CODE_IOS_BUNDLE_IDENTIFIER", "com.tarun.t3code");
+
+  const config = await loadConfig("production");
+  expect(config.name).toBe("T3Code Bots");
+  expect(config.ios?.bundleIdentifier).toBe("com.tarun.t3code");
+  expect(config.ios?.buildNumber).toBe("42");
+  expect(config.ios?.appleTeamId).toBe("6H5JQWHG3S");
+  expect(config.ios?.entitlements?.["aps-environment"]).toBe("production");
+  expect(config.android?.package).toBe("com.t3tools.t3code");
 });

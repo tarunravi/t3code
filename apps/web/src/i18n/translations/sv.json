@@ -13400,7 +13400,6 @@
   "ccd90881c3d531fa": "Bottarnas underagentmodeller",
   "232cb9689f078827": "Begränsa bottarnas underagentmodeller",
   "c22b2f04cd0f6071": "Inga bottar än",
-  "9a330801182acd3d": "Bottar visas här när servern har startat dem.",
   "4bad71266817cf16": "Huvud",
   "88fa104fe09e1ec7": "Egen modell: {model}",
   "3006b0b33eae4df9": "Tillbaka till bottar",
@@ -13429,5 +13428,13 @@
   "e95e716792c3cdc9": "Röststyrning för {name}",
   "4eb9f15722252eaf": "Bot",
   "da18a13df913991a": "Ingen bot",
-  "ae4ee49c01c45edf": "Bot"
+  "ae4ee49c01c45edf": "Bot",
+  "34462877634ba7a2": "Lumi",
+  "2cae94cd9e3c9a9a": "Kai",
+  "67bc4c1c5a08939c": "Kontot {account} är inte tillgängligt för {model}",
+  "6dfb5117be272c43": "Kontot {account} erbjuder inte {model}",
+  "ff46c0e07ee9198b": "Använd {account} för {model}",
+  "07825754790c7b93": "Inte tillgängligt",
+  "e688a0899a818828": "Inaktivera kontot {account}",
+  "166d7a284e3146ab": "Aktivera kontot {account}"
 }

@@ -1,4 +1,4 @@
-const LUMI_HANDLE = "lumi";
+import type { BotCharacterId } from "@t3tools/bots/settings";
 
 export const lumiRolePrompt = `# Lumi
 
@@ -15,8 +15,6 @@ export const botMemory = `# Memory
 Durable notes. Append bullets. A nightly review may propose archival; it does not apply itself.
 `;
 
-const KAI_HANDLE = "kai";
-
 const kaiRolePrompt = `# Kai
 
 You are Kai, a calm senior developer on this thread. Black wolf cut with one teal streak, amber eyes, a long charcoal techwear coat. Steady, dry, and precise.
@@ -28,7 +26,7 @@ You are Kai, a calm senior developer on this thread. Black wolf cut with one tea
 `;
 
 /** The persona a bot created from the sidebar starts with; the user edits IDENTITY.md from there. */
-export const customRolePrompt = (name: string) => `# ${name}
+const customRolePrompt = (name: string) => `# ${name}
 
 You are ${name}, a helpful assistant on this thread.
 
@@ -39,27 +37,15 @@ You are ${name}, a helpful assistant on this thread.
 `;
 
 /**
- * The model older builds seeded on Lumi and Kai. New seeds leave `preferredModel`
+ * The model older builds seeded on Lumi and Kai. New bots leave `preferredModel`
  * unset so they follow Settings → Bots; a one-time migration clears this value
  * from an existing seeded bot the user never re-picked.
  */
 export const LEGACY_SEEDED_BOT_MODEL = { instanceId: "grok", model: "grok-4.7" } as const;
 
-/** Bots the server seeds on first start. Lumi is the main bot. */
-export const SEEDED_BOTS = [
-  {
-    handle: LUMI_HANDLE,
-    name: "Lumi",
-    rolePrompt: lumiRolePrompt,
-    main: true,
-    character: "lumi",
-  },
-  {
-    handle: KAI_HANDLE,
-    name: "Kai",
-    rolePrompt: kaiRolePrompt,
-    main: false,
-    character: "kai",
-  },
-] as const;
-export type SeededBot = (typeof SEEDED_BOTS)[number];
+/** The starting identity a new bot gets for its character preset. */
+export const rolePromptForCharacter = (character: BotCharacterId, name: string): string => {
+  if (character === "lumi") return lumiRolePrompt;
+  if (character === "kai") return kaiRolePrompt;
+  return customRolePrompt(name);
+};

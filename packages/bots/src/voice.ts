@@ -1,7 +1,7 @@
 /**
  * Bot voices. Speech goes through xAI text to speech, the same provider
  * Forge's realtime voice uses, and Forge's voice pick: `ara` reads female,
- * `rex` male. A bot's own `voice` setting wins over these defaults.
+ * `rex` male. A bot's own `voice` setting wins over its character's default.
  */
 export const DEFAULT_BOT_VOICES: Readonly<Record<string, string>> = {
   lumi: "ara",
@@ -21,11 +21,11 @@ export function voiceIdAllowed(value: string): boolean {
   return VOICE_ID.test(value);
 }
 
-export function botVoice(handle: string, configured: string | null | undefined): string {
+export function botVoice(character: string, configured: string | null | undefined): string {
   if (configured !== null && configured !== undefined && voiceIdAllowed(configured)) {
     return configured;
   }
-  return DEFAULT_BOT_VOICES[handle] ?? FALLBACK_BOT_VOICE;
+  return DEFAULT_BOT_VOICES[character] ?? FALLBACK_BOT_VOICE;
 }
 
 /**

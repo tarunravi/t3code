@@ -37,6 +37,8 @@ import {
 
 export interface QueuedRunEdit {
   readonly modelSelection?: ModelSelection;
+  /** Server-recorded account provenance; absent or false is never promoted to explicit locally. */
+  readonly explicitAccount?: boolean;
   readonly followsThreadSelection?: boolean;
   readonly runId: RunId;
   readonly messageId: MessageId;
@@ -113,7 +115,10 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   });
   if (recovery === "kept") {
     if (modelChanged)
-      updateComposerDraftSettings(threadKey, { modelSelection: editDraft.modelSelection });
+      updateComposerDraftSettings(threadKey, {
+        modelSelection: editDraft.modelSelection,
+        explicitAccount: editDraft.explicitAccount,
+      });
     // The merge publishes the draft before writing it, so a failed write only delays persistence to the next one.
     mergeComposerDraftContent(threadKey, {
       text: recoveredText,
@@ -150,7 +155,10 @@ export function beginQueuedRunEdit(
   clearComposerDraft(draftKey);
   setComposerDraftText(draftKey, originalText);
   if (edit.modelSelection && !edit.followsThreadSelection)
-    updateComposerDraftSettings(draftKey, { modelSelection: edit.modelSelection });
+    updateComposerDraftSettings(draftKey, {
+      modelSelection: edit.modelSelection,
+      explicitAccount: edit.explicitAccount === true,
+    });
   setComposerDraftContext(draftKey, edit.context);
   queuedRunEdits.begin(
     threadKey,

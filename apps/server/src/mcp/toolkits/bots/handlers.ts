@@ -79,17 +79,14 @@ const describeBots = Effect.fn("BotsMcp.describeBots")(function* (
               ? "working"
               : "idle",
         threadId: card.threadId,
+        projectId: bot.projectId,
       } satisfies McpBot;
     }),
   );
 });
 
-/** Every active bot, seeded ones and their chats first created as the Bots section does. */
+/** Every active bot. Thread recovery happens in the bot runtime. */
 const loadBots = Effect.gen(function* () {
-  yield* BotRuntime.ensureSeededThreads().pipe(
-    Effect.tapCause((cause) => Effect.logWarning("The bots' threads were not created.", { cause })),
-    Effect.ignore,
-  );
   return yield* (yield* BotStore.BotStore).list().pipe(Effect.mapError(storeFailure));
 });
 
@@ -282,10 +279,7 @@ const handlers = {
     Effect.gen(function* () {
       const parsed = parseNewBotInput(input);
       if (!parsed.ok) return yield* fail("invalid_request", parsed.error);
-      yield* BotRuntime.ensureSeededBots().pipe(Effect.mapError(storeFailure));
-      const bot = yield* BotRuntime.createCustomBot(parsed.input).pipe(
-        Effect.mapError(storeFailure),
-      );
+      const bot = yield* BotRuntime.createBot(parsed.input).pipe(Effect.mapError(storeFailure));
       if (bot === null) return yield* fail("invalid_request", "Too many bots share that name.");
       const [described] = yield* describeBots([bot]);
       return described ?? (yield* fail("orchestration_error", "The new bot was not found."));

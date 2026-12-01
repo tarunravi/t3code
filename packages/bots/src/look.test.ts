@@ -59,17 +59,36 @@ describe("new bot input", () => {
   it("needs a one-line name and allows a look", () => {
     assert.deepStrictEqual(parseNewBotInput({ name: "  Nova ", shape: "gem", color: "pink" }), {
       ok: true,
-      input: { name: "Nova", shape: "gem", color: "pink" },
+      input: {
+        name: "Nova",
+        shape: "gem",
+        color: "pink",
+        characterMode: false,
+        character: "custom",
+      },
     });
     assert.deepStrictEqual(parseNewBotInput({ name: "Nova" }), {
       ok: true,
-      input: { name: "Nova" },
+      input: { name: "Nova", characterMode: false, character: "custom" },
     });
     assert.isFalse(parseNewBotInput({ name: "  " }).ok);
     assert.isFalse(parseNewBotInput({ name: "a\nb" }).ok);
     assert.isFalse(parseNewBotInput({ name: "x".repeat(41) }).ok);
     assert.isFalse(parseNewBotInput({ name: "Nova", main: true }).ok);
     assert.isFalse(parseNewBotInput([]).ok);
+  });
+
+  it("takes a character preset only with Character Mode", () => {
+    assert.deepStrictEqual(
+      parseNewBotInput({ name: "Kai", characterMode: true, character: "kai" }),
+      {
+        ok: true,
+        input: { name: "Kai", characterMode: true, character: "kai" },
+      },
+    );
+    assert.isFalse(parseNewBotInput({ name: "Kai", character: "kai" }).ok);
+    assert.isFalse(parseNewBotInput({ name: "Nova", characterMode: true, character: "mira" }).ok);
+    assert.isFalse(parseNewBotInput({ name: "Nova", characterMode: "yes" }).ok);
   });
 
   it("derives a handle the bot routes accept", () => {

@@ -37,6 +37,7 @@ interface PresentedBot {
   readonly main: boolean;
   readonly character: string;
   readonly threadId: string | null;
+  readonly projectId?: string | null;
   readonly shape: string;
   readonly color: string;
   readonly characterMode: boolean;
@@ -146,6 +147,7 @@ it.live("creates a bot with a normalised look, its own handle and its thread", (
       color: "blue",
     });
     assert.isString(created.body?.bot?.threadId);
+    assert.strictEqual(created.body?.bot?.projectId, "proj-bot");
 
     const again = yield* request("/api/bots", post({ name: "Nova" }));
     assert.strictEqual(again.status, 201);
@@ -183,9 +185,10 @@ it.live("refuses to create a bot without the settings write scope", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.live("patches a seeded bot's shape and colour, and null goes back to its own look", () =>
+it.live("patches a preset bot's shape and colour, and null goes back to its own look", () =>
   Effect.gen(function* () {
     const request = yield* serveBots([AuthOrchestrationReadScope, AuthSettingsWriteScope]);
+    yield* request("/api/bots", post({ name: "Kai", characterMode: true, character: "kai" }));
     const seeded = yield* request("/api/bots/kai");
     assert.strictEqual(seeded.body?.bot?.shape, normalizeShape(undefined, "kai"));
     assert.strictEqual(seeded.body?.bot?.color, normalizeColor(undefined, "kai").id);
@@ -207,6 +210,7 @@ it.live("patches a seeded bot's shape and colour, and null goes back to its own 
 it.live("patches Character Mode and the pet, and the pet follows Character Mode", () =>
   Effect.gen(function* () {
     const request = yield* serveBots([AuthOrchestrationReadScope, AuthSettingsWriteScope]);
+    yield* request("/api/bots", post({ name: "Lumi" }));
     const seeded = yield* request("/api/bots/lumi");
     assert.deepInclude(seeded.body?.bot, { characterMode: false, pet: false, configuredPet: null });
 
@@ -228,10 +232,11 @@ it.live("patches Character Mode and the pet, and the pet follows Character Mode"
 );
 
 it.live(
-  "serves a seeded bot's bundled model and takes its avatar failure report with read scope",
+  "serves a preset bot's bundled model and takes its avatar failure report with read scope",
   () =>
     Effect.gen(function* () {
-      const request = yield* serveBots([AuthOrchestrationReadScope]);
+      const request = yield* serveBots([AuthOrchestrationReadScope, AuthSettingsWriteScope]);
+      yield* request("/api/bots", post({ name: "Lumi", characterMode: true, character: "lumi" }));
       const model = yield* request("/api/bots/lumi/avatar/model/model3.json");
       assert.strictEqual(model.status, 200);
       const report = post({ stage: "model", message: "WebGL unsupported" });

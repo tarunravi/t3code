@@ -54,6 +54,7 @@ export function ProviderAccountsSection({
   pool,
   onSelect,
   onRemove,
+  onToggleEnabled,
   onRouteChange,
 }: {
   readonly environmentId: EnvironmentId;
@@ -72,6 +73,7 @@ export function ProviderAccountsSection({
   } | null;
   readonly onSelect: (instanceId: ProviderInstanceId) => void;
   readonly onRemove: (account: ProviderAccount) => void;
+  readonly onToggleEnabled: (account: ProviderAccount, enabled: boolean) => Promise<boolean>;
   readonly onRouteChange: (model: string, instanceId: ProviderInstanceId | null) => void;
 }) {
   const gt = useGT();
@@ -128,6 +130,16 @@ export function ProviderAccountsSection({
               }
               control={
                 <div className="flex items-center gap-1">
+                  <Switch
+                    checked={account.enabled}
+                    disabled={readOnly}
+                    aria-label={
+                      account.enabled
+                        ? gt("Disable {account} account", { account: account.label })
+                        : gt("Enable {account} account", { account: account.label })
+                    }
+                    onCheckedChange={(enabled) => void onToggleEnabled(account, enabled)}
+                  />
                   <Button
                     size="xs"
                     variant="ghost"
@@ -253,8 +265,21 @@ export function ProviderAccountsSection({
                       <SelectPopup align="end" alignItemWithTrigger={false}>
                         <SelectItem value={ALL_ACCOUNTS}>{allAccounts}</SelectItem>
                         {model.accounts.map((account) => (
-                          <SelectItem key={account.instanceId} value={account.instanceId}>
-                            {account.label}
+                          <SelectItem
+                            key={account.instanceId}
+                            value={account.instanceId}
+                            disabled={account.compatible === false}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span className="min-w-0 truncate">{account.label}</span>
+                              {account.compatible === false ? (
+                                <Badge variant="outline" size="sm">
+                                  {gt("Unavailable", {
+                                    $context: "account cannot run this model",
+                                  })}
+                                </Badge>
+                              ) : null}
+                            </span>
                           </SelectItem>
                         ))}
                       </SelectPopup>

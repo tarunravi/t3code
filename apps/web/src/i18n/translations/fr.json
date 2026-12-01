@@ -13393,7 +13393,6 @@
   "ccd90881c3d531fa": "Modèles de sous-agents des bots",
   "232cb9689f078827": "Restreindre les modèles de sous-agents des bots",
   "c22b2f04cd0f6071": "Pas encore de bots",
-  "9a330801182acd3d": "Les bots apparaissent ici une fois démarrés par le serveur.",
   "4bad71266817cf16": "Principal",
   "88fa104fe09e1ec7": "Modèle propre : {model}",
   "3006b0b33eae4df9": "Retour aux bots",
@@ -13422,5 +13421,13 @@
   "e95e716792c3cdc9": "Commandes vocales de {name}",
   "4eb9f15722252eaf": "Bot",
   "da18a13df913991a": "Pas un bot",
-  "ae4ee49c01c45edf": "Bot"
+  "ae4ee49c01c45edf": "Bot",
+  "34462877634ba7a2": "Lumi",
+  "2cae94cd9e3c9a9a": "Kai",
+  "67bc4c1c5a08939c": "Le compte {account} est indisponible pour {model}",
+  "6dfb5117be272c43": "Le compte {account} ne propose pas {model}",
+  "ff46c0e07ee9198b": "Utiliser {account} pour {model}",
+  "07825754790c7b93": "Indisponible",
+  "e688a0899a818828": "Désactiver le compte {account}",
+  "166d7a284e3146ab": "Activer le compte {account}"
 }
