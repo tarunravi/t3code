@@ -1497,6 +1497,35 @@ export function ProviderInstanceCard({
         ) : null}
       </SettingsSection>
 
+      {driverOption !== undefined ? (
+        <SettingsSection title={gt("Models")}>
+          <div className="px-3 py-3 sm:px-4">
+            <p className="mb-3 text-xs text-muted-foreground">
+              <T>
+                Model preferences and custom models are saved on the selected environment and shared
+                across connected devices.
+              </T>
+            </p>
+            <ProviderModelsSection
+              canManageCustomModels={!readOnly}
+              canWritePreferences={canWriteSettings}
+              instanceId={instanceId}
+              driverKind={driverKind}
+              models={modelsForDisplay}
+              customModels={customModels}
+              hiddenModels={hiddenModels}
+              favoriteModels={favoriteModels}
+              modelOrder={modelOrder}
+              onChange={updateCustomModels}
+              onHiddenModelsChange={onHiddenModelsChange}
+              onFavoriteModelsChange={onFavoriteModelsChange}
+              onToggleFavorite={onToggleFavorite}
+              onModelOrderChange={onModelOrderChange}
+            />
+          </div>
+        </SettingsSection>
+      ) : null}
+
       {setup || environmentFields.length > 0 ? (
         <SettingsSection title={gt("Setup")}>
           {setup}
@@ -1590,35 +1619,6 @@ export function ProviderInstanceCard({
           projects={acpProjects}
           readOnly={readOnly}
         />
-      ) : null}
-
-      {driverOption !== undefined ? (
-        <SettingsSection title={gt("Models")}>
-          <div className="px-3 py-3 sm:px-4">
-            <p className="mb-3 text-xs text-muted-foreground">
-              <T>
-                Model preferences and custom models are saved on the selected environment and shared
-                across connected devices.
-              </T>
-            </p>
-            <ProviderModelsSection
-              canManageCustomModels={!readOnly}
-              canWritePreferences={canWriteSettings}
-              instanceId={instanceId}
-              driverKind={driverKind}
-              models={modelsForDisplay}
-              customModels={customModels}
-              hiddenModels={hiddenModels}
-              favoriteModels={favoriteModels}
-              modelOrder={modelOrder}
-              onChange={updateCustomModels}
-              onHiddenModelsChange={onHiddenModelsChange}
-              onFavoriteModelsChange={onFavoriteModelsChange}
-              onToggleFavorite={onToggleFavorite}
-              onModelOrderChange={onModelOrderChange}
-            />
-          </div>
-        </SettingsSection>
       ) : null}
     </>
   );

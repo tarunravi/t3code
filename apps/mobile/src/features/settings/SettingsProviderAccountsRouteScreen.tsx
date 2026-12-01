@@ -52,6 +52,7 @@ import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { useNowMinuteMs } from "../../lib/clock";
+import { modelPreferencesForProvider } from "../../lib/modelOptions";
 import {
   accountPoolPatch,
   createProviderAccount,
@@ -221,7 +222,19 @@ function MultiAccountProviderGroup({
   const policy = environment.serverConfig.managedPolicy;
   const canEdit = canWriteSettings && canManage;
   const routes = settings.modelAccounts?.[driver] ?? {};
-  const { accounts, billable, models } = providerAccounts(driver, providers, routes);
+  const { hiddenModels } = modelPreferencesForProvider(
+    { providers, settings },
+    {
+      driver,
+      instanceId: defaultInstanceIdForDriver(driver),
+    },
+  );
+  const { accounts, billable, models, hasReportedModels } = providerAccounts(
+    driver,
+    providers,
+    routes,
+    hiddenModels,
+  );
   const labels = new Map(accounts.map((account) => [account.instanceId, account.label]));
   const driverLabel = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
   const pooled = isAccountPoolEnabled(settings, driver);
@@ -472,7 +485,7 @@ function MultiAccountProviderGroup({
                   {billingDescription}
                 </Text>
               </View>
-              {billable.length < 2 && Object.keys(routes).length === 0 ? (
+              {billable.length < 2 && !models.some((model) => Object.hasOwn(routes, model.slug)) ? (
                 <View className="border-t border-border-subtle">
                   <ListRowLayout
                     label={gt("{provider} accounts", { provider: driverLabel })}
@@ -482,8 +495,12 @@ function MultiAccountProviderGroup({
               ) : models.length === 0 ? (
                 <View className="border-t border-border-subtle">
                   <ListRowLayout
-                    label={gt("No models yet")}
-                    description={gt("Sign in and refresh the accounts to list their models here.")}
+                    label={hasReportedModels ? gt("No models available") : gt("No models yet")}
+                    description={
+                      hasReportedModels
+                        ? undefined
+                        : gt("Sign in and refresh the accounts to list their models here.")
+                    }
                   />
                 </View>
               ) : (

@@ -203,7 +203,7 @@ function logicalProviderLabel(driver: ProviderDriverKind): string {
 
 /** Logical catalogs read the driver's logical preferences plus legacy per-account entries. */
 export function modelPreferenceInstanceIds(
-  config: T3ServerConfig | null | undefined,
+  config: Pick<T3ServerConfig, "providers" | "settings"> | null | undefined,
   provider: Pick<T3ServerConfig["providers"][number], "driver" | "instanceId">,
 ): ReadonlyArray<ModelSelection["instanceId"]> {
   if (!MULTI_ACCOUNT_DRIVERS.has(provider.driver)) return [provider.instanceId];
@@ -217,9 +217,9 @@ export function modelPreferenceInstanceIds(
   return [...ids];
 }
 
-function modelPreferencesForProvider(
-  config: T3ServerConfig | null | undefined,
-  provider: T3ServerConfig["providers"][number],
+export function modelPreferencesForProvider(
+  config: Pick<T3ServerConfig, "providers" | "settings"> | null | undefined,
+  provider: Pick<T3ServerConfig["providers"][number], "driver" | "instanceId">,
 ) {
   const hiddenModels = new Set<string>();
   const ordered: string[] = [];

@@ -64,6 +64,7 @@ describe("providerAccounts", () => {
         }),
       ],
       { "gemini-4-hydrogen": work.instanceId },
+      new Set(),
     );
     expect(accounts.map((account) => account.instanceId)).toEqual([
       personal.instanceId,
@@ -127,9 +128,12 @@ describe("providerAccounts", () => {
   });
 
   it("offers a model only the accounts whose catalog lists it, keeping its current pin", () => {
-    const { models } = providerAccounts(antigravity, [personal, work], {
-      "gemini-4-neon": work.instanceId,
-    });
+    const { models } = providerAccounts(
+      antigravity,
+      [personal, work],
+      { "gemini-4-neon": work.instanceId },
+      new Set(),
+    );
     expect(
       models
         .find((entry) => entry.slug === "gemini-4-neon")
@@ -153,6 +157,7 @@ describe("providerAccounts", () => {
       antigravity,
       [personal, { ...work, displayName: "Antigravity" }],
       {},
+      new Set(),
     );
     expect(accounts.map((account) => account.label)).toEqual([
       "Antigravity (antigravity)",
@@ -160,20 +165,25 @@ describe("providerAccounts", () => {
     ]);
   });
 
-  it("keeps a stale pin visible and shows a pin to a missing account as all accounts", () => {
-    const { models } = providerAccounts(antigravity, [personal], {
-      "gemini-4-carbon": personal.instanceId,
-      "gemini-4-neon": ProviderInstanceId.make("removed"),
-    });
-    expect(models.slice(-1)).toEqual([
+  it("omits hidden and unreported models while keeping custom models and visible pins", () => {
+    const custom = { ...model("custom", "Custom"), isCustom: true };
+    const { models, hasReportedModels } = providerAccounts(
+      antigravity,
+      [{ ...personal, models: [...personal.models, custom] }, work],
       {
-        slug: "gemini-4-carbon",
-        name: "gemini-4-carbon",
-        instanceId: personal.instanceId,
-        accounts: [expect.objectContaining({ instanceId: personal.instanceId })],
+        "gemini-4-neon": work.instanceId,
+        "gemini-4-hydrogen": ProviderInstanceId.make("removed"),
+        "gemini-4-carbon": personal.instanceId,
+        custom: personal.instanceId,
       },
+      new Set(["gemini-4-neon", "custom"]),
+    );
+    expect(hasReportedModels).toBe(true);
+    expect(models.map(({ slug, instanceId }) => [slug, instanceId])).toEqual([
+      ["gemini-4-hydrogen", null],
+      ["custom", personal.instanceId],
+      ["gemini-4-argon", null],
     ]);
-    expect(models.find((entry) => entry.slug === "gemini-4-neon")?.instanceId).toBeNull();
   });
 });
 

@@ -148,6 +148,7 @@ function renderSection(
           driver={overrides.driver ?? antigravity}
           providers={shown}
           routes={overrides.routes ?? {}}
+          hiddenModels={[]}
           selectedInstanceId={shown[0]!.instanceId}
           readOnly={overrides.readOnly ?? false}
           supportsBilling

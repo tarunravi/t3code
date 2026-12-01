@@ -48,6 +48,7 @@ export function ProviderAccountsSection({
   driver,
   providers,
   routes,
+  hiddenModels,
   selectedInstanceId,
   readOnly,
   supportsBilling,
@@ -62,6 +63,7 @@ export function ProviderAccountsSection({
   readonly driver: ProviderDriverKind;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly routes: Readonly<Record<string, ProviderInstanceId>>;
+  readonly hiddenModels: ReadonlyArray<string>;
   readonly selectedInstanceId: ProviderInstanceId;
   readonly readOnly: boolean;
   /** Older servers ignore model pins and never pool accounts. */
@@ -79,7 +81,12 @@ export function ProviderAccountsSection({
   const gt = useGT();
   const [adding, setAdding] = useState(false);
   const [createdCodexAccount, setCreatedCodexAccount] = useState<ProviderInstanceId | null>(null);
-  const { accounts, billable, models } = providerAccounts(driver, providers, routes);
+  const { accounts, billable, models, hasReportedModels } = providerAccounts(
+    driver,
+    providers,
+    routes,
+    new Set(hiddenModels),
+  );
   const labels = new Map(accounts.map((account) => [account.instanceId, account.label]));
   const driverLabel = providerClients.get(driver)?.label ?? driver;
   const allAccounts = gt("All accounts", { $context: "a model bills from any account" });
@@ -205,8 +212,16 @@ export function ProviderAccountsSection({
             />
           ) : models.length === 0 ? (
             <SettingsRow
-              title={gt("No models yet")}
-              description={gt("Sign in and refresh the accounts to list their models here.")}
+              title={
+                hasReportedModels
+                  ? gt("No models are available for this provider.")
+                  : gt("No models yet")
+              }
+              description={
+                hasReportedModels
+                  ? undefined
+                  : gt("Sign in and refresh the accounts to list their models here.")
+              }
             />
           ) : (
             <div

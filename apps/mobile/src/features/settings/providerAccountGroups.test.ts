@@ -16,7 +16,7 @@ const workId = ProviderInstanceId.make("codex_work");
 
 function provider(
   instanceId: ProviderInstanceId,
-  models: ReadonlyArray<{ slug: string; name: string; aliases?: string[] }>,
+  models: ReadonlyArray<{ slug: string; name: string; aliases?: ReadonlyArray<string> }>,
   overrides: Record<string, unknown> = {},
 ): ServerProvider {
   return {
@@ -40,7 +40,7 @@ describe("providerAccounts", () => {
       displayName: `${personalId}`,
     });
 
-    const result = providerAccounts(codex, [personal, work], { shared: workId });
+    const result = providerAccounts(codex, [personal, work], { shared: workId }, new Set());
 
     expect(result.accounts.map((account) => account.label)).toEqual([
       `${personalId} (${personalId})`,
@@ -59,11 +59,16 @@ describe("providerAccounts", () => {
     ]);
   });
 
-  it("keeps stale pins visible so they can be cleared", () => {
-    const result = providerAccounts(codex, [provider(personalId, [])], { removed: workId });
-    expect(result.models).toEqual([
-      expect.objectContaining({ slug: "removed", name: "removed", instanceId: null }),
-    ]);
+  it("omits hidden and unreported models and restores a pin when its model is shown", () => {
+    const personal = provider(personalId, [{ slug: "shared", name: "Shared" }]);
+    const work = provider(workId, personal.models);
+    const routes = { shared: workId, removed: workId };
+    const hidden = providerAccounts(codex, [personal, work], routes, new Set(["shared"]));
+    expect(hidden.hasReportedModels).toBe(true);
+    expect(hidden.models).toEqual([]);
+
+    const shown = providerAccounts(codex, [personal, work], routes, new Set());
+    expect(shown.models).toEqual([expect.objectContaining({ slug: "shared", instanceId: workId })]);
   });
 });
 

@@ -7,8 +7,10 @@ import {
   ProviderInstanceId,
   type ProviderAuthState,
   type ServerProvider,
+  type ServerSettingsPatch,
   type UnifiedSettings,
 } from "@t3tools/contracts";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import { AsyncResult, type Atom } from "effect/reactivity";
@@ -784,6 +786,44 @@ describe("EnvironmentProviderSettings account pooling", () => {
     await expect
       .element(page.getByRole("button", { name: `Delete instance ${customId}` }))
       .toBeVisible();
+  });
+
+  it("shows Models before billing and restores the saved account after a model is re-enabled", async () => {
+    await setup();
+    await setCapabilities({ modelAccounts: true, accountPools: true });
+    state.settings = withWorkAccount({ modelAccounts: { [codex]: { chosen: customId } } });
+    state.updateModelPreferences.mockImplementation(async (patch: ServerSettingsPatch) => {
+      state.settings = {
+        ...state.settings,
+        providerModelPreferences:
+          applyServerSettingsPatch(state.settings, patch).providerModelPreferences ?? {},
+      };
+    });
+    await setProviders(codexAccounts);
+    const options = { targetInstanceId: codexId };
+    await using screen = await render(panel(options));
+
+    const models = page.getByRole("heading", { name: "Models", exact: true }).element();
+    const billing = page.getByRole("heading", { name: "Billed from" }).element();
+    expect(models.compareDocumentPosition(billing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const pickerSwitch = page.getByRole("switch", { name: "Show Chosen in the model picker" });
+    const billedFrom = page.getByRole("combobox", { name: "Billed from for Chosen" });
+    const pooling = page.getByRole("switch", { name: "Pool Codex accounts" });
+    await expect.element(billedFrom).toHaveTextContent("ChatGPT - Work");
+    await userEvent.click(pickerSwitch);
+    await screen.rerender(panel(options));
+    await expect.element(pickerSwitch).not.toBeChecked();
+    await expect.element(billedFrom).not.toBeInTheDocument();
+    await expect.element(pooling).toBeVisible();
+    await expect
+      .element(page.getByText("No models are available for this provider."))
+      .toBeVisible();
+
+    await userEvent.click(pickerSwitch);
+    await screen.rerender(panel(options));
+    await expect.element(billedFrom).toHaveTextContent("ChatGPT - Work");
+    expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
   it("turns Codex pooling on from its off default", async () => {

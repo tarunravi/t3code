@@ -9,6 +9,7 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderAuthStatus,
+  type ServerProviderModel,
 } from "@t3tools/contracts";
 
 export interface ProviderAccount {
@@ -34,16 +35,18 @@ export interface ModelAccountChoice {
 
 /**
  * A driver's accounts, one per instance, and the account each model bills from. Only enabled
- * accounts can bill a model, so only their models are listed.
+ * models reported by enabled accounts have billing rows.
  */
 export function providerAccounts(
   driver: ProviderDriverKind,
   providers: ReadonlyArray<ServerProvider>,
   routes: Readonly<Record<string, ProviderInstanceId>>,
+  hiddenModels: ReadonlySet<string>,
 ): {
   readonly accounts: ReadonlyArray<ProviderAccount>;
   readonly billable: ReadonlyArray<ProviderAccount>;
   readonly models: ReadonlyArray<ModelAccountChoice>;
+  readonly hasReportedModels: boolean;
 } {
   const instances = providers.filter((provider) => provider.driver === driver);
   // Instance names label accounts; emails stay hidden until revealed.
@@ -64,16 +67,12 @@ export function providerAccounts(
     };
   });
   const billable = accounts.filter((account) => account.enabled);
-  const modelNames = new Map<string, string>();
+  const catalog = new Map<string, ServerProviderModel>();
   for (const provider of instances) {
     if (!provider.enabled) continue;
     for (const model of provider.models) {
-      if (!modelNames.has(model.slug)) modelNames.set(model.slug, model.name);
+      if (!catalog.has(model.slug)) catalog.set(model.slug, model);
     }
-  }
-  // A pin whose model no account lists any more stays visible, so it can be cleared.
-  for (const slug of Object.keys(routes)) {
-    if (!modelNames.has(slug)) modelNames.set(slug, slug);
   }
   const known = new Set(billable.map((account) => account.instanceId));
   const offers = new Map(
@@ -82,7 +81,10 @@ export function providerAccounts(
       new Set(provider.models.flatMap((model) => [model.slug, ...(model.aliases ?? [])])),
     ]),
   );
-  const models = [...modelNames].map(([slug, name]) => {
+  const enabledModels = [...catalog.values()].filter(
+    (model) => model.isCustom || !hiddenModels.has(model.slug),
+  );
+  const models = enabledModels.map(({ slug, name }) => {
     const routed = Object.hasOwn(routes, slug) ? routes[slug] : undefined;
     const instanceId = routed !== undefined && known.has(routed) ? routed : null;
     return {
@@ -96,7 +98,7 @@ export function providerAccounts(
       })),
     };
   });
-  return { accounts, billable, models };
+  return { accounts, billable, models, hasReportedModels: catalog.size > 0 };
 }
 
 /** A modelAccounts patch that returns every model pinned to a removed account to all accounts. */
