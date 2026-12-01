@@ -26,6 +26,19 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+export function providerNeedsSignIn(provider: ServerProvider): boolean {
+  const unavailable = provider.usageLimits?.unavailable;
+  return (
+    provider.enabled &&
+    provider.installed &&
+    unavailable?.reason === "probeFailed" &&
+    (unavailable.needsSignIn === true ||
+      // Older hosts report Antigravity expiry only in the diagnostic message.
+      (provider.driver === "antigravity" &&
+        unavailable.message?.startsWith("Antigravity's saved sign-in has expired.") === true))
+  );
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,

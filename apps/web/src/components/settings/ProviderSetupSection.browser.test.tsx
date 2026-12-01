@@ -216,6 +216,32 @@ describe("Antigravity setup", () => {
       .toBeVisible();
   });
 
+  it("renews an expired sign-in through the selected account's existing auth flow", async () => {
+    resetSetup();
+    setup.auth = authState({
+      phase: "succeeded",
+      flowId: null,
+      authorizationUrl: null,
+      expiresAt: null,
+    });
+    await using screen = await renderSetup({
+      provider: {
+        ...provider,
+        status: "ready",
+        auth: { status: "authenticated" },
+        usageLimits: {
+          checkedAt: provider.checkedAt,
+          windows: [],
+          unavailable: { reason: "probeFailed", needsSignIn: true },
+        },
+      },
+    });
+
+    expect(screen.occurrences("Your saved sign-in has expired.")).toBe(1);
+    await screen.click("Sign in again");
+    expect(setup.startAuth).toHaveBeenCalledWith({ environmentId, input: { instanceId } });
+  });
+
   it("waits for verified auth after submitting a callback to the selected environment", async () => {
     resetSetup();
     const callbackUrl = "http://127.0.0.1:5555/?state=test-only&code=test-only";

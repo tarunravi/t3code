@@ -183,6 +183,45 @@ describe("ProviderAccountsSection", () => {
     expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ instanceId: work }));
   });
 
+  it("flags the expired account and lets the user select it to renew sign-in", async () => {
+    const expired = {
+      ...account(work, "Antigravity Account 2", { status: "authenticated" }),
+      usageLimits: {
+        checkedAt: "2026-11-30T00:00:00.000Z",
+        windows: [],
+        unavailable: {
+          reason: "probeFailed" as const,
+          message:
+            "Antigravity's saved sign-in has expired. Start an Antigravity turn to renew it, then refresh limits.",
+        },
+      },
+    };
+    const { onSelect, rendered } = renderSection({
+      providers: [
+        {
+          ...providers[0]!,
+          usageLimits: {
+            ...expired.usageLimits,
+            unavailable: { reason: "probeFailed", message: "Could not read Antigravity limits." },
+          },
+        },
+        expired,
+      ],
+    });
+    await using _screen = await rendered;
+
+    const renewal = page.getByText("Sign in again", { exact: true });
+    await expect.element(renewal).toBeVisible();
+    await expect.element(page.getByText("Signed in", { exact: true })).toBeVisible();
+    const expiredRow = page
+      .getByText("Antigravity Account 2", { exact: true })
+      .element()
+      .closest("[data-slot='settings-row']");
+    expect(renewal.element().closest("[data-slot='settings-row']")).toBe(expiredRow);
+    await userEvent.click(page.getByRole("button", { name: "Select account" }));
+    expect(onSelect).toHaveBeenCalledWith(work);
+  });
+
   it("turns one concrete account off without selecting it", async () => {
     const { onToggleEnabled, onSelect, rendered } = renderSection();
     await using _screen = await rendered;

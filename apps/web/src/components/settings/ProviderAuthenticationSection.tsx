@@ -12,6 +12,7 @@ import type {
   ProviderInstanceId,
   ServerProvider,
 } from "@t3tools/contracts";
+import { providerNeedsSignIn } from "@t3tools/shared/usageLimits";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { CopyIcon } from "lucide-react";
@@ -64,9 +65,11 @@ export function ProviderAuthenticationSection({
   const interaction = auth?.interaction;
   const active =
     auth?.phase === "starting" || auth?.phase === "waiting" || auth?.phase === "verifying";
+  const needsSignIn = providerNeedsSignIn(provider);
   const signedIn =
-    provider.auth.status === "authenticated" ||
-    (provider.auth.status === "unknown" && auth?.phase === "succeeded");
+    !needsSignIn &&
+    (provider.auth.status === "authenticated" ||
+      (provider.auth.status === "unknown" && auth?.phase === "succeeded"));
   const isDiscovering =
     provider.driver === "acpRegistry" &&
     !active &&
@@ -93,15 +96,17 @@ export function ProviderAuthenticationSection({
           : interaction?.type === "credentials"
             ? gt("Enter your credentials below.")
             : gt("Finish signing in in your browser.")
-    : signedIn
-      ? gt("Signed in.")
-      : isDiscovering
-        ? gt("Discovering sign-in methods…")
-        : needsExternalSetup
-          ? gt("No in-app sign-in advertised. Follow the provider's docs to finish setup.")
-          : usesCredentials
-            ? gt("Connect on {environment} to load models.", { environment: environmentLabel })
-            : gt("Sign in on {environment}.", { environment: environmentLabel });
+    : needsSignIn
+      ? gt("Your saved sign-in has expired.")
+      : signedIn
+        ? gt("Signed in.")
+        : isDiscovering
+          ? gt("Discovering sign-in methods…")
+          : needsExternalSetup
+            ? gt("No in-app sign-in advertised. Follow the provider's docs to finish setup.")
+            : usesCredentials
+              ? gt("Connect on {environment} to load models.", { environment: environmentLabel })
+              : gt("Sign in on {environment}.", { environment: environmentLabel });
   const statusMessage = auth?.phase === "failed" ? auth.message : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
@@ -320,15 +325,17 @@ export function ProviderAuthenticationSection({
                   )
                 }
               >
-                {signedIn
-                  ? gt("Change account")
-                  : auth?.phase === "failed" || auth?.phase === "cancelled"
-                    ? usesCredentials
-                      ? gt("Retry connection")
-                      : gt("Retry sign-in")
-                    : usesCredentials
-                      ? gt("Connect")
-                      : gt("Sign in")}
+                {needsSignIn
+                  ? gt("Sign in again")
+                  : signedIn
+                    ? gt("Change account")
+                    : auth?.phase === "failed" || auth?.phase === "cancelled"
+                      ? usesCredentials
+                        ? gt("Retry connection")
+                        : gt("Retry sign-in")
+                      : usesCredentials
+                        ? gt("Connect")
+                        : gt("Sign in")}
               </Button>
             ) : null}
             {!active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (

@@ -11,12 +11,13 @@ import {
   type ServerProviderAuthStatus,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import { providerNeedsSignIn } from "@t3tools/shared/usageLimits";
 
 export interface ProviderAccount {
   readonly instanceId: ProviderInstanceId;
   readonly label: string;
   readonly email: string | null;
-  readonly authStatus: ServerProviderAuthStatus;
+  readonly authStatus: ServerProviderAuthStatus | "expired";
   readonly enabled: boolean;
   /** The driver's default instance resets to its defaults instead of going away. */
   readonly isDefault: boolean;
@@ -55,13 +56,13 @@ export function providerAccounts(
   for (const provider of instances) {
     nameCounts.set(nameOf(provider), (nameCounts.get(nameOf(provider)) ?? 0) + 1);
   }
-  const accounts = instances.map((provider) => {
+  const accounts = instances.map((provider): ProviderAccount => {
     const name = nameOf(provider);
     return {
       instanceId: provider.instanceId,
       label: nameCounts.get(name) === 1 ? name : `${name} (${provider.instanceId})`,
       email: provider.auth.email?.trim() || null,
-      authStatus: provider.auth.status,
+      authStatus: providerNeedsSignIn(provider) ? "expired" : provider.auth.status,
       enabled: provider.enabled,
       isDefault: provider.instanceId === defaultInstanceIdForDriver(driver),
     };

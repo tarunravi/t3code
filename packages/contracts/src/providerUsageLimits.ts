@@ -62,6 +62,8 @@ export const ServerProviderUsageLimits = Schema.Struct({
   unavailable: Schema.optional(
     Schema.Struct({
       reason: Schema.Literals(["unsupported", "probeFailed"]),
+      /** The probe identified an expired sign-in for this account. */
+      needsSignIn: Schema.optional(Schema.Literal(true)),
       message: Schema.optional(TrimmedNonEmptyString),
     }),
   ),

@@ -39,6 +39,7 @@ import {
   readCustomModelEntries,
   toCustomModelSetting,
 } from "@t3tools/shared/model";
+import { providerNeedsSignIn } from "@t3tools/shared/usageLimits";
 import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -878,17 +879,22 @@ export function ProviderInstanceCard({
     resolveProviderInstanceEnabled(instance);
   const effectiveProvider = liveProvider && { ...liveProvider, enabled };
   const compatibility = enabled ? liveProvider?.compatibilityAdvisory : undefined;
-  const statusKey = enabled ? getProviderStatusKey(effectiveProvider) : "disabled";
+  const needsSignIn =
+    mode === "editor" && effectiveProvider !== undefined && providerNeedsSignIn(effectiveProvider);
+  const statusKey = needsSignIn
+    ? "warning"
+    : enabled
+      ? getProviderStatusKey(effectiveProvider)
+      : "disabled";
   const statusStyle = PROVIDER_STATUS_STYLES[statusKey];
-  const summary = enabled
-    ? getProviderSummary(effectiveProvider, m)
-    : { headline: gt("Disabled", { $context: "provider status" }), detail: null };
+  const summary = needsSignIn
+    ? { headline: gt("Sign in again"), detail: null }
+    : enabled
+      ? getProviderSummary(effectiveProvider, m)
+      : { headline: gt("Disabled", { $context: "provider status" }), detail: null };
   const authEmail = liveProvider?.auth.email?.trim();
-  const isAuthenticated = enabled && liveProvider?.auth.status === "authenticated";
-  const authLabel =
-    enabled && liveProvider?.auth.status === "authenticated"
-      ? (providerAuthLabel(liveProvider.auth, m) ?? null)
-      : null;
+  const isAuthenticated = !needsSignIn && enabled && liveProvider?.auth.status === "authenticated";
+  const authLabel = isAuthenticated ? (providerAuthLabel(liveProvider.auth, m) ?? null) : null;
   const versionLabel = getProviderVersionLabel(liveProvider?.version);
   const updateAdvisory = getProviderVersionAdvisoryPresentation(
     liveProvider?.versionAdvisory,

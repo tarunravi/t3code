@@ -29,6 +29,8 @@ function AccountStatus({ account }: { readonly account: ProviderAccount }) {
     return <Badge variant="outline">{gt("Off", { $context: "provider account status" })}</Badge>;
   }
   switch (account.authStatus) {
+    case "expired":
+      return <Badge variant="warning">{gt("Sign in again")}</Badge>;
     case "authenticated":
       return <Badge variant="success">{gt("Signed in")}</Badge>;
     case "unauthenticated":

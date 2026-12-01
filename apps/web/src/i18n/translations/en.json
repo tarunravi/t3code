@@ -13303,6 +13303,8 @@
   "3f62e46067579169": "Each account is its own {provider} instance with its own sign-in. Sign in to the other account on the next step.",
   "216afd8e016e6b1f": "Shown in the provider list, the model picker, and Billed from.",
   "998630312970c38e": "Off",
+  "2cf284a7b130b411": "Sign in again",
+  "88d5f0f8a67228be": "Your saved sign-in has expired.",
   "64d107dd49dd4287": "Signed out",
   "79e4d73c1bc8cf45": "Checking",
   "1dece2fb4b4ebfe4": "All accounts",

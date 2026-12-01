@@ -37,6 +37,7 @@ export function makeUsageLimits(input: {
 export function makeUnavailableUsageLimits(input: {
   readonly checkedAt: string;
   readonly reason: "unsupported" | "probeFailed";
+  readonly needsSignIn?: true;
   readonly message?: string;
 }): ServerProviderUsageLimits {
   return {
@@ -44,6 +45,7 @@ export function makeUnavailableUsageLimits(input: {
     windows: [],
     unavailable: {
       reason: input.reason,
+      ...(input.needsSignIn ? { needsSignIn: true } : {}),
       ...(input.message ? { message: input.message } : {}),
     },
   };
@@ -117,7 +119,12 @@ export function resolveUsageLimitsAfterProbe(input: {
   readonly probed: ServerProviderUsageLimits | undefined;
 }): ServerProviderUsageLimits | undefined {
   const { published, probed } = input;
-  if (probed?.unavailable?.reason === "probeFailed" && published && !published.unavailable) {
+  if (
+    probed?.unavailable?.reason === "probeFailed" &&
+    !probed.unavailable.needsSignIn &&
+    published &&
+    !published.unavailable
+  ) {
     return published;
   }
   if (
