@@ -1,4 +1,5 @@
 import {
+  AuthSettingsWriteScope,
   DEFAULT_BOT_MODEL_SETTINGS,
   type BotModelSettings,
   type ModelSelection,
@@ -8,15 +9,27 @@ import { pickModelSelection } from "@t3tools/shared/model";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
 
 import { usePrimarySettingsAvailable, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { BotMascot } from "../bots/BotMascot";
 import { BotSettingsForm } from "../bots/BotSettingsForm";
 import { sameBotModel, useBotModelChoices, type BotModelRef } from "../bots/botModels";
-import { loadBotRegistry, useBotRegistry, type BotCard } from "../bots/botRegistry";
+import { archiveBot, loadBotRegistry, useBotRegistry, type BotCard } from "../bots/botRegistry";
 import { mainFirst } from "../bots/botSidebar.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { useSearchableSetting } from "./settingsSearch";
@@ -314,24 +327,109 @@ function BotDetail({ bot }: { readonly bot: BotCard }) {
     void loadBotRegistry();
   }, []);
   return (
-    <SettingsSection
-      title={bot.name}
-      icon={
-        <>
-          <Button
-            size="icon-sm"
-            variant="ghost-muted"
-            className="-ms-2"
-            aria-label={gt("Back to bots")}
-            onClick={back}
-          >
-            <ArrowLeftIcon />
-          </Button>
-          <BotMascot shape={bot.shape} color={bot.color} size={20} />
-        </>
-      }
-    >
-      <BotSettingsForm key={bot.id} bot={bot} layout="page" onDone={back} />
+    <>
+      <SettingsSection
+        title={bot.name}
+        icon={
+          <>
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              className="-ms-2"
+              aria-label={gt("Back to bots")}
+              onClick={back}
+            >
+              <ArrowLeftIcon />
+            </Button>
+            <BotMascot shape={bot.shape} color={bot.color} size={20} />
+          </>
+        }
+      >
+        <BotSettingsForm key={bot.id} bot={bot} layout="page" onDone={back} />
+      </SettingsSection>
+      <BotDeleteSection key={bot.id} bot={bot} onDeleted={back} />
+    </>
+  );
+}
+
+function BotDeleteSection({
+  bot,
+  onDeleted,
+}: {
+  readonly bot: BotCard;
+  readonly onDeleted: () => void;
+}) {
+  const gt = useGT();
+  const canWrite = useEnvironmentScope(usePrimaryEnvironmentId(), AuthSettingsWriteScope);
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const confirmDelete = async () => {
+    if (!canWrite || pending) return;
+    setPending(true);
+    setFailed(false);
+    const deleted = await archiveBot(bot.handle);
+    if (deleted) {
+      onDeleted();
+      return;
+    }
+    setPending(false);
+    setFailed(true);
+  };
+
+  return (
+    <SettingsSection title={gt("Delete bot")} hideTitle>
+      <SettingsRow
+        title={gt("Delete bot")}
+        description={gt("This removes the bot from your list. Its chats and memory are kept.")}
+        control={
+          <>
+            <Button
+              size="sm"
+              variant="destructive-outline"
+              disabled={!canWrite}
+              onClick={() => setOpen(true)}
+            >
+              {gt("Delete bot")}
+            </Button>
+            <AlertDialog
+              open={open}
+              onOpenChange={(next) => {
+                if (pending) return;
+                setFailed(false);
+                setOpen(next);
+              }}
+            >
+              <AlertDialogPopup>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{gt("Delete {name}?", { name: bot.name })}</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {gt("This removes the bot from your list. Its chats and memory are kept.")}
+                  </AlertDialogDescription>
+                  {failed ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {gt("Could not delete bot")}
+                    </p>
+                  ) : null}
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogClose render={<Button variant="outline" disabled={pending} />}>
+                    {gt("Cancel")}
+                  </AlertDialogClose>
+                  <Button
+                    variant="destructive"
+                    disabled={!canWrite || pending}
+                    onClick={() => void confirmDelete()}
+                  >
+                    {gt("Delete bot")}
+                  </Button>
+                </AlertDialogFooter>
+              </AlertDialogPopup>
+            </AlertDialog>
+          </>
+        }
+      />
     </SettingsSection>
   );
 }

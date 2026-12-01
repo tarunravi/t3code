@@ -177,6 +177,12 @@ describe("existing bots and settings", () => {
                 Ref.get(threads).pipe(
                   Effect.map((rows) => rows.find((row) => row.botId === botId)?.id ?? null),
                 ),
+              listManagedBotThreadIds: (botId) =>
+                Ref.get(threads).pipe(
+                  Effect.map((rows) =>
+                    rows.filter((row) => row.botId === botId).map((row) => row.id),
+                  ),
+                ),
               findThread: (id) =>
                 Ref.get(threads).pipe(
                   Effect.map((rows) => {
@@ -187,6 +193,7 @@ describe("existing bots and settings", () => {
                           id,
                           managedByBotId: row.botId,
                           deletedAt: null,
+                          archivedAt: null,
                         } as OrchestrationV2AppThread);
                   }),
                 ),
@@ -254,6 +261,14 @@ describe("existing bots and settings", () => {
           assert.isTrue(extra.startsWith(`bot-thread:${kai.id}:`));
           const kaiThreads = (yield* Ref.get(threads)).filter((row) => row.botId === kai.id);
           assert.strictEqual(kaiThreads.length, 2);
+
+          yield* BotRuntime.updateBotSettings(kai, { preferredModel: opus }).pipe(
+            Effect.provide(deps),
+          );
+          assert.deepStrictEqual((yield* Ref.get(switched)).slice(1), [
+            { threadId: ThreadId.make(`bot-main:${kai.id}`), model: opus.model },
+            { threadId: extra, model: opus.model },
+          ]);
         }),
     );
   });
@@ -300,6 +315,7 @@ describe("seeded model migration", () => {
     Layer.mock(Orchestrator.OrchestratorV2)({
       dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] }),
       findManagedBotThreadId: () => Effect.succeed(null),
+      listManagedBotThreadIds: () => Effect.succeed([]),
       findThread: () => Effect.succeed(null),
     }),
     Layer.mock(ProjectService.ProjectService)({

@@ -5897,5 +5897,15 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Wywołania narzędzi na czacie",
   "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
-  "e35accc6b423474a": "Baza danych użycia"
+  "e35accc6b423474a": "Baza danych użycia",
+  "8997e48e2fa8906e": "Ustawienia bota",
+  "38082c59d52e7871": "Ten bot nie jest już dostępny.",
+  "79a5b1f0ec629453": "Używa modelu domyślnego ({model})",
+  "cad6027359168433": "Używa modelu domyślnego",
+  "683cad535f8f0912": "Nie udało się zapisać modelu bota",
+  "0a629403bf90c225": "Nie udało się usunąć bota",
+  "6987b61406638446": "Ustawienia bota {name}",
+  "842a1afab63d2b57": "Usuń bota",
+  "a6caa48b22f6f702": "Usunąć bota {name}?",
+  "7e649d48dcab681a": "Bot zniknie z Twojej listy. Jego czaty i pamięć zostaną zachowane."
 }

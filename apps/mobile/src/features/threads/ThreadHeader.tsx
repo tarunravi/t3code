@@ -17,6 +17,7 @@ import {
 export function ThreadHeader(props: {
   readonly title: string;
   readonly subtitle: string;
+  readonly botSettings?: AppBarAction;
   readonly gitControls: ThreadGitControlsProps;
   readonly onReturnToThread?: () => void;
   readonly draft?: boolean;
@@ -44,6 +45,7 @@ export function ThreadHeader(props: {
         },
       ]
     : [];
+  if (props.botSettings) actions.unshift(props.botSettings);
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
   return (

@@ -64,6 +64,20 @@ describe("resolveComposerMenuSelection", () => {
 });
 
 describe("mobile slash commands", () => {
+  it("hides both model commands when the composer cannot change the model", () => {
+    const input = {
+      query: "model",
+      atMessageStart: true,
+      hasThread: true,
+      selectedProviderStatus: {
+        driver: ProviderDriverKind.make("codex"),
+        slashCommands: [{ name: "model", description: "Pick a model" }],
+      },
+    };
+    expect(buildComposerSlashCommandItems(input).map((item) => item.id)).toContain("cmd:model");
+    expect(buildComposerSlashCommandItems({ ...input, offersModelPicker: false })).toEqual([]);
+  });
+
   it("keeps a provider's native /plan", () => {
     const items = buildComposerSlashCommandItems({
       query: "pl",

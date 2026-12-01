@@ -218,6 +218,7 @@ import {
   ThreadComposer,
   type ThreadComposerProps,
 } from "./ThreadComposer";
+import { isBotManagedThread } from "../bots/botPresentation";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
@@ -539,12 +540,13 @@ function ThreadDetailBody(
   });
   const composerError = useAtomValue(threadComposerErrorsAtom)[selectedThreadKey]?.message ?? null;
   const preferences = useAtomValue(mobilePreferencesAtom);
+  const botChat = isBotManagedThread(props.selectedThread);
   const toolCallVisibility = AsyncResult.isSuccess(preferences)
     ? (preferences.value.toolCallVisibility ?? "showAll")
     : "showAll";
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
-  const agentsSegment = resolveSubagentPillSegment(turnSubagents, messages);
+  const agentsSegment = botChat ? null : resolveSubagentPillSegment(turnSubagents, messages);
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
@@ -846,7 +848,9 @@ function ThreadDetailBody(
       },
     };
   })();
-  const statusLines = [backgroundLine, lifecycleLine].filter((line) => line !== null);
+  const statusLines = [botChat ? null : backgroundLine, lifecycleLine].filter(
+    (line) => line !== null,
+  );
   const floatingStatus = ((): FloatingWorkingStatus | null => {
     const connectionStatus = connectionFloatingStatus(
       {
@@ -915,6 +919,7 @@ function ThreadDetailBody(
         },
       };
     }
+    if (botChat) return null;
     if (props.selectedThread.goal !== null && contentPresentationKind === "ready") {
       const goal = presentProviderGoal(props.selectedThread.goal, false, messages);
       const goalDriver = props.serverConfig?.providers.find(
@@ -1573,13 +1578,14 @@ function ThreadDetailBody(
             <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
               <ColumnWidth width={columnWidth}>
                 <ThreadFeed
-                  toolCallVisibility={toolCallVisibility}
+                  botChat={botChat}
+                  toolCallVisibility={botChat ? "zen" : toolCallVisibility}
                   environmentId={props.environmentId}
                   threadId={props.selectedThread.id}
                   detailRef={props.selectedThreadDetailRef}
                   workspaceRoot={props.threadCwd}
                   feed={props.selectedThreadFeed}
-                  pendingHandoff={props.pendingHandoff}
+                  pendingHandoff={botChat ? null : props.pendingHandoff}
                   statusLines={statusLines}
                   worktreeSetup={props.worktreeSetup}
                   preparingWorktree={

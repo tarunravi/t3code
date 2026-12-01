@@ -5895,5 +5895,15 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool-Aufrufe im Chat",
   "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "e35accc6b423474a": "Nutzungsdatenbank"
+  "e35accc6b423474a": "Nutzungsdatenbank",
+  "8997e48e2fa8906e": "Bot-Einstellungen",
+  "38082c59d52e7871": "Dieser Bot ist nicht mehr verfügbar.",
+  "79a5b1f0ec629453": "Verwendet Standard ({model})",
+  "cad6027359168433": "Verwendet Standard",
+  "683cad535f8f0912": "Das Bot-Modell konnte nicht gespeichert werden",
+  "0a629403bf90c225": "Bot konnte nicht gelöscht werden",
+  "6987b61406638446": "Einstellungen für {name}",
+  "842a1afab63d2b57": "Bot löschen",
+  "a6caa48b22f6f702": "{name} löschen?",
+  "7e649d48dcab681a": "Dadurch wird der Bot aus deiner Liste entfernt. Seine Chats und sein Speicher bleiben erhalten."
 }

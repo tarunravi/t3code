@@ -11,6 +11,7 @@ import {
   type EnvironmentRequestInvalidError,
   type EnvironmentResourceNotFoundError,
   type EnvironmentScopeRequiredError,
+  ProviderInstanceId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -124,6 +125,9 @@ export const makeEnvironmentHttpApiClient = (httpBaseUrl: string) =>
     baseUrl: remoteApiBaseUrl(httpBaseUrl),
   });
 
+const BotModelRef = Schema.Struct({ instanceId: ProviderInstanceId, model: TrimmedNonEmptyString });
+const BotHandleParams = Schema.Struct({ handle: TrimmedNonEmptyString });
+
 export const EnvironmentBotSummary = Schema.Struct({
   id: BotId,
   handle: TrimmedNonEmptyString,
@@ -132,6 +136,8 @@ export const EnvironmentBotSummary = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
   shape: Schema.optional(Schema.NullOr(Schema.String)),
   color: Schema.optional(Schema.NullOr(Schema.String)),
+  preferredModel: Schema.optionalKey(Schema.NullOr(BotModelRef)),
+  defaultModel: Schema.optionalKey(BotModelRef),
 });
 export type EnvironmentBotSummary = typeof EnvironmentBotSummary.Type;
 
@@ -151,8 +157,23 @@ const EnvironmentBotsHttpApi = HttpApiGroup.make("bots")
   .add(
     HttpApiEndpoint.post("createThread", "/api/bots/:handle/threads", {
       headers: botAuthHeaders,
-      params: Schema.Struct({ handle: TrimmedNonEmptyString }),
+      params: BotHandleParams,
       success: Schema.Struct({ threadId: ThreadId }).pipe(HttpApiSchema.status(201)),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("updateSettings", "/api/bots/:handle", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      payload: Schema.Struct({ preferredModel: Schema.NullOr(BotModelRef) }),
+      success: Schema.Struct({ bot: EnvironmentBotSummary }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("archive", "/api/bots/:handle", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      success: HttpApiSchema.NoContent,
     }),
   );
 

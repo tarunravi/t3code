@@ -49,7 +49,8 @@ import { clearPendingThreadCreationOutcome } from "../../state/pending-thread-cr
 import { recoverFailedThreadDraft } from "../../state/recover-failed-thread-draft";
 import { useEnvironmentQuery } from "../../state/query";
 import { botListAtom } from "../../state/bots";
-import { botForThread } from "../bots/botPresentation";
+import type { BotSettingsParams } from "../bots/BotSettingsRouteScreen";
+import { botForThread, isBotManagedThread } from "../bots/botPresentation";
 import { dismissGitActionResult, useGitActionProgress } from "../../state/use-vcs-action-state";
 import { vcsEnvironment } from "../../state/vcs";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -381,9 +382,7 @@ function ThreadRouteContent(
     selectedEnvironmentConnection,
   } = useThreadSelection();
   const botRoster = useEnvironmentQuery(
-    selectedThread !== null &&
-      (selectedThread.source.managedByBotId !== undefined ||
-        selectedThread.id.startsWith("bot-main:"))
+    selectedThread !== null && isBotManagedThread(selectedThread)
       ? botListAtom(selectedThread.environmentId)
       : null,
   );
@@ -1078,6 +1077,21 @@ function ThreadRouteContent(
                     ? selectedThread.title
                     : (selectedEnvironmentConnection?.environmentLabel ?? ""))
               }
+              {...(bot === undefined
+                ? {}
+                : {
+                    botSettings: {
+                      accessibilityLabel: gt("{name} settings", { name: bot.name }),
+                      icon: "gearshape",
+                      onPress: () =>
+                        navigation.dispatch(
+                          StackActions.push("BotSettings", {
+                            environmentId: selectedThread.environmentId,
+                            handle: bot.handle,
+                          } satisfies BotSettingsParams),
+                        ),
+                    },
+                  })}
               gitControls={threadGitControlProps}
               hasThreadCwd={selectedThreadCwd !== null}
               inspectorMode={inspectorMode}

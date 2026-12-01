@@ -1469,8 +1469,9 @@ describe("buildThreadFeed", () => {
     const running = { runId, status: "running" as const, startedAt: at(1), completedAt: null };
     const rows = (
       items: ReadonlyArray<OrchestrationV2TurnItem>,
-      toolCallVisibility: "hideSuccessful" | "hideAll" | "zen",
+      toolCallVisibility: "showAll" | "hideSuccessful" | "hideAll" | "zen",
       latestRun: ThreadFeedLatestRun | null = null,
+      botChat = false,
     ) =>
       deriveThreadFeedPresentation(
         buildThreadFeed(items.map((item, index) => projected(item, index))),
@@ -1480,7 +1481,7 @@ describe("buildThreadFeed", () => {
         latestRun ? at(1) : null,
         false,
         undefined,
-        { toolCallVisibility, revealedMessageId: null },
+        { toolCallVisibility, revealedMessageId: null, botChat },
       ).map((row) =>
         row.type === "activity-group"
           ? row.activities.map((activity) => activity.projectedItem.item.id).join("+")
@@ -1495,6 +1496,8 @@ describe("buildThreadFeed", () => {
     expect(rows(turn, "hideSuccessful")).toEqual(["user", "fold", "step", "failed", "final"]);
     expect(rows(turn, "hideAll")).toEqual(["user", "fold", "step", "final"]);
     expect(rows(turn, "zen")).toEqual(["user", "final"]);
+    expect(rows([user, step, passed], "showAll", running, true)).toEqual(["user", "thinking:"]);
+    expect(rows(turn, "showAll", null, true)).toEqual(["user", "final"]);
     const [steer, answer] = [say("steer", 2, true, true), say("answer", 3)];
     expect(rows([user, steer, answer, final], "zen")).toEqual(["user", "steer", "answer", "final"]);
     const commentary = { ...step, phase: "commentary" as const };

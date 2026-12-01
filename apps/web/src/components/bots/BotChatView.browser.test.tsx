@@ -393,9 +393,20 @@ it("Character Mode puts the character in the middle with the chat and composer i
     Math.abs(pillBox.left + pillBox.width / 2 - (headerBox.left + headerBox.width / 2)),
   ).toBeLessThan(2);
   await pill.click();
-  const settings = document.querySelector("[data-bot-header-settings]");
   await expect.element(page.getByRole("button", { name: "All bot settings" })).toBeVisible();
-  expect(settings?.textContent).toContain("Character Mode");
+  const settings = document.querySelector<HTMLElement>("[data-bot-header-settings]")!;
+  expect(settings.textContent).toContain("Character Mode");
+  await expect.poll(() => settings.getBoundingClientRect().width).toBeCloseTo(384, 0);
+  const settingsBox = settings.getBoundingClientRect();
+  expect(
+    Math.abs((settingsBox.left + settingsBox.right) / 2 - (pillBox.left + pillBox.right) / 2),
+  ).toBeLessThan(2);
+  const viewport = settings.querySelector<HTMLElement>('[data-slot="popover-viewport"]')!;
+  expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.clientWidth + 1);
+  await page.viewport(360, 720);
+  await expect.poll(() => settings.getBoundingClientRect().width).toBeCloseTo(328, 0);
+  expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.clientWidth + 1);
+  await page.viewport(1728, 994);
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect.poll(() => document.querySelector("[data-bot-header-settings]")).toBeNull();
 

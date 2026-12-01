@@ -112,6 +112,7 @@ export function buildComposerSlashCommandItems(
     readonly hasThread: boolean;
     readonly hasCompactableConversation?: boolean;
     readonly offersUsageLimits?: boolean;
+    readonly offersModelPicker?: boolean;
     /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersSideChat?: boolean;
@@ -120,17 +121,18 @@ export function buildComposerSlashCommandItems(
   resolve: MessageResolver = m,
 ): ComposerCommandItem[] {
   const query = input.query.toLowerCase();
-  const items: ComposerCommandItem[] = "model".includes(query)
-    ? [
-        {
-          id: "cmd:model",
-          type: "slash-command",
-          command: "model",
-          label: "/model",
-          description: resolve(msg("Switch model")),
-        },
-      ]
-    : [];
+  const items: ComposerCommandItem[] =
+    input.offersModelPicker !== false && "model".includes(query)
+      ? [
+          {
+            id: "cmd:model",
+            type: "slash-command",
+            command: "model",
+            label: "/model",
+            description: resolve(msg("Switch model")),
+          },
+        ]
+      : [];
 
   // Providers expand commands only at the start of a message. T3 commands
   // change local state and do not have this restriction, except `/clear`.
@@ -161,6 +163,7 @@ export function buildComposerSlashCommandItems(
   }
   for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
     if (!command.name.toLowerCase().includes(query)) continue;
+    if (command.name.toLowerCase() === "model" && input.offersModelPicker === false) continue;
     if (command.name === "clear" && input.offersFreshSession) continue;
     if (command.name === "compact" && !input.hasCompactableConversation) continue;
     if (command.name === USAGE_LIMITS_COMMAND.name && input.offersUsageLimits && !input.hasThread) {
@@ -293,7 +296,7 @@ export function useComposerCommandMenu({
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onUsageLimits?: () => void;
   /** `/model` opens this picker instead of inserting text. */
-  readonly onOpenModelPicker: () => void;
+  readonly onOpenModelPicker?: (() => void) | undefined;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
   readonly modelProviders?: ReadonlyArray<ServerProvider>;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
@@ -407,6 +410,7 @@ export function useComposerCommandMenu({
           hasCompactableConversation,
           offersUsageLimits,
           offersFreshSession: onFreshSession !== undefined,
+          offersModelPicker: onOpenModelPicker !== undefined,
           offersSideChat,
           selectedProviderStatus: selectedProviderStatus
             ? {
@@ -673,7 +677,7 @@ export function useComposerCommandMenu({
       action();
     };
     if (item.type === "slash-command" && item.command === "model") {
-      clearTriggerThen(onOpenModelPicker);
+      if (onOpenModelPicker) clearTriggerThen(onOpenModelPicker);
       return;
     }
     if (item.type === "slash-command" && item.command === "clear" && onFreshSession) {

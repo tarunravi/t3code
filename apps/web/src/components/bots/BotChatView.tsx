@@ -92,16 +92,10 @@ export function BotChatHeader(props: {
           </span>
         ) : null}
       </PopoverTrigger>
-      <PopoverPopup
-        side="bottom"
-        align="center"
-        padding="none"
-        className="w-[min(24rem,calc(100vw-2rem))]"
-        data-bot-header-settings
-      >
+      <PopoverPopup side="bottom" align="center" padding="none" width="lg" data-bot-header-settings>
         {/* Solid, not the menu glass: the form sits over the character, which smeared through it. */}
-        <div className="bg-popover">
-          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+        <div className="min-w-0 bg-popover">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
             <BotMascot shape={bot.shape} color={bot.color} size={20} />
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{bot.name}</span>
             <Button
@@ -117,9 +111,7 @@ export function BotChatHeader(props: {
               <ChevronRightIcon aria-hidden />
             </Button>
           </div>
-          <div className="max-h-[min(32rem,70vh)] overflow-y-auto">
-            <BotSettingsForm bot={bot} onDone={() => setOpen(false)} />
-          </div>
+          <BotSettingsForm bot={bot} onDone={() => setOpen(false)} />
         </div>
       </PopoverPopup>
     </Popover>

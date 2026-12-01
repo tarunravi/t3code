@@ -157,10 +157,10 @@ const handle = Effect.gen(function* () {
 });
 
 /**
- * `PATCH /api/bots/<handle>` with any of `preferredModel`, `dailyTokenCap`,
- * `modelPath`, `voice`, `shape` and `color` (null clears), or `main: true`. Needs the settings write scope.
+ * `PATCH /api/bots/<handle>` changes settings. `DELETE` archives the bot.
+ * Both require the settings write scope.
  */
-const patchSettings = Effect.gen(function* () {
+const botSettings = Effect.fn("BotHttp.botSettings")(function* (method: "PATCH" | "DELETE") {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
@@ -173,6 +173,11 @@ const patchSettings = Effect.gen(function* () {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
   const store = yield* BotStore.BotStore;
+  if (method === "DELETE") {
+    return (yield* store.archive(route.handle))
+      ? HttpServerResponse.empty({ status: 204, headers: NO_STORE })
+      : HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  }
   const bot = yield* store.getByHandle(route.handle);
   if (bot === null) return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   const body = yield* request.json.pipe(Effect.orElseSucceed(() => undefined));
@@ -360,7 +365,8 @@ const createThread = Effect.gen(function* () {
 export const layer = Layer.mergeAll(
   HttpRouter.add("GET", "/api/bots", handle),
   HttpRouter.add("GET", "/api/bots/*", handle),
-  HttpRouter.add("PATCH", "/api/bots/*", patchSettings),
+  HttpRouter.add("PATCH", "/api/bots/*", botSettings("PATCH")),
+  HttpRouter.add("DELETE", "/api/bots/*", botSettings("DELETE")),
   HttpRouter.add("POST", "/api/bots", createBot),
   HttpRouter.add("POST", "/api/bots/*", createThread),
 );

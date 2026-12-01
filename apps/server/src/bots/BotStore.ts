@@ -161,6 +161,7 @@ export class BotStore extends Context.Service<
     readonly getByHandle: (handle: string) => Effect.Effect<StoredBot | null, BotStoreError>;
     readonly list: () => Effect.Effect<ReadonlyArray<StoredBot>, BotStoreError>;
     readonly findByThread: (threadId: string) => Effect.Effect<StoredBot | null, BotStoreError>;
+    readonly archive: (handle: string) => Effect.Effect<boolean, BotStoreError>;
     readonly update: (
       id: BotId,
       patch: Partial<
@@ -169,7 +170,6 @@ export class BotStore extends Context.Service<
           | "mainThreadId"
           | "projectId"
           | "characterState"
-          | "archivedAt"
           | "preferredModel"
           | "dailyTokenCap"
           | "modelPath"
@@ -319,40 +319,57 @@ const make = Effect.gen(function* () {
     return bots.find((bot) => bot.mainThreadId === threadId) ?? null;
   });
 
-  const update = Effect.fn("BotStore.update")(function* (
-    id: BotId,
-    patch: Partial<
-      Pick<
-        StoredBot,
-        | "mainThreadId"
-        | "projectId"
-        | "characterState"
-        | "archivedAt"
-        | "preferredModel"
-        | "dailyTokenCap"
-        | "modelPath"
-        | "main"
-        | "voice"
-        | "shape"
-        | "color"
-        | "characterMode"
-        | "pet"
-      >
-    >,
-  ) {
-    const current = yield* get(id);
-    if (current === null) return null;
-    const now = yield* nowIso();
-    const next: StoredBot = { ...current, ...patch, updatedAt: now };
-    yield* sql`
+  const write = Effect.fn("BotStore.write")(
+    function* (next: StoredBot) {
+      yield* sql`
         UPDATE bots
-        SET payload_json = ${yield* encodeBot(next).pipe(Effect.mapError(fail("update a bot")))},
-            updated_at = ${now},
+        SET payload_json = ${yield* encodeBot(next)},
+            updated_at = ${next.updatedAt},
             archived_at = ${next.archivedAt}
-        WHERE id = ${id}
-      `.pipe(Effect.mapError(fail("update a bot")));
-    return next;
-  });
+        WHERE id = ${next.id}
+      `;
+    },
+    Effect.mapError(fail("update a bot")),
+  );
+
+  const update = Effect.fn("BotStore.update")(
+    function* (id: BotId, patch: Parameters<BotStore["Service"]["update"]>[1]) {
+      const current = yield* get(id);
+      if (current === null || current.archivedAt !== null) return null;
+      const now = yield* nowIso();
+      if (patch.main === true) {
+        for (const other of yield* list()) {
+          if (other.id !== id && other.main) {
+            yield* write({ ...other, main: false, updatedAt: now });
+          }
+        }
+      }
+      const next = { ...current, ...patch, updatedAt: now };
+      yield* write(next);
+      return next;
+    },
+    sql.withTransaction,
+    Effect.catchTags({ SqlError: (cause) => Effect.fail(fail("update a bot")(cause)) }),
+  );
+
+  const archive = Effect.fn("BotStore.archive")(
+    function* (handle: string) {
+      const bot = yield* getByHandle(handle);
+      if (bot === null) return false;
+      const now = yield* nowIso();
+      yield* write({ ...bot, main: false, archivedAt: now, updatedAt: now });
+      if (bot.main) {
+        const remaining = yield* list();
+        const next = remaining[0];
+        if (next !== undefined && !remaining.some((entry) => entry.main)) {
+          yield* write({ ...next, main: true, updatedAt: now });
+        }
+      }
+      return true;
+    },
+    sql.withTransaction,
+    Effect.catchTags({ SqlError: (cause) => Effect.fail(fail("archive a bot")(cause)) }),
+  );
 
   const readCursor = Effect.fn("BotStore.readCursor")(function* (key: string) {
     const rows = yield* sql<{ readonly last_sequence: number }>`
@@ -551,6 +568,7 @@ const make = Effect.gen(function* () {
     getByHandle,
     list,
     findByThread,
+    archive,
     update,
     handleTaken,
     readCursor,

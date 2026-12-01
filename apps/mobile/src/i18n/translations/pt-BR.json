@@ -5889,5 +5889,15 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
   "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "e35accc6b423474a": "Banco de dados de uso"
+  "e35accc6b423474a": "Banco de dados de uso",
+  "8997e48e2fa8906e": "Configurações do bot",
+  "38082c59d52e7871": "Este bot não está mais disponível.",
+  "79a5b1f0ec629453": "Usa o modelo padrão ({model})",
+  "cad6027359168433": "Usa o modelo padrão",
+  "683cad535f8f0912": "Não foi possível salvar o modelo do bot",
+  "0a629403bf90c225": "Não foi possível excluir o bot",
+  "6987b61406638446": "Configurações de {name}",
+  "842a1afab63d2b57": "Excluir bot",
+  "a6caa48b22f6f702": "Excluir {name}?",
+  "7e649d48dcab681a": "O bot será removido da sua lista. As conversas e a memória dele serão mantidas."
 }

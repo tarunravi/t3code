@@ -5895,5 +5895,15 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Verktygsanrop i chatten",
   "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "e35accc6b423474a": "Användningsdatabas"
+  "e35accc6b423474a": "Användningsdatabas",
+  "8997e48e2fa8906e": "Botinställningar",
+  "38082c59d52e7871": "Den här boten är inte längre tillgänglig.",
+  "79a5b1f0ec629453": "Använder standardmodellen ({model})",
+  "cad6027359168433": "Använder standardmodellen",
+  "683cad535f8f0912": "Det gick inte att spara botens modell",
+  "0a629403bf90c225": "Det gick inte att ta bort boten",
+  "6987b61406638446": "Inställningar för {name}",
+  "842a1afab63d2b57": "Ta bort bot",
+  "a6caa48b22f6f702": "Ta bort {name}?",
+  "7e649d48dcab681a": "Boten försvinner från din lista. Dess chattar och minne sparas."
 }

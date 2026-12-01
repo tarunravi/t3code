@@ -1571,6 +1571,7 @@ function presentationRestart(
     previous.runlessWorkActive !== runlessWorkActive ||
     previous.display.toolCallVisibility !== display.toolCallVisibility ||
     previous.display.revealedMessageId !== display.revealedMessageId ||
+    previous.display.botChat !== display.botChat ||
     !setsEqual(previous.expandedRunIds, expandedRunIds) ||
     !setsEqual(previous.expandedWorkGroupIds, expandedWorkGroupIds)
   ) {
@@ -1595,11 +1596,27 @@ function presentationRestart(
 
 const visibleActivityGroups = new WeakMap<
   ThreadFeedActivityGroup,
-  { readonly visibility: ToolCallVisibility; readonly group: ThreadFeedActivityGroup | null }
+  {
+    readonly visibility: ToolCallVisibility;
+    readonly botChat: boolean;
+    readonly group: ThreadFeedActivityGroup | null;
+  }
 >();
 
-function zenKeepsActivity(activity: ThreadFeedActivity): boolean {
+function zenKeepsActivity(activity: ThreadFeedActivity, botChat: boolean): boolean {
   const item = activity.projectedItem.item;
+  if (botChat) {
+    switch (item.type) {
+      case "compaction":
+      case "handoff":
+      case "fork":
+      case "thread_created":
+      case "proposed_plan":
+        return false;
+      case "system_notice":
+        return item.level === "warning" || item.level === "error" || item.mcpSignIn !== undefined;
+    }
+  }
   return (
     activity.prominent ||
     activity.workEntry.questionAnswer !== undefined ||
@@ -1613,12 +1630,13 @@ function zenKeepsActivity(activity: ThreadFeedActivity): boolean {
 function activityGroupForVisibility(
   entry: ThreadFeedActivityGroup,
   visibility: ToolCallVisibility,
+  botChat: boolean,
 ): ThreadFeedActivityGroup | null {
   const cached = visibleActivityGroups.get(entry);
-  if (cached?.visibility === visibility) return cached.group;
+  if (cached?.visibility === visibility && cached.botChat === botChat) return cached.group;
   const activities = entry.activities.filter((activity) =>
     visibility === "zen"
-      ? zenKeepsActivity(activity)
+      ? zenKeepsActivity(activity, botChat)
       : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility),
   );
   const group =
@@ -1627,7 +1645,7 @@ function activityGroupForVisibility(
       : activities.length === entry.activities.length
         ? entry
         : { ...entry, activities };
-  visibleActivityGroups.set(entry, { visibility, group });
+  visibleActivityGroups.set(entry, { visibility, botChat, group });
   return group;
 }
 
@@ -1721,6 +1739,7 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): string | null 
 }
 
 export interface ThreadFeedDisplay {
+  readonly botChat?: boolean;
   readonly toolCallVisibility: ToolCallVisibility;
   readonly revealedMessageId: MessageId | null;
 }
@@ -1774,7 +1793,8 @@ export function deriveThreadFeedPresentation(
     >
   > = [];
   const retainedFeedIndices: number[] = [];
-  const { toolCallVisibility, revealedMessageId } = display;
+  const { botChat = false, revealedMessageId } = display;
+  const toolCallVisibility = botChat ? "zen" : display.toolCallVisibility;
   const isWorking = activeWorkStartedAt !== null && latestRun?.status !== "preparing";
   const activeRunId = unsettledRunId(latestRun);
   const zen = toolCallVisibility === "zen";
@@ -1797,7 +1817,7 @@ export function deriveThreadFeedPresentation(
       lastEntryByRun.set(runId, index);
     }
     if (entry.type === "activity-group" && toolCallVisibility !== "showAll") {
-      const shown = activityGroupForVisibility(entry, toolCallVisibility);
+      const shown = activityGroupForVisibility(entry, toolCallVisibility, botChat);
       if (shown === null) continue;
       entry = shown;
     } else if (
@@ -1993,20 +2013,23 @@ export function deriveThreadFeedPresentation(
           row.activities[0]?.projectedItem.item.status === "running"),
     )
   ) {
-    const waitingOn = activeRunId === null ? 0 : runningSubagentsAtRunTail(feed, activeRunId);
+    const waitingOn =
+      botChat || activeRunId === null ? 0 : runningSubagentsAtRunTail(feed, activeRunId);
     result.push(
       thinkingRow(
         activeWorkStartedAt,
         activeRunId,
         waitingOn > 0
           ? waitingOnSubagentsLabel(waitingOn, resolve)
-          : zen
+          : zen && !botChat
             ? liveAnswerPreview(feed)
             : null,
-        latestRun?.providerStartingLabelMsg === undefined
-          ? latestRun?.providerStartingLabel
-          : resolve(latestRun.providerStartingLabelMsg),
-        latestRun?.providerStarting?.driver,
+        botChat
+          ? undefined
+          : latestRun?.providerStartingLabelMsg === undefined
+            ? latestRun?.providerStartingLabel
+            : resolve(latestRun.providerStartingLabelMsg),
+        botChat ? undefined : latestRun?.providerStarting?.driver,
       ),
     );
   }

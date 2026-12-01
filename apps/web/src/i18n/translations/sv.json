@@ -13440,5 +13440,10 @@
   "e688a0899a818828": "Inaktivera kontot {account}",
   "166d7a284e3146ab": "Aktivera kontot {account}",
   "e35accc6b423474a": "Användningsdatabas",
-  "6307c6d924f53375": "Läser Devins lokala användningsdatabas."
+  "6307c6d924f53375": "Läser Devins lokala användningsdatabas.",
+  "0a629403bf90c225": "Det gick inte att ta bort boten",
+  "842a1afab63d2b57": "Ta bort bot",
+  "a6caa48b22f6f702": "Ta bort {name}?",
+  "7e649d48dcab681a": "Boten försvinner från din lista. Dess chattar och minne sparas.",
+  "81a5a5d52c7c97b0": "Primärt konto"
 }

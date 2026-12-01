@@ -13441,5 +13441,10 @@
   "e688a0899a818828": "Disable {account} account",
   "166d7a284e3146ab": "Enable {account} account",
   "e35accc6b423474a": "Usage database",
-  "6307c6d924f53375": "Reads Devin's local usage database."
+  "6307c6d924f53375": "Reads Devin's local usage database.",
+  "0a629403bf90c225": "Could not delete bot",
+  "842a1afab63d2b57": "Delete bot",
+  "a6caa48b22f6f702": "Delete {name}?",
+  "7e649d48dcab681a": "This removes the bot from your list. Its chats and memory are kept.",
+  "81a5a5d52c7c97b0": "Primary account"
 }

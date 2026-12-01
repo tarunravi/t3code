@@ -5889,5 +5889,15 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Appels d’outils dans la discussion",
   "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "e35accc6b423474a": "Base de données d’utilisation"
+  "e35accc6b423474a": "Base de données d’utilisation",
+  "8997e48e2fa8906e": "Paramètres du bot",
+  "38082c59d52e7871": "Ce bot n’est plus disponible.",
+  "79a5b1f0ec629453": "Utilise le modèle par défaut ({model})",
+  "cad6027359168433": "Utilise le modèle par défaut",
+  "683cad535f8f0912": "Impossible d’enregistrer le modèle du bot",
+  "0a629403bf90c225": "Impossible de supprimer le bot",
+  "6987b61406638446": "Paramètres de {name}",
+  "842a1afab63d2b57": "Supprimer le bot",
+  "a6caa48b22f6f702": "Supprimer {name} ?",
+  "7e649d48dcab681a": "Le bot sera retiré de votre liste. Ses chats et sa mémoire seront conservés."
 }

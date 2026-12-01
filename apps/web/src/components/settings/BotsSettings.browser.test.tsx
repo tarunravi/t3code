@@ -33,6 +33,7 @@ const provider = (instanceId: string, models: ReadonlyArray<{ slug: string; name
 const mocks = vi.hoisted(() => ({
   saved: [] as Array<unknown>,
   botSaves: [] as Array<[string, unknown]>,
+  archived: new Set<string>(),
   settings: { current: null as unknown },
 }));
 
@@ -45,6 +46,11 @@ vi.mock("~/state/server", async (importOriginal) => ({
     ]),
     provider("claudeAgent", [{ slug: "claude-opus-4-6", name: "Claude Opus 4.6" }]),
   ]),
+}));
+
+vi.mock("~/state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/session")>()),
+  useEnvironmentScope: () => true,
 }));
 
 vi.mock("~/state/environments", async (importOriginal) => ({
@@ -100,7 +106,11 @@ const bots: BotCard[] = [
 
 vi.mock("../bots/botRegistry", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../bots/botRegistry")>()),
-  useBotRegistry: () => bots,
+  useBotRegistry: () => bots.filter((bot) => !mocks.archived.has(bot.handle)),
+  archiveBot: async (handle: string) => {
+    mocks.archived.add(handle);
+    return true;
+  },
   loadBotRegistry: async () => {},
   saveBotSettings: async (handle: string, input: unknown) => {
     mocks.botSaves.push([handle, input]);
@@ -182,4 +192,25 @@ it("turns on Character Mode for one bot, and hides the desktop pet outside the d
   expect(mocks.botSaves[0]?.[0]).toBe("kai");
   expect(mocks.botSaves[0]?.[1]).toMatchObject({ characterMode: true });
   expect(mocks.botSaves[0]?.[1]).not.toHaveProperty("pet");
+});
+
+it("confirms deleting a bot and shows the remaining roster", async () => {
+  mocks.archived.clear();
+  await using screen = await render(<BotsSettings bot="kai" />, {
+    router: "/settings/bots?bot=kai",
+  });
+  await screen.getByRole("button", { name: "Delete bot" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Delete Kai?" });
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(mocks.archived.size).toBe(0);
+  await screen.getByRole("button", { name: "Delete bot" }).click();
+  await dialog.getByRole("button", { name: "Delete bot" }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.searchStr).toBe(""));
+  expect(mocks.archived.has("kai")).toBe(true);
+  await screen.rerender(<BotsSettings bot="kai" />);
+  await expect.element(screen.getByRole("button", { name: "Lumi settings" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Kai settings" }).query()).toBeNull();
+  mocks.archived.clear();
 });

@@ -78,7 +78,7 @@ export function BotSettingsForm(props: {
   return (
     <form
       className={cn(
-        "flex flex-col",
+        "flex min-w-0 flex-col wrap-anywhere",
         page ? "gap-3 px-3 py-3 text-sm sm:px-4 [&>label]:max-w-md" : "gap-1.5 px-3 pb-3 text-xs",
       )}
       aria-label={gt("{name} settings", { name: bot.name })}
@@ -87,7 +87,7 @@ export function BotSettingsForm(props: {
         void save();
       }}
     >
-      <div className="flex items-start gap-2">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
         <BotMascot shape={shape} color={color} size={32} />
         <BotLookPicker
           shape={shape}
@@ -192,7 +192,7 @@ export function BotSettingsForm(props: {
         </label>
       ) : null}
       {error === null ? null : <p className="text-destructive">{error}</p>}
-      <div className="flex justify-end gap-1 pt-1">
+      <div className="flex flex-wrap justify-end gap-1 pt-1">
         <Button type="button" variant="ghost" size="compact" onClick={props.onDone}>
           {gt("Cancel")}
         </Button>

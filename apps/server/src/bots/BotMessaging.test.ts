@@ -189,7 +189,7 @@ describe("message_bot", () => {
       assert.strictEqual(resolveBot(bots, "kai")?.id, kai.id);
       assert.strictEqual(resolveBot(bots, " @KAI ")?.id, kai.id);
       assert.strictEqual(resolveBot(bots, "Kai")?.id, kai.id);
-      yield* store.update(kai.id, { archivedAt: "2026-11-30T00:00:00.000Z" });
+      yield* store.archive(kai.handle);
       assert.strictEqual(resolveBot(yield* store.list(), "kai"), null);
     }).pipe(Effect.provide(Layer.mergeAll(fakeOrchestration(world), botLayers(":memory:"))));
   });

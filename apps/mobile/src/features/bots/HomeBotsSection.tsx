@@ -109,7 +109,7 @@ function BotRow(props: {
   };
 
   return (
-    <View className={cn("flex-row items-center rounded-xl", props.selected && "bg-subtle")}>
+    <View className={cn("flex-row items-center rounded-xl px-1", props.selected && "bg-subtle")}>
       <Pressable
         accessibilityLabel={bot.main ? gt("{name}, main bot", { name: bot.name }) : bot.name}
         accessibilityHint={props.environmentLabel}
@@ -119,14 +119,14 @@ function BotRow(props: {
           selected: props.selected,
           disabled: bot.threadId === null || pending,
         }}
-        className="min-h-14 flex-1 flex-row items-center gap-3 rounded-xl px-2 active:bg-subtle"
+        className="min-h-16 flex-1 flex-row items-center gap-3 rounded-xl px-2.5 py-2 active:bg-subtle"
         disabled={bot.threadId === null || pending}
         onPress={() => {
           if (bot.threadId !== null) openThread(bot.threadId);
         }}
       >
         <BotMascot bot={bot} />
-        <View className="min-w-0 flex-1">
+        <View className="min-w-0 flex-1 gap-0.5">
           <View className="flex-row items-center gap-1.5">
             <AppText className="shrink font-medium" numberOfLines={1} textRole="body">
               {bot.name}
@@ -166,7 +166,7 @@ function BotRow(props: {
         >
           <SymbolView
             name="plus.bubble"
-            size={24}
+            size={21}
             tintColorClassName={props.connected ? "accent-icon-muted" : "accent-icon-subtle"}
           />
         </Pressable>
@@ -187,10 +187,10 @@ export function HomeBotsSection(props: {
   const gt = useGT();
   const environmentById = new Map(props.environments.map((env) => [env.environmentId, env]));
   return (
-    <View className="gap-1 px-2 pb-3">
+    <View className="gap-1.5 px-3 pt-1 pb-4">
       <AppText
         accessibilityRole="header"
-        className="px-2 py-1 font-semibold text-foreground-muted"
+        className="px-3 py-1.5 font-semibold text-foreground-muted"
         textRole="label"
       >
         {gt("Bots")}

@@ -156,49 +156,58 @@ describe("workspace page preview responses", () => {
 });
 
 describe("browser API CORS", () => {
-  it("accepts protocol negotiation with authenticated browser headers", async () => {
-    const layerRoute = Layer.effectDiscard(
-      Effect.gen(function* () {
-        const router = yield* HttpRouter.HttpRouter;
-        yield* router.add("GET", "/api/environment", HttpServerResponse.empty());
-      }),
-    );
-    const layerApp = Layer.merge(layerRoute, ServerHttp.layerBrowserApiCors).pipe(
-      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "http-cors-test-" })),
-      Layer.provide(NodeServices.layer),
-    );
-    const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
-
-    try {
-      const response = await handler(
-        new Request("https://backend.example/api/environment", {
-          method: "OPTIONS",
-          headers: {
-            origin: "https://app.t3.codes",
-            "access-control-request-method": "GET",
-            "access-control-request-headers": [
-              ORCHESTRATION_PROTOCOL_HEADER,
-              "authorization",
-              "dpop",
-            ].join(", "),
-          },
+  it.each([
+    { method: "GET", path: "/api/environment" },
+    { method: "DELETE", path: "/api/bots/test" },
+  ] as const)(
+    "accepts authenticated browser preflights for $method $path",
+    async ({ method, path }) => {
+      const layerRoute = Layer.effectDiscard(
+        Effect.gen(function* () {
+          const router = yield* HttpRouter.HttpRouter;
+          yield* router.add(method, path, HttpServerResponse.empty());
         }),
       );
-
-      expect(response.status).toBe(204);
-      expect(response.headers.get("access-control-allow-origin")).toBe("*");
-      const allowedHeaders = new Set(
-        (response.headers.get("access-control-allow-headers") ?? "")
-          .split(",")
-          .map((header) => header.trim().toLowerCase()),
+      const layerApp = Layer.merge(layerRoute, ServerHttp.layerBrowserApiCors).pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "http-cors-test-" })),
+        Layer.provide(NodeServices.layer),
       );
-      expect(allowedHeaders.has(ORCHESTRATION_PROTOCOL_HEADER)).toBe(true);
-      expect(allowedHeaders.has("authorization")).toBe(true);
-      expect(allowedHeaders.has("dpop")).toBe(true);
-    } finally {
-      await dispose();
-    }
-  });
+      const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
+
+      try {
+        const response = await handler(
+          new Request(`https://backend.example${path}`, {
+            method: "OPTIONS",
+            headers: {
+              origin: "https://app.t3.codes",
+              "access-control-request-method": method,
+              "access-control-request-headers": [
+                ORCHESTRATION_PROTOCOL_HEADER,
+                "authorization",
+                "dpop",
+              ].join(", "),
+            },
+          }),
+        );
+
+        expect(response.status).toBe(204);
+        expect(response.headers.get("access-control-allow-origin")).toBe("*");
+        expect(response.headers.get("access-control-allow-methods")?.split(/,\s*/)).toContain(
+          "DELETE",
+        );
+        const allowedHeaders = new Set(
+          (response.headers.get("access-control-allow-headers") ?? "")
+            .split(",")
+            .map((header) => header.trim().toLowerCase()),
+        );
+        expect(allowedHeaders.has(ORCHESTRATION_PROTOCOL_HEADER)).toBe(true);
+        expect(allowedHeaders.has("authorization")).toBe(true);
+        expect(allowedHeaders.has("dpop")).toBe(true);
+      } finally {
+        await dispose();
+      }
+    },
+  );
 
   it("allows originless desktop requests in dev mode while still rejecting disallowed browser origins", async () => {
     const layerRoute = Layer.effectDiscard(

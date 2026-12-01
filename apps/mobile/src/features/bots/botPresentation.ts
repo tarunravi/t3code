@@ -5,6 +5,10 @@ type BotThreadIdentity = Pick<EnvironmentThreadShell, "id"> & {
   readonly source: Pick<EnvironmentThreadShell["source"], "managedByBotId">;
 };
 
+export function isBotManagedThread(thread: BotThreadIdentity): boolean {
+  return thread.source.managedByBotId !== undefined || thread.id.startsWith("bot-main:");
+}
+
 export function botForThread(
   bots: ReadonlyArray<EnvironmentBotSummary>,
   thread: BotThreadIdentity | null,

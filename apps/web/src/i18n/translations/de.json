@@ -13433,5 +13433,10 @@
   "e688a0899a818828": "Konto {account} deaktivieren",
   "166d7a284e3146ab": "Konto {account} aktivieren",
   "e35accc6b423474a": "Nutzungsdatenbank",
-  "6307c6d924f53375": "Liest Devins lokale Nutzungsdatenbank."
+  "6307c6d924f53375": "Liest Devins lokale Nutzungsdatenbank.",
+  "0a629403bf90c225": "Bot konnte nicht gelöscht werden",
+  "842a1afab63d2b57": "Bot löschen",
+  "a6caa48b22f6f702": "{name} löschen?",
+  "7e649d48dcab681a": "Dadurch wird der Bot aus deiner Liste entfernt. Seine Chats und sein Speicher bleiben erhalten.",
+  "81a5a5d52c7c97b0": "Primäres Konto"
 }

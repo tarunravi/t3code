@@ -13433,5 +13433,10 @@
   "e688a0899a818828": "Désactiver le compte {account}",
   "166d7a284e3146ab": "Activer le compte {account}",
   "e35accc6b423474a": "Base de données d’utilisation",
-  "6307c6d924f53375": "Lit la base de données locale d’utilisation de Devin."
+  "6307c6d924f53375": "Lit la base de données locale d’utilisation de Devin.",
+  "0a629403bf90c225": "Impossible de supprimer le bot",
+  "842a1afab63d2b57": "Supprimer le bot",
+  "a6caa48b22f6f702": "Supprimer {name} ?",
+  "7e649d48dcab681a": "Le bot sera retiré de votre liste. Ses chats et sa mémoire seront conservés.",
+  "81a5a5d52c7c97b0": "Compte principal"
 }

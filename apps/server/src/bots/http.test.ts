@@ -121,6 +121,7 @@ const serveBots = (
         });
         const body = (await response.json().catch(() => null)) as {
           readonly bot?: PresentedBot;
+          readonly bots?: ReadonlyArray<PresentedBot>;
           readonly error?: string;
         } | null;
         return { status: response.status, body };
@@ -129,6 +130,7 @@ const serveBots = (
 
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 const patch = (body: unknown): RequestInit => ({ method: "PATCH", body: JSON.stringify(body) });
+const remove: RequestInit = { method: "DELETE" };
 
 it.live("creates a bot with a normalised look, its own handle and its thread", () =>
   Effect.gen(function* () {
@@ -182,6 +184,39 @@ it.live("refuses to create a bot without the settings write scope", () =>
   Effect.gen(function* () {
     const request = yield* serveBots([AuthOrchestrationReadScope]);
     assert.strictEqual((yield* request("/api/bots", post({ name: "Nova" }))).status, 401);
+  }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.live("archives a bot and promotes the next active bot by handle", () =>
+  Effect.gen(function* () {
+    const request = yield* serveBots([AuthOrchestrationReadScope, AuthSettingsWriteScope]);
+    for (const name of ["Nova", "Lumi", "Kai", "Zed"]) {
+      assert.strictEqual((yield* request("/api/bots", post({ name }))).status, 201);
+    }
+    assert.strictEqual((yield* request("/api/bots/lumi", patch({ main: true }))).status, 200);
+    assert.strictEqual((yield* request("/api/bots/zed", remove)).status, 204);
+    assert.strictEqual((yield* request("/api/bots/lumi")).body?.bot?.main, true);
+    assert.strictEqual((yield* request("/api/bots/lumi/threads", remove)).status, 404);
+    assert.strictEqual((yield* request("/api/bots/lumi", remove)).status, 204);
+    assert.strictEqual((yield* request("/api/bots/lumi")).status, 404);
+    assert.strictEqual((yield* request("/api/bots/lumi", remove)).status, 404);
+    assert.strictEqual((yield* request("/api/bots/kai")).body?.bot?.main, true);
+    assert.strictEqual((yield* request("/api/bots/nova")).body?.bot?.main, false);
+    assert.strictEqual((yield* request("/api/bots/kai", remove)).status, 204);
+    assert.strictEqual((yield* request("/api/bots/nova")).body?.bot?.main, true);
+    assert.strictEqual((yield* request("/api/bots/nova", remove)).status, 204);
+    assert.deepStrictEqual((yield* request("/api/bots")).body?.bots, []);
+    assert.strictEqual(
+      (yield* request("/api/bots", post({ name: "Lumi" }))).body?.bot?.handle,
+      "lumi-2",
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.live("refuses to archive a bot without the settings write scope", () =>
+  Effect.gen(function* () {
+    const request = yield* serveBots([AuthOrchestrationReadScope]);
+    assert.strictEqual((yield* request("/api/bots/lumi", remove)).status, 401);
   }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
 );
 

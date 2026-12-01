@@ -5897,5 +5897,15 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool calls in chat",
   "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "e35accc6b423474a": "Usage database"
+  "e35accc6b423474a": "Usage database",
+  "8997e48e2fa8906e": "Bot settings",
+  "38082c59d52e7871": "This bot is no longer available.",
+  "79a5b1f0ec629453": "Uses default ({model})",
+  "cad6027359168433": "Uses default",
+  "683cad535f8f0912": "Could not save the bot model",
+  "0a629403bf90c225": "Could not delete bot",
+  "6987b61406638446": "{name} settings",
+  "842a1afab63d2b57": "Delete bot",
+  "a6caa48b22f6f702": "Delete {name}?",
+  "7e649d48dcab681a": "This removes the bot from your list. Its chats and memory are kept."
 }

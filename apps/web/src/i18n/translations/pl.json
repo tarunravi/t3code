@@ -13441,5 +13441,10 @@
   "e688a0899a818828": "Wyłącz konto {account}",
   "166d7a284e3146ab": "Włącz konto {account}",
   "e35accc6b423474a": "Baza danych użycia",
-  "6307c6d924f53375": "Odczytuje lokalną bazę danych użycia Devina."
+  "6307c6d924f53375": "Odczytuje lokalną bazę danych użycia Devina.",
+  "0a629403bf90c225": "Nie udało się usunąć bota",
+  "842a1afab63d2b57": "Usuń bota",
+  "a6caa48b22f6f702": "Usunąć bota {name}?",
+  "7e649d48dcab681a": "Bot zniknie z Twojej listy. Jego czaty i pamięć zostaną zachowane.",
+  "81a5a5d52c7c97b0": "Konto główne"
 }

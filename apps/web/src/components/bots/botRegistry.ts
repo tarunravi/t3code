@@ -56,7 +56,7 @@ export function loadBotRegistry(options?: { readonly refresh?: boolean }): Promi
       cards = body.bots ?? [];
       emit();
     } catch {
-      cards = [];
+      return;
     } finally {
       loading = null;
     }
@@ -99,6 +99,20 @@ export async function saveBotSettings(
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+}
+
+export async function archiveBot(handle: string): Promise<boolean> {
+  const response = await fetchPrimaryEnvironment(
+    resolvePrimaryEnvironmentHttpUrl(`/api/bots/${encodeURIComponent(handle)}`),
+    { method: "DELETE" },
+  ).catch(() => null);
+  if (!response?.ok) return false;
+  await loadBotRegistry({ refresh: true });
+  if (cards.some((bot) => bot.handle === handle)) {
+    cards = cards.filter((bot) => bot.handle !== handle);
+    emit();
+  }
+  return true;
 }
 
 /** `POST /api/bots`. Resolves to the new bot, or an error message. */

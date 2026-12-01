@@ -159,6 +159,13 @@ describe("bot store", () => {
         yield* memory.write(lumi, "MEMORY.md", `${overflow}\n`);
         const tidy = yield* memory.tidy(lumi);
         assert.isTrue(tidy.moved > 0);
+        const threadId = ThreadId.make("lumi-chat");
+        yield* store.update(lumi.id, { mainThreadId: threadId });
+        assert.isTrue(yield* store.archive(lumi.handle));
+        const archived = yield* store.get(lumi.id);
+        assert.ok(archived?.archivedAt);
+        assert.strictEqual(archived?.mainThreadId, threadId);
+        assert.strictEqual(yield* store.update(lumi.id, { characterState: "idle" }), null);
         assert.isTrue((yield* memory.read(lumi, "topics/memory-archive.md"))?.includes("- note"));
       }),
     );

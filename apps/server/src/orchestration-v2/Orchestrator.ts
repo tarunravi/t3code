@@ -585,6 +585,9 @@ export interface OrchestratorV2Shape {
   readonly findManagedBotThreadId: (
     botId: BotId,
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
+  readonly listManagedBotThreadIds: (
+    botId: BotId,
+  ) => Effect.Effect<ReadonlyArray<ThreadId>, OrchestratorV2Error>;
   /** Like the projection read: a missing thread is null. */
   readonly findThread: (
     threadId: ThreadId,
@@ -18397,6 +18400,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     findManagedBotThreadId: Effect.fn("OrchestratorV2.findManagedBotThreadId")(function (botId) {
       return projectionStore
         .findManagedBotThreadId(botId)
+        .pipe(Effect.mapError(shellProjectionError));
+    }),
+    listManagedBotThreadIds: Effect.fn("OrchestratorV2.listManagedBotThreadIds")(function (botId) {
+      return projectionStore
+        .listManagedBotThreadIds(botId)
         .pipe(Effect.mapError(shellProjectionError));
     }),
     findThread: Effect.fn("OrchestratorV2.findThread")(function (threadId) {

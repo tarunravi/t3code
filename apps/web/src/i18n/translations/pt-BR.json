@@ -13433,5 +13433,10 @@
   "e688a0899a818828": "Desativar a conta {account}",
   "166d7a284e3146ab": "Ativar a conta {account}",
   "e35accc6b423474a": "Banco de dados de uso",
-  "6307c6d924f53375": "Lê o banco de dados local de uso do Devin."
+  "6307c6d924f53375": "Lê o banco de dados local de uso do Devin.",
+  "0a629403bf90c225": "Não foi possível excluir o bot",
+  "842a1afab63d2b57": "Excluir bot",
+  "a6caa48b22f6f702": "Excluir {name}?",
+  "7e649d48dcab681a": "O bot será removido da sua lista. As conversas e a memória dele serão mantidas.",
+  "81a5a5d52c7c97b0": "Conta principal"
 }

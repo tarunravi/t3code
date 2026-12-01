@@ -91,7 +91,7 @@ const clearLegacySeededModel = Effect.fn("BotRuntime.clearLegacySeededModel")(fu
     cleared === null ? "kept" : "cleared",
   );
   if (cleared === null) return bot;
-  yield* syncBotThreadModel(cleared).pipe(
+  yield* syncBotThreadModels(cleared).pipe(
     Effect.tapCause((cause) =>
       Effect.logWarning(`${bot.name}'s thread did not follow the bot defaults.`, { cause }),
     ),
@@ -491,33 +491,33 @@ export const ensureBotThreads = Effect.fn("BotRuntime.ensureBotThreads")(functio
 });
 
 /**
- * Moves a bot's own thread to the model the bot resolves to now (its preferred
- * model, else the bot defaults). Turns already running keep their model.
+ * Moves a bot's active chats to its resolved model. Turns already running keep their model.
  */
-const syncBotThreadModel = Effect.fn("BotRuntime.syncBotThreadModel")(function* (
+const syncBotThreadModels = Effect.fn("BotRuntime.syncBotThreadModels")(function* (
   bot: BotStore.StoredBot,
 ) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const threadId = yield* orchestrator.findManagedBotThreadId(bot.id);
-  if (threadId === null) return;
-  const thread = yield* orchestrator.findThread(threadId);
-  if (thread === null || thread.deletedAt !== null) return;
+  const threadIds = yield* orchestrator.listManagedBotThreadIds(bot.id);
+  if (threadIds.length === 0) return;
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
   const next = yield* botModelSelection(bot, settings);
-  const current = thread.modelSelection;
-  if (current?.instanceId === next.instanceId && current.model === next.model) return;
   const stamp = yield* Clock.currentTimeMillis;
-  yield* orchestrator.dispatch({
-    type: "thread.model-selection.set",
-    commandId: CommandId.make(`bot-model:${bot.id}:${stamp}`),
-    threadId,
-    modelSelection: next,
-  });
+  for (const threadId of threadIds) {
+    const thread = yield* orchestrator.findThread(threadId);
+    if (thread === null || thread.deletedAt !== null || thread.archivedAt !== null) continue;
+    const current = thread.modelSelection;
+    if (current?.instanceId === next.instanceId && current.model === next.model) continue;
+    yield* orchestrator.dispatch({
+      type: "thread.model-selection.set",
+      commandId: CommandId.make(`bot-model:${threadId}:${stamp}`),
+      threadId,
+      modelSelection: next,
+    });
+  }
 });
 
 /**
- * Applies a settings patch. Setting or clearing the preferred model also moves
- * the bot's own thread, so the next turn there runs on what the bot resolves to.
+ * Applies a settings patch and updates the bot's chats when the patch supplies a model.
  */
 export const updateBotSettings = Effect.fn("BotRuntime.updateBotSettings")(function* (
   bot: BotStore.StoredBot,
@@ -531,19 +531,12 @@ export const updateBotSettings = Effect.fn("BotRuntime.updateBotSettings")(funct
     ...(color === undefined ? {} : { color: color && normalizeColor(color, bot.handle).id }),
   });
   if (updated === null) return null;
-  if (patch.main === true) {
-    for (const other of yield* store.list()) {
-      if (other.id !== bot.id && other.main) yield* store.update(other.id, { main: false });
-    }
-  }
   const changedModel =
     patch.preferredModel !== undefined &&
     (patch.preferredModel?.instanceId !== bot.preferredModel?.instanceId ||
       patch.preferredModel?.model !== bot.preferredModel?.model);
-  if (changedModel) {
-    yield* store.writeJsonSetting(preferredModelEditedKey(bot.id), true);
-    yield* syncBotThreadModel(updated);
-  }
+  if (changedModel) yield* store.writeJsonSetting(preferredModelEditedKey(bot.id), true);
+  if (patch.preferredModel !== undefined) yield* syncBotThreadModels(updated);
   return updated;
 });
 
@@ -572,7 +565,7 @@ const followBotDefaults = Effect.fn("BotRuntime.followBotDefaults")(function* ()
         if ((yield* Ref.getAndSet(last, key)) === key) return;
         for (const bot of yield* store.list()) {
           if (bot.preferredModel !== null) continue;
-          yield* syncBotThreadModel(bot).pipe(
+          yield* syncBotThreadModels(bot).pipe(
             Effect.tapCause((cause) =>
               Effect.logWarning(`${bot.name}'s thread did not follow the bot defaults.`, {
                 cause,
