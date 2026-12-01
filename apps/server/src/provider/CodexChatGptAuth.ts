@@ -4,6 +4,7 @@ import {
   ProviderSetupError,
   type ChatGptReconnectProfile,
   type ChatGptTransferredProfile,
+  type ProviderCredentialTransferCredential,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { codexCallbackUrl } from "@t3tools/shared/codexAuthHandoff";
@@ -1099,8 +1100,24 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
       ),
     );
   };
+  const exportCredentialTransfer = exportProfile.pipe(
+    Effect.map((profile) => ({ _tag: "codexChatGpt" as const, profile })),
+    Effect.mapError(() =>
+      failure("export", "Complete ChatGPT sign-in before transferring this connection."),
+    ),
+  );
+  const importCredentialTransfer = (
+    credential: ProviderCredentialTransferCredential,
+    stopSessions: Effect.Effect<void, ProviderSetupError>,
+  ) => importProfile(credential.profile, stopSessions);
   return {
-    controller: { ...controller, reconnectProfile, importProfile },
+    controller: {
+      ...controller,
+      reconnectProfile,
+      importProfile,
+      exportCredentialTransfer,
+      importCredentialTransfer,
+    },
     read,
     access,
     profileKey,
