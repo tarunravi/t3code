@@ -14,7 +14,7 @@ import {
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,7 +24,11 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { FrostedCutout } from "../../components/ui/FrostedCutout";
-import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
+import {
+  extractPairingUrlFromQrPayload,
+  parsePairingUrl,
+  withDefaultPairingScheme,
+} from "./pairing";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
@@ -78,13 +82,19 @@ function PairingForm({
   readonly linked: { readonly label: string; readonly host: string | null } | null;
 }) {
   const gt = useGT();
-  const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
+  const { connectionPairingDraft, onChangeConnectionPairingDraft, onConnectPress } =
     useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
+  const [initialPairing] = useState(() =>
+    routePairingUrl
+      ? parsePairingUrl(routePairingUrl)
+      : (connectionPairingDraft ?? { host: "", code: "" }),
+  );
   const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
+  // The header can submit a native text change before React renders it.
+  const latestCodeInput = useRef(initialPairing.code);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
@@ -111,11 +121,16 @@ function PairingForm({
     setOwnAttempt(true);
   };
 
+  const updateCodeInput = (value: string) => {
+    latestCodeInput.current = value;
+    setCodeInput(value);
+  };
+
   const handleHostChange = (value: string) => {
     const pairing = parsePairingUrl(value);
     if (pairing.code) {
       setHostInput(pairing.host);
-      setCodeInput(pairing.code);
+      updateCodeInput(pairing.code);
     } else {
       setHostInput(value);
     }
@@ -123,7 +138,7 @@ function PairingForm({
   };
 
   const handleCodeChange = (value: string) => {
-    setCodeInput(value);
+    updateCodeInput(value);
     clearError();
   };
 
@@ -155,8 +170,8 @@ function PairingForm({
       const pairingUrl = extractPairingUrlFromQrPayload(data);
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
-      setCodeInput(code);
-      onChangeConnectionPairingUrl(pairingUrl);
+      updateCodeInput(code);
+      onChangeConnectionPairingDraft({ host, code });
       setScanComplete(true);
       setScannerLocked(false);
     } catch (error) {
@@ -173,13 +188,19 @@ function PairingForm({
     }
   };
 
-  const handleSubmit = async () => {
-    const pairingUrl = buildPairingUrl(hostInput, codeInput);
+  const handleSubmit = async (code: string) => {
+    if (connectDisabled) return;
+    const host = withDefaultPairingScheme(hostInput);
+    updateCodeInput(code);
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
-    onChangeConnectionPairingUrl(pairingUrl);
-    const outcome = await onConnectPress(pairingUrl, routeFor);
+    onChangeConnectionPairingDraft({ host: hostInput, code });
+    const outcome = await onConnectPress({
+      host,
+      pairingCode: code,
+      ...(routeFor === undefined ? {} : { expectedEnvironmentId: routeFor }),
+    });
     setIsSubmitting(false);
     setSubmitError(outcome.error);
     void Haptics.notificationAsync(
@@ -215,7 +236,7 @@ function PairingForm({
           tintColor: headerIconColor,
           disabled: connectDisabled,
           onPress: () => {
-            void handleSubmit();
+            void handleSubmit(latestCodeInput.current);
           },
         },
       ]}
@@ -267,8 +288,8 @@ function PairingForm({
                 returnKeyType="go"
                 value={codeInput}
                 onChangeText={handleCodeChange}
-                onSubmitEditing={() => {
-                  if (!connectDisabled) void handleSubmit();
+                onSubmitEditing={({ nativeEvent }) => {
+                  void handleSubmit(nativeEvent.text ?? latestCodeInput.current);
                 }}
               />
             </View>

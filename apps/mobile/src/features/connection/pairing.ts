@@ -37,7 +37,7 @@ export function buildPairingUrl(host: string, code: string): string {
   if (!c) return h;
 
   try {
-    const url = new URL(h.includes("://") ? h : `${isIpLiteral(h) ? "http" : "https"}://${h}`);
+    const url = new URL(withDefaultPairingScheme(h));
     // The code goes to the address shown, so a query cannot name another destination.
     url.search = "";
     url.hash = new URLSearchParams([["token", c]]).toString();
@@ -47,7 +47,19 @@ export function buildPairingUrl(host: string, code: string): string {
   }
 }
 
-export function parsePairingUrl(url: string): { host: string; code: string } {
+export function withDefaultPairingScheme(host: string): string {
+  const trimmed = host.trim();
+  return !trimmed || trimmed.includes("://")
+    ? trimmed
+    : `${isIpLiteral(trimmed) ? "http" : "https"}://${trimmed}`;
+}
+
+export interface PairingFields {
+  readonly host: string;
+  readonly code: string;
+}
+
+export function parsePairingUrl(url: string): PairingFields {
   const trimmed = url.trim();
   if (!trimmed) return { host: "", code: "" };
 

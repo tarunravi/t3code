@@ -46,7 +46,7 @@ function isAutoConnectFlag(value: unknown): boolean {
 async function connect(pairingUrl: string) {
   const attempt: DevAutoConnectAttempt = { pairingUrl, status: "connecting" };
   appAtomRegistry.set(devAutoConnectAttemptAtom, attempt);
-  const outcome = await pairEnvironment(pairingUrl);
+  const outcome = await pairEnvironment({ pairingUrl });
   // A later link replaced or cleared this attempt; its result belongs to no open form.
   if (appAtomRegistry.get(devAutoConnectAttemptAtom) !== attempt) return;
   if (!outcome.ok) {

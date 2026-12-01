@@ -1,5 +1,6 @@
 import * as Dialog from "../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import type { ConnectionOnboarding } from "@t3tools/client-runtime/connection";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { Discovery } from "@t3tools/client-runtime/relay";
@@ -10,6 +11,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 
 import { hasCloudPublicConfig } from "../features/cloud/publicConfig";
+import type { PairingFields } from "../features/connection/pairing";
 import { m } from "../i18n/messages";
 import { useConnectionController } from "../features/connection/useConnectionController";
 import { useRetryEnvironment } from "../features/connection/useRetryEnvironment";
@@ -37,9 +39,9 @@ const RELAY_REMOVAL_ACCOUNT_NOTE: Record<Discovery.RelayEnvironmentRegistration,
   ),
 };
 
-const connectionPairingUrlAtom = Atom.make("").pipe(
+const connectionPairingDraftAtom = Atom.make<PairingFields | null>(null).pipe(
   Atom.keepAlive,
-  Atom.withLabel("mobile:connection-pairing-url"),
+  Atom.withLabel("mobile:connection-pairing-draft"),
 );
 
 const pendingConnectionErrorAtom = Atom.make<string | null>(null).pipe(
@@ -57,19 +59,15 @@ export interface PairingOutcome {
   readonly error: string | null;
 }
 
-/** Pairs with the environment behind a pairing link and saves it. */
+/** Pairs with an environment from a link or form fields and saves it. */
 export async function pairEnvironment(
-  pairingUrl: string,
-  expectedEnvironmentId?: EnvironmentId,
+  input: ConnectionOnboarding.PairingConnectionInput,
 ): Promise<PairingOutcome> {
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    connectPairingUrlCommand,
-    { pairingUrl, ...(expectedEnvironmentId === undefined ? {} : { expectedEnvironmentId }) },
-    { reportFailure: false },
-  );
+  const result = await runAtomCommand(appAtomRegistry, connectPairingUrlCommand, input, {
+    reportFailure: false,
+  });
   if (AsyncResult.isSuccess(result)) {
-    appAtomRegistry.set(connectionPairingUrlAtom, "");
+    appAtomRegistry.set(connectionPairingDraftAtom, null);
     return { ok: true, error: null };
   }
   const error = Cause.squash(result.cause);
@@ -164,15 +162,12 @@ export function useRemoteConnectionStatus() {
 export function useRemoteConnections() {
   const controller = useConnectionController();
   const navigation = useNavigation();
-  const connectionPairingUrl = useAtomValue(connectionPairingUrlAtom);
+  const connectionPairingDraft = useAtomValue(connectionPairingDraftAtom);
   const { connectedEnvironments, connectionError, connectionState } = useRemoteConnectionStatus();
 
-  const onChangeConnectionPairingUrl = (pairingUrl: string) => {
-    appAtomRegistry.set(connectionPairingUrlAtom, pairingUrl);
+  const onChangeConnectionPairingDraft = (draft: PairingFields) => {
+    appAtomRegistry.set(connectionPairingDraftAtom, draft);
   };
-
-  const onConnectPress = (pairingUrl?: string, expectedEnvironmentId?: EnvironmentId) =>
-    pairEnvironment(pairingUrl ?? connectionPairingUrl, expectedEnvironmentId);
 
   const onReconnectEnvironment = useRetryEnvironment();
   const onSetEnvironmentEnabled = (environmentId: EnvironmentId, enabled: boolean) =>
@@ -232,13 +227,13 @@ export function useRemoteConnections() {
   };
 
   return {
-    connectionPairingUrl,
+    connectionPairingDraft,
     connectionState,
     connectionError,
     connectedEnvironments,
     connectedEnvironmentCount: connectedEnvironments.length,
-    onChangeConnectionPairingUrl,
-    onConnectPress,
+    onChangeConnectionPairingDraft,
+    onConnectPress: pairEnvironment,
     onReconnectEnvironment,
     onSetEnvironmentEnabled,
     onUpdateEnvironment,
