@@ -384,7 +384,7 @@ describe("mobile task permissions", () => {
   );
 
   it.each([true, false])(
-    "sends queued-edit account provenance only for an explicit pick (%s)",
+    "preserves queued-edit account provenance (%s)",
     async (explicitAccount) => {
       state.grantedEnvironments.add("secondary");
       const modelSelection = {
@@ -416,8 +416,7 @@ describe("mobile task permissions", () => {
         text: "revised",
         modelSelection,
       });
-      if (explicitAccount) expect(input).toMatchObject({ explicitAccount: true });
-      else expect(input).not.toHaveProperty("explicitAccount");
+      expect(input).toMatchObject({ explicitAccount });
     },
   );
 

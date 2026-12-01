@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 
 import {
+  automaticRoutingModelOption,
   buildModelOptions,
   modelOptionForSelection,
   describeUnavailableModelSelection,
@@ -311,6 +312,29 @@ describe("mobile model options", () => {
         null,
       )[0]?.providerBadge,
     ).toBeUndefined();
+  });
+
+  it("uses the logical provider id when a merged row is chosen for automatic routing", () => {
+    const personal = ProviderInstanceId.make("codex");
+    const work = ProviderInstanceId.make("codex_work");
+    const config = {
+      providers: [personal, work].map((instanceId) => ({
+        instanceId,
+        driver: "codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "gpt", name: "GPT", capabilities: null }],
+      })),
+    } as unknown as ServerConfig;
+    const row = buildModelOptions(config, { instanceId: work, model: "gpt" }, undefined, null).find(
+      (option) => option.selection.model === "gpt",
+    );
+
+    expect(row?.selection.instanceId).toBe("codex_work");
+    expect(row?.accountOptions?.map((option) => option.explicitAccount)).toEqual([true, true]);
+    expect(automaticRoutingModelOption(row!).selection.instanceId).toBe("codex");
+    expect(automaticRoutingModelOption(row!).explicitAccount).not.toBe(true);
   });
 
   it("merges account catalogs and chooses pinned compatible accounts", () => {

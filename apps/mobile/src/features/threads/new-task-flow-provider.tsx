@@ -809,9 +809,9 @@ export function NewTaskFlowProvider(
       attachments: draft.attachments,
       context: draft.context,
       modelSelection: draftModelSelection,
-      ...(draft.explicitAccount &&
+      ...(draft.explicitAccount !== undefined &&
       draft.modelSelection?.instanceId === draftModelSelection.instanceId
-        ? { explicitAccount: true }
+        ? { explicitAccount: draft.explicitAccount }
         : {}),
       runtimeMode: resolveNewThreadRuntimeMode(
         draft.runtimeMode,

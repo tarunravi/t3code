@@ -61,7 +61,7 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
       attachments: spec.uploadedAttachments,
     },
     modelSelection: spec.modelSelection,
-    ...(spec.explicitAccount ? { explicitAccount: true } : {}),
+    ...(spec.explicitAccount !== undefined ? { explicitAccount: spec.explicitAccount } : {}),
     titleSeed: title,
     runtimeMode: spec.runtimeMode,
     interactionMode: spec.interactionMode,

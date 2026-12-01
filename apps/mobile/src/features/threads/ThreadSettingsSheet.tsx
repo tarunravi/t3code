@@ -73,6 +73,7 @@ import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
 import { useReduceMotionEnabled } from "../../lib/appState";
 import {
+  automaticRoutingModelOption,
   buildModelOptions,
   groupByProvider,
   modelOptionForSelection,
@@ -670,14 +671,12 @@ function ThreadSettingsSessionProvider(
       });
       return;
     }
+    const pressed = automaticRoutingModelOption(option);
     setPendingModel((current) =>
       pendingModelAfterPress({
         current,
-        pressed: option,
-        pressedIsApplied:
-          !props.selectedAccountExplicit &&
-          option.selection.instanceId === props.selectedModel?.instanceId &&
-          option.selection.model === props.selectedModel.model,
+        pressed,
+        pressedIsApplied: !props.selectedAccountExplicit && isApplied(option),
         restoreSelection: props.restoreSelection,
       }),
     );

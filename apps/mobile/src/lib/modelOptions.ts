@@ -15,6 +15,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   MULTI_ACCOUNT_DRIVERS,
+  ProviderInstanceId,
   defaultInstanceIdForDriver,
   isManagedDriverAllowed,
   modelAccountRoute,
@@ -230,6 +231,18 @@ function modelPreferencesForProvider(
     }
   }
   return { hiddenModels, modelOrder: ordered };
+}
+
+export function automaticRoutingModelOption(option: ModelOption): ModelOption {
+  return option.accountOptions
+    ? {
+        ...option,
+        selection: {
+          ...option.selection,
+          instanceId: ProviderInstanceId.make(option.providerKey),
+        },
+      }
+    : option;
 }
 
 /** Keep account-specific options intact so a row always sends the chosen account's capabilities. */

@@ -1031,7 +1031,9 @@ export function createThreadOutboxDelivery(): {
           attachments: prepared.attachments,
         },
         modelSelection: sendSettings.modelSelection,
-        ...(queuedMessage.explicitAccount ? { explicitAccount: true } : {}),
+        ...(queuedMessage.explicitAccount !== undefined
+          ? { explicitAccount: queuedMessage.explicitAccount }
+          : {}),
         titleSeed: deriveThreadTitleSeed(
           { text: queuedMessage.text, attachments: queuedMessage.attachments },
           m,
@@ -1209,7 +1211,9 @@ export function createThreadOutboxDelivery(): {
         ),
         uploadedAttachments: prepared.attachments,
         modelSelection: sendSettings.modelSelection,
-        ...(queuedMessage.explicitAccount ? { explicitAccount: true } : {}),
+        ...(queuedMessage.explicitAccount !== undefined
+          ? { explicitAccount: queuedMessage.explicitAccount }
+          : {}),
         runtimeMode: sendSettings.runtimeMode,
         interactionMode: sendSettings.interactionMode,
         workspaceMode: workspace.workspaceMode,

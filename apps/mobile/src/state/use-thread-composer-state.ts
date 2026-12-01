@@ -584,7 +584,6 @@ export function useThreadComposerState(input: {
       draftAttachments: draft.attachments,
       uploaded: prepared.value.attachments,
     });
-    const explicitAccount = draft.explicitAccount === true;
     const result = await editQueuedRun({
       environmentId: thread.environmentId,
       input: {
@@ -595,7 +594,7 @@ export function useThreadComposerState(input: {
           ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
           : {}),
         // The edit draft holds the run's own selection or the user's pick, either one decided.
-        ...(explicitAccount ? { explicitAccount: true } : {}),
+        ...(draft.explicitAccount !== undefined ? { explicitAccount: draft.explicitAccount } : {}),
         edit: {
           messageId: edit.messageId,
           attachments: payload.attachments,
@@ -905,12 +904,8 @@ export function useThreadComposerState(input: {
       appAtomRegistry.get(fullHistoryThreadKeysAtom)[threadKey] !== true &&
       resumeCompactionTokens(modelSelection, text, metadata.createdAt) !== null;
     const messageId = MessageId.make(metadata.messageId);
-    const explicitAccount = picksThreadAccount(
-      draft.modelSelection,
-      thread,
-      serverConfig?.providers,
-      draft.explicitAccount,
-    );
+    const picksAccount = picksThreadAccount(draft.modelSelection, thread, serverConfig?.providers);
+    const explicitAccount = draft.explicitAccount ?? (picksAccount ? true : undefined);
     onWillEnqueue?.();
     clearThreadComposerError(threadKey);
     const enqueuePromise = enqueueThreadOutboxMessage({
@@ -922,7 +917,7 @@ export function useThreadComposerState(input: {
       attachments,
       context: draft.context,
       modelSelection,
-      ...(explicitAccount ? { explicitAccount: true } : {}),
+      ...(explicitAccount !== undefined ? { explicitAccount } : {}),
       runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(compactBeforeSend

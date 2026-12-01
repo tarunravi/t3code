@@ -111,12 +111,13 @@ export function canCommitPendingModel(
         model.key === pending.key &&
         !model.isUnavailable &&
         !model.isHidden &&
-        (model.accountOptions ?? [model]).some(
-          (account) =>
-            account.selection.instanceId === pending.selection.instanceId &&
-            !account.isUnavailable &&
-            !account.isHidden,
-        ),
+        (model.selection.instanceId === pending.selection.instanceId ||
+          (model.accountOptions ?? [model]).some(
+            (account) =>
+              account.selection.instanceId === pending.selection.instanceId &&
+              !account.isUnavailable &&
+              !account.isHidden,
+          )),
     ),
   );
 }

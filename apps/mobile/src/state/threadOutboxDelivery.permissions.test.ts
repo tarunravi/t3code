@@ -319,7 +319,7 @@ describe("queued PR checkout", () => {
       await runDrain();
       const input = state.start.mock.calls[0]?.[0].input;
       expect(input?.bootstrap.createThread.modelSelection).toEqual(queued.modelSelection);
-      expect(input?.explicitAccount).toBe(explicitAccount || undefined);
+      expect(input?.explicitAccount).toBe(explicitAccount);
     },
   );
 
