@@ -30,9 +30,9 @@ header:hover > [data-bot-mascot],
   animation: bot-mascot-hop 450ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-/* Small rhythmic hops while the bot's run is in progress; listed last so it wins over hover. */
+/* A gentle bob while the bot's run is in progress; listed last so it wins over hover. */
 [data-bot-mascot][data-working="true"] {
-  animation: bot-mascot-working-hop 900ms cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  animation: bot-mascot-working-bob 1400ms ease-in-out infinite;
 }
 
 @keyframes bot-mascot-hop {
@@ -54,20 +54,13 @@ header:hover > [data-bot-mascot],
   }
 }
 
-@keyframes bot-mascot-working-hop {
+@keyframes bot-mascot-working-bob {
   0%,
-  55%,
   100% {
-    transform: translateY(0) scale(1, 1);
+    transform: translateY(0);
   }
-  10% {
-    transform: translateY(0) scale(1.1, 0.88);
-  }
-  28% {
-    transform: translateY(-16%) scale(0.95, 1.06);
-  }
-  44% {
-    transform: translateY(0) scale(1.06, 0.94);
+  50% {
+    transform: translateY(-2px);
   }
 }
 

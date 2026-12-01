@@ -96,7 +96,7 @@ export function BotChatHeader(props: {
         {/* Solid, not the menu glass: the form sits over the character, which smeared through it. */}
         <div className="min-w-0 bg-popover">
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-            <BotMascot shape={bot.shape} color={bot.color} size={20} />
+            <BotMascot shape={bot.shape} color={bot.color} size={20} working={working} />
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{bot.name}</span>
             <Button
               variant="ghost"
@@ -111,7 +111,7 @@ export function BotChatHeader(props: {
               <ChevronRightIcon aria-hidden />
             </Button>
           </div>
-          <BotSettingsForm bot={bot} onDone={() => setOpen(false)} />
+          <BotSettingsForm bot={bot} working={working} onDone={() => setOpen(false)} />
         </div>
       </PopoverPopup>
     </Popover>
@@ -567,7 +567,12 @@ export function BotChatTimeline(
         >
           {entries.length === 0 ? (
             <div className="flex flex-col items-center gap-2 pt-16 text-center">
-              <BotMascot shape={props.bot.shape} color={props.bot.color} size={56} />
+              <BotMascot
+                shape={props.bot.shape}
+                color={props.bot.color}
+                size={56}
+                working={working}
+              />
               <p className="text-sm text-muted-foreground">
                 {gt("Say hi to {name}.", { name: props.bot.name })}
               </p>

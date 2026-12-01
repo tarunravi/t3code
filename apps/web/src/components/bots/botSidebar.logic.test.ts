@@ -8,16 +8,25 @@ import { botIsWorking, botPreview, mainFirst } from "./botSidebar.logic.ts";
 const thread = (input: {
   readonly botId?: string;
   readonly message?: { readonly text: string; readonly at: string };
-  readonly running?: boolean;
+  readonly status?:
+    | "preparing"
+    | "queued"
+    | "starting"
+    | "running"
+    | "waiting"
+    | "idle"
+    | "completed"
+    | "failed";
   readonly archived?: boolean;
+  readonly deleted?: boolean;
 }) =>
   ({
     archivedAt: input.archived === true ? "2026-11-01T00:00:00.000Z" : null,
-    deletedAt: null,
+    deletedAt: input.deleted === true ? "2026-11-01T00:00:00.000Z" : null,
     runtime:
-      input.running === true
-        ? { status: "running", activeRunId: "run-1", providerInstanceId: "grok" }
-        : null,
+      input.status === undefined
+        ? null
+        : { status: input.status, activeRunId: "run-1", providerInstanceId: "grok" },
     source: {
       managedByBotId: input.botId,
       latestVisibleMessage:
@@ -56,10 +65,28 @@ describe("botPreview", () => {
 });
 
 describe("botIsWorking", () => {
-  it("is true only while one of the bot's own threads runs", () => {
-    const threads = [thread({ botId: "kai" }), thread({ botId: "lumi", running: true })];
-    expect(botIsWorking(threads, "lumi")).toBe(true);
+  it.each(["preparing", "queued", "starting", "running", "waiting"] as const)(
+    "is true while one of the bot's own threads is %s",
+    (status) => {
+      expect(botIsWorking([thread({ botId: "kai", status })], "kai")).toBe(true);
+    },
+  );
+
+  it.each(["idle", "completed", "failed"] as const)(
+    "is false once the bot's thread is %s",
+    (status) => {
+      expect(botIsWorking([thread({ botId: "kai", status })], "kai")).toBe(false);
+    },
+  );
+
+  it("ignores other bots and archived or deleted threads", () => {
+    const threads = [
+      thread({ botId: "lumi", status: "running" }),
+      thread({ botId: "kai", status: "running", archived: true }),
+      thread({ botId: "kai", status: "running", deleted: true }),
+    ];
     expect(botIsWorking(threads, "kai")).toBe(false);
+    expect(botIsWorking(threads, "lumi")).toBe(true);
   });
 });
 

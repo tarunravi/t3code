@@ -12,6 +12,7 @@ import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, ChevronRightIcon, XIcon } fr
 import { useEffect, useState } from "react";
 
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useQuietBotThreadShells } from "~/state/entities";
 import { useEnvironmentScope } from "~/state/session";
 
 import { usePrimarySettingsAvailable, useUpdatePrimarySettings } from "../../hooks/useSettings";
@@ -19,7 +20,7 @@ import { BotMascot } from "../bots/BotMascot";
 import { BotSettingsForm } from "../bots/BotSettingsForm";
 import { sameBotModel, useBotModelChoices, type BotModelRef } from "../bots/botModels";
 import { archiveBot, loadBotRegistry, useBotRegistry, type BotCard } from "../bots/botRegistry";
-import { mainFirst } from "../bots/botSidebar.logic";
+import { botIsWorking, mainFirst } from "../bots/botSidebar.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import {
   AlertDialog,
@@ -267,6 +268,7 @@ function BotListSection({ bots }: { readonly bots: readonly BotCard[] }) {
   const setting = useSearchableSetting();
   const navigate = useNavigate();
   const { label } = useBotModelChoices();
+  const threads = useQuietBotThreadShells();
   return (
     <SettingsSection {...setting("bots")}>
       {bots.length === 0 ? <SettingsRow title={gt("No bots yet")} /> : null}
@@ -277,7 +279,12 @@ function BotListSection({ bots }: { readonly bots: readonly BotCard[] }) {
           onClick={() => void navigate({ to: "/settings/bots", search: { bot: bot.handle } })}
           title={
             <span className="inline-flex items-center gap-2.5">
-              <BotMascot shape={bot.shape} color={bot.color} size={20} />
+              <BotMascot
+                shape={bot.shape}
+                color={bot.color}
+                size={20}
+                working={botIsWorking(threads, bot.id)}
+              />
               {bot.name}
               {bot.main ? (
                 <span className="text-xs font-normal text-muted-foreground">
@@ -320,6 +327,7 @@ function botModelSummary(
 function BotDetail({ bot }: { readonly bot: BotCard }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const threads = useQuietBotThreadShells();
   const back = () => void navigate({ to: "/settings/bots", search: {} });
   // The card's resolved models change when the defaults do, so read them fresh here.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the bot list from the server
@@ -341,11 +349,22 @@ function BotDetail({ bot }: { readonly bot: BotCard }) {
             >
               <ArrowLeftIcon />
             </Button>
-            <BotMascot shape={bot.shape} color={bot.color} size={20} />
+            <BotMascot
+              shape={bot.shape}
+              color={bot.color}
+              size={20}
+              working={botIsWorking(threads, bot.id)}
+            />
           </>
         }
       >
-        <BotSettingsForm key={bot.id} bot={bot} layout="page" onDone={back} />
+        <BotSettingsForm
+          key={bot.id}
+          bot={bot}
+          layout="page"
+          working={botIsWorking(threads, bot.id)}
+          onDone={back}
+        />
       </SettingsSection>
       <BotDeleteSection key={bot.id} bot={bot} onDeleted={back} />
     </>

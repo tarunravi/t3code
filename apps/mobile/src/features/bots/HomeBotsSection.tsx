@@ -1,12 +1,12 @@
 import { useAtomRefresh } from "@effect/atom-react";
-import { normalizeColor, normalizeShape, type BotShape } from "@t3tools/bots/look";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentBotSummary } from "@t3tools/client-runtime/rpc";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import { botIsWorking } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
-import { Pressable, View, type ViewStyle } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -15,53 +15,12 @@ import * as Dialog from "../../components/ui/Dialog";
 import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { botListAtom, createBotThread } from "../../state/bots";
-import { useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useQuietThreadShells } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { BotMascot } from "./BotMascot";
 import { botThreadPreview } from "./botPresentation";
-
-const silhouettes: Record<BotShape, ViewStyle> = {
-  hex: { width: 31, height: 31, borderRadius: 10, transform: [{ rotate: "30deg" }] },
-  wedge: {
-    width: 34,
-    height: 32,
-    borderRadius: 15,
-    borderTopLeftRadius: 5,
-    transform: [{ rotate: "-14deg" }],
-  },
-  squircle: { width: 36, height: 36, borderRadius: 12 },
-  tablet: { width: 38, height: 28, borderRadius: 14, transform: [{ rotate: "-12deg" }] },
-  pebble: { width: 34, height: 34, borderRadius: 17 },
-  blob: { width: 36, height: 33, borderRadius: 18, borderBottomRightRadius: 9 },
-  teardrop: { width: 34, height: 34, borderRadius: 17, borderTopRightRadius: 6 },
-  cloud: { width: 38, height: 30, borderRadius: 16, borderBottomLeftRadius: 8 },
-  gem: { width: 29, height: 29, borderRadius: 8, transform: [{ rotate: "45deg" }] },
-  star: { width: 30, height: 30, borderRadius: 6, transform: [{ rotate: "20deg" }] },
-  clover: {
-    width: 35,
-    height: 33,
-    borderRadius: 15,
-    borderTopLeftRadius: 8,
-    borderBottomRightRadius: 8,
-  },
-  flower: { width: 36, height: 36, borderRadius: 14, transform: [{ rotate: "15deg" }] },
-  burst: { width: 30, height: 30, borderRadius: 5, transform: [{ rotate: "-24deg" }] },
-};
-
-function BotMascot({ bot }: { readonly bot: EnvironmentBotSummary }) {
-  const shape = normalizeShape(bot.shape, bot.handle);
-  const { fill, eye } = normalizeColor(bot.color, bot.handle);
-  return (
-    <View className="size-10 items-center justify-center" accessible={false}>
-      <View className="absolute" style={[silhouettes[shape], { backgroundColor: fill }]} />
-      <View className="flex-row gap-1">
-        <View className="h-2.5 w-1.5 rounded-full" style={{ backgroundColor: eye }} />
-        <View className="h-2.5 w-1.5 rounded-full" style={{ backgroundColor: eye }} />
-      </View>
-    </View>
-  );
-}
 
 type ScopedBot = EnvironmentBotSummary & { readonly environmentId: EnvironmentId };
 
@@ -72,6 +31,7 @@ function BotRow(props: {
   readonly environmentLabel: string | undefined;
   readonly connected: boolean;
   readonly selected: boolean;
+  readonly working: boolean;
 }) {
   const gt = useGT();
   const selectDetail = useSelectWorkspaceDetail();
@@ -125,7 +85,7 @@ function BotRow(props: {
           if (bot.threadId !== null) openThread(bot.threadId);
         }}
       >
-        <BotMascot bot={bot} />
+        <BotMascot bot={bot} working={props.working} />
         <View className="min-w-0 flex-1 gap-0.5">
           <View className="flex-row items-center gap-1.5">
             <AppText className="shrink font-medium" numberOfLines={1} textRole="body">
@@ -185,6 +145,7 @@ export function HomeBotsSection(props: {
   readonly selectedThreadKey: string | null;
 }) {
   const gt = useGT();
+  const threads = useQuietThreadShells();
   const environmentById = new Map(props.environments.map((env) => [env.environmentId, env]));
   return (
     <View className="gap-1.5 px-3 pt-1 pb-4">
@@ -206,6 +167,7 @@ export function HomeBotsSection(props: {
             selected={threadKey !== null && threadKey === props.selectedThreadKey}
             environmentLabel={props.environments.length > 1 ? environment?.label : undefined}
             connected={environment?.connectionState === "connected"}
+            working={botIsWorking(threads, bot.id)}
           />
         );
       })}

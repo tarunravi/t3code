@@ -134,6 +134,24 @@ export function threadRuntimeIsActive(runtime: ThreadStructureRuntime | null | u
   return runtime !== null && runtime !== undefined && threadRunStatusIsActive(runtime.status);
 }
 
+type BotWorkingThread = {
+  readonly archivedAt: string | null;
+  readonly deletedAt: string | null;
+  readonly runtime: ThreadStructureRuntime | null | undefined;
+  readonly source: { readonly managedByBotId?: string | undefined };
+};
+
+/** A bot is working while any of its live threads has a run in progress. */
+export function botIsWorking(threads: readonly BotWorkingThread[], botId: string): boolean {
+  return threads.some(
+    (thread) =>
+      thread.source.managedByBotId === botId &&
+      thread.archivedAt === null &&
+      thread.deletedAt === null &&
+      threadRuntimeIsActive(thread.runtime),
+  );
+}
+
 export function resolveThreadConnectionStatus(
   thread: Pick<EnvironmentThreadShell, "connectionPhase" | "runtime"> & {
     readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;

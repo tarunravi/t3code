@@ -1,4 +1,5 @@
 import { poseForActivity } from "@t3tools/bots/avatar";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { Mic, Settings2 } from "lucide-react";
@@ -74,7 +75,11 @@ export function BotCharacterPanel(props: { readonly threadRef: ScopedThreadRef }
       </div>
       {editing ? (
         <div className="min-h-0 overflow-y-auto border-b border-border">
-          <BotSettingsForm bot={bot} onDone={() => setEditing(false)} />
+          <BotSettingsForm
+            bot={bot}
+            working={threadRuntimeIsActive(shell.runtime)}
+            onDone={() => setEditing(false)}
+          />
         </div>
       ) : null}
       {/* Voice mode and Character Mode show the character in the middle of the window instead. */}

@@ -1,8 +1,9 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import * as DateTime from "effect/DateTime";
 
 import type { BotCard } from "./botRegistry.ts";
+
+export { botIsWorking } from "@t3tools/client-runtime/state/shell";
 
 type BotThread = Pick<EnvironmentThreadShell, "archivedAt" | "deletedAt" | "runtime" | "source">;
 
@@ -17,10 +18,6 @@ const botThreads = <T extends BotThread>(threads: readonly T[], botId: string) =
 /** The main bot first; the rest keep their order. */
 export const mainFirst = (bots: readonly BotCard[]): BotCard[] =>
   bots.toSorted((a, b) => Number(b.main) - Number(a.main));
-
-/** A bot is working while any of its threads has a run in progress. */
-export const botIsWorking = (threads: readonly BotThread[], botId: string): boolean =>
-  botThreads(threads, botId).some((thread) => threadRuntimeIsActive(thread.runtime));
 
 /** The newest visible message across the bot's threads, on one line; null before the first. */
 export function botPreview(threads: readonly BotThread[], botId: string): string | null {

@@ -30,7 +30,7 @@ export function botNameColor(color: string): string | undefined {
 
 /**
  * A bot's mascot: its shape in its color with a two-eye face. Pops when the look changes, hops once
- * when the link or button holding it is hovered, and keeps hopping while `working`.
+ * when the link or button holding it is hovered, and bobs gently while `working`.
  */
 export function BotMascot({
   shape,

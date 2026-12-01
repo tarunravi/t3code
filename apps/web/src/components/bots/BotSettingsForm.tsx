@@ -24,6 +24,7 @@ export function BotSettingsForm(props: {
   readonly onDone: () => void;
   /** `panel` is the compact form beside the character; `page` is Settings → Bots. */
   readonly layout?: "panel" | "page";
+  readonly working?: boolean;
 }) {
   const gt = useGT();
   const { bot } = props;
@@ -88,7 +89,7 @@ export function BotSettingsForm(props: {
       }}
     >
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
-        <BotMascot shape={shape} color={color} size={32} />
+        <BotMascot shape={shape} color={color} size={32} working={props.working ?? false} />
         <BotLookPicker
           shape={shape}
           color={color}
