@@ -48,6 +48,8 @@ import { restoredNewTaskDraftKey } from "../../state/new-task-draft-key";
 import { clearPendingThreadCreationOutcome } from "../../state/pending-thread-creation";
 import { recoverFailedThreadDraft } from "../../state/recover-failed-thread-draft";
 import { useEnvironmentQuery } from "../../state/query";
+import { botListAtom } from "../../state/bots";
+import { botForThread } from "../bots/botPresentation";
 import { dismissGitActionResult, useGitActionProgress } from "../../state/use-vcs-action-state";
 import { vcsEnvironment } from "../../state/vcs";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -377,6 +379,14 @@ function ThreadRouteContent(
     selectedThreadProject,
     selectedEnvironmentConnection,
   } = useThreadSelection();
+  const botRoster = useEnvironmentQuery(
+    selectedThread !== null &&
+      (selectedThread.source.managedByBotId !== undefined ||
+        selectedThread.id.startsWith("bot-main:"))
+      ? botListAtom(selectedThread.environmentId)
+      : null,
+  );
+  const bot = botForThread(botRoster.data?.bots ?? [], selectedThread);
   useRememberThreadProject(selectedThreadProject);
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
@@ -1052,8 +1062,15 @@ function ThreadRouteContent(
         header={
           props.inspectorPresentation ? null : (
             <ThreadHeader
-              title={selectedThread.title}
-              subtitle={threadStatusLabel ?? headerSubtitle}
+              title={bot?.name ?? selectedThread.title}
+              subtitle={
+                threadStatusLabel ??
+                (bot === undefined
+                  ? headerSubtitle
+                  : selectedThread.id !== bot.threadId
+                    ? selectedThread.title
+                    : (selectedEnvironmentConnection?.environmentLabel ?? ""))
+              }
               gitControls={threadGitControlProps}
               hasThreadCwd={selectedThreadCwd !== null}
               inspectorMode={inspectorMode}
@@ -1063,6 +1080,7 @@ function ThreadRouteContent(
           )
         }
         canOperateThread={canOperateThread}
+        botName={bot?.name}
         selectedThread={selectedThreadWithDraftSettings ?? selectedThread}
         selectedThreadDetailRef={selectedThreadDetailRef}
         contentPresentation={contentPresentation}

@@ -108,6 +108,8 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
+import { HomeBotsSection } from "../bots/HomeBotsSection";
+import { useBotRoster } from "../../state/bots";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -341,6 +343,26 @@ export function HomeScreen(props: HomeScreenProps) {
     [projects, selectedEnvironmentId, projectGroupingMode, m],
   );
   const hasSearchQuery = props.searchQuery.trim().length > 0;
+  const bots = useBotRoster(props.environments);
+  const visibleBots =
+    hasSearchQuery || props.selectedProjectKey !== null
+      ? []
+      : bots.filter(
+          (bot) =>
+            props.selectedEnvironmentId === null ||
+            bot.environmentId === props.selectedEnvironmentId,
+        );
+  const botRowThreadKeys = new Set(
+    visibleBots.flatMap(({ environmentId, threadId }) =>
+      threadId === null ? [] : [scopedThreadKey(environmentId, threadId)],
+    ),
+  );
+  const listThreads =
+    botRowThreadKeys.size === 0
+      ? props.threads
+      : props.threads.filter(
+          (thread) => !botRowThreadKeys.has(scopedThreadKey(thread.environmentId, thread.id)),
+        );
   const projectByKey = (() => {
     const map = new Map<string, EnvironmentProject>();
     for (const project of props.projects) {
@@ -427,7 +449,7 @@ export function HomeScreen(props: HomeScreenProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
-    threads: props.threads,
+    threads: listThreads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
@@ -646,7 +668,7 @@ export function HomeScreen(props: HomeScreenProps) {
         "this environment");
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
 
-  if (!hasAnyThreads) {
+  if (!hasAnyThreads && visibleBots.length === 0) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
@@ -720,6 +742,13 @@ export function HomeScreen(props: HomeScreenProps) {
           onProjectChange={props.onProjectChange}
         />
       ) : null}
+      {visibleBots.length > 0 ? (
+        <HomeBotsSection
+          bots={visibleBots}
+          environments={props.environments}
+          selectedThreadKey={selectedThreadKey}
+        />
+      ) : null}
     </>
   );
 
@@ -764,7 +793,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListV2Items.length === 0) {
+  if (Platform.OS === "android" && threadListV2Items.length === 0 && visibleBots.length === 0) {
     return (
       <ScreenContent surface="screen">
         <View

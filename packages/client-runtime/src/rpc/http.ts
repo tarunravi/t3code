@@ -1,6 +1,7 @@
 import { MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
 import { msg } from "gt-i18n";
 import {
+  BotId,
   EnvironmentHttpApi,
   EnvironmentHttpCommonError,
   type EnvironmentAuthInvalidError,
@@ -10,6 +11,8 @@ import {
   type EnvironmentRequestInvalidError,
   type EnvironmentResourceNotFoundError,
   type EnvironmentScopeRequiredError,
+  ThreadId,
+  TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 import * as Duration from "effect/Duration";
@@ -19,6 +22,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
+import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
 
@@ -118,14 +124,48 @@ export const makeEnvironmentHttpApiClient = (httpBaseUrl: string) =>
     baseUrl: remoteApiBaseUrl(httpBaseUrl),
   });
 
+export const EnvironmentBotSummary = Schema.Struct({
+  id: BotId,
+  handle: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  main: Schema.Boolean,
+  threadId: Schema.NullOr(ThreadId),
+  shape: Schema.optional(Schema.NullOr(Schema.String)),
+  color: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type EnvironmentBotSummary = typeof EnvironmentBotSummary.Type;
+
+const botAuthHeaders = Schema.Struct({
+  authorization: Schema.optionalKey(Schema.String),
+  dpop: Schema.optionalKey(Schema.String),
+});
+
+// The fork's bot router owns these endpoints separately from the upstream environment API.
+const EnvironmentBotsHttpApi = HttpApiGroup.make("bots")
+  .add(
+    HttpApiEndpoint.get("list", "/api/bots", {
+      headers: botAuthHeaders,
+      success: Schema.Struct({ bots: Schema.Array(EnvironmentBotSummary) }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("createThread", "/api/bots/:handle/threads", {
+      headers: botAuthHeaders,
+      params: Schema.Struct({ handle: TrimmedNonEmptyString }),
+      success: Schema.Struct({ threadId: ThreadId }).pipe(HttpApiSchema.status(201)),
+    }),
+  );
+
+const EnvironmentGroupClientApi = EnvironmentHttpApi.add(EnvironmentBotsHttpApi);
+
 export const makeEnvironmentHttpApiGroupClient = <
-  Group extends keyof typeof EnvironmentHttpApi.groups,
+  Group extends keyof typeof EnvironmentGroupClientApi.groups,
 >(
   httpBaseUrl: string,
   group: Group,
 ) =>
   Effect.flatMap(HttpClient.HttpClient, (httpClient) =>
-    HttpApiClient.group(EnvironmentHttpApi, {
+    HttpApiClient.group(EnvironmentGroupClientApi, {
       httpClient,
       group,
       baseUrl: remoteApiBaseUrl(httpBaseUrl),
@@ -133,7 +173,7 @@ export const makeEnvironmentHttpApiGroupClient = <
   );
 
 export const makeEnvironmentHttpApiUrlBuilder = (httpBaseUrl: string) =>
-  HttpApiClient.urlBuilder(EnvironmentHttpApi, {
+  HttpApiClient.urlBuilder(EnvironmentGroupClientApi, {
     baseUrl: remoteApiBaseUrl(httpBaseUrl),
   });
 
