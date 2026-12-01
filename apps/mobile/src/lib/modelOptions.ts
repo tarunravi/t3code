@@ -675,6 +675,12 @@ export function buildModelOptions(
   const fallbackProvider = config?.providers.find(
     (entry) => entry.instanceId === fallbackModelSelection?.instanceId,
   );
+  const savedSlug = fallbackModelSelection?.model;
+  const fallbackModel =
+    fallbackProvider?.models.find((model) => model.slug === savedSlug) ??
+    (fallbackProvider && MULTI_ACCOUNT_DRIVERS.has(fallbackProvider.driver) && savedSlug
+      ? fallbackProvider.models.find((model) => model.aliases?.includes(savedSlug))
+      : undefined);
   if (
     fallbackModelSelection &&
     (providerInstanceId === undefined ||
@@ -684,30 +690,48 @@ export function buildModelOptions(
       !modelPreferencesForProvider(config, fallbackProvider).hiddenModels.has(
         fallbackModelSelection.model,
       ) ||
-      fallbackProvider.models.some(
-        (model) => model.slug === fallbackModelSelection.model && model.isCustom,
-      ))
+      fallbackModel?.isCustom)
   ) {
     const key = `${fallbackModelSelection.instanceId}:${fallbackModelSelection.model}`;
-    const existing = options.get(key);
+    const existing =
+      options.get(key) ??
+      (fallbackModel
+        ? options.get(`${fallbackModelSelection.instanceId}:${fallbackModel.slug}`)
+        : undefined);
     if (existing) {
       options.set(key, {
         ...existing,
+        key,
         selection:
           existing.providerDriver === "antigravity"
             ? fallbackModelSelection
             : normalizeSelectionOptions(fallbackModelSelection, existing.capabilities),
       });
     } else {
-      const provider = config?.providers.find(
-        (candidate) => candidate.instanceId === fallbackModelSelection.instanceId,
-      );
+      const provider = fallbackProvider;
       const instanceConfig = config?.settings?.providerInstances[fallbackModelSelection.instanceId];
-      const model = provider?.models.find(
-        (candidate) => candidate.slug === fallbackModelSelection.model,
-      );
+      const model = fallbackModel;
       const providerDriver =
         provider?.driver ?? instanceConfig?.driver ?? fallbackModelSelection.instanceId;
+      const logicalDriver = logicalAccountDriver(providerDriver);
+      const providerKey = logicalDriver
+        ? defaultInstanceIdForDriver(logicalDriver)
+        : fallbackModelSelection.instanceId;
+      // A saved model can outlive its account's catalog. If a sibling offers it, only that
+      // sibling can be chosen for a new turn. Keep the saved account visible in the row.
+      const siblingOffersModel =
+        logicalDriver !== null &&
+        config?.providers.some(
+          (sibling) =>
+            sibling.driver === logicalDriver &&
+            sibling.instanceId !== fallbackModelSelection.instanceId &&
+            sibling.models.some(
+              (candidate) =>
+                (candidate.slug === fallbackModelSelection.model ||
+                  candidate.aliases?.includes(fallbackModelSelection.model)) &&
+                options.has(`${sibling.instanceId}:${candidate.slug}`),
+            ),
+        );
       const providerLabel = providerDisplayLabel({
         driver: providerDriver,
         displayName: provider?.displayName ?? instanceConfig?.displayName,
@@ -721,15 +745,14 @@ export function buildModelOptions(
         label: model?.name ?? fallbackModelSelection.model,
         ...(shortName ? { shortName } : {}),
         subtitle: model?.subProvider ?? "",
-        providerKey: isProviderDriverKind(providerDriver)
-          ? logicalInstanceIdFor(fallbackModelSelection.instanceId, providerDriver)
-          : fallbackModelSelection.instanceId,
+        providerKey,
         providerLabel,
         providerDriver,
         providerBadge: providerBadgeFor(fallbackModelSelection.instanceId),
         isDefault: false,
         isLegacy: model?.isLegacy === true,
-        ...(isModelSelectionUnavailable(config, fallbackModelSelection, projectId) ||
+        ...(siblingOffersModel ||
+        isModelSelectionUnavailable(config, fallbackModelSelection, projectId) ||
         (provider !== undefined && !isProviderEnabledForProject(config, provider, projectId)) ||
         provider?.updateRequiredModels?.some((gated) => gated.slug === fallbackModelSelection.model)
           ? { isUnavailable: true }

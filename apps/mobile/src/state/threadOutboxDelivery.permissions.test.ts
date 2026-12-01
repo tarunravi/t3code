@@ -309,6 +309,20 @@ describe("queued PR checkout", () => {
     expect(remaining()).toEqual([]);
   });
 
+  it.each([true, false])(
+    "preserves account choice when launching a queued thread (%s)",
+    async (explicitAccount) => {
+      setOperateGrant("secondary", true);
+      const queued = { ...queuedPullRequest(), explicitAccount };
+      await state.manager.enqueue(queued);
+      state.checkout.mockResolvedValueOnce(AsyncResult.success(preparedCheckout));
+      await runDrain();
+      const input = state.start.mock.calls[0]?.[0].input;
+      expect(input?.bootstrap.createThread.modelSelection).toEqual(queued.modelSelection);
+      expect(input?.explicitAccount).toBe(explicitAccount || undefined);
+    },
+  );
+
   it("keeps the PR source queued on a transport failure without starting the agent", async () => {
     setOperateGrant("secondary", true);
     const queued = queuedPullRequest();

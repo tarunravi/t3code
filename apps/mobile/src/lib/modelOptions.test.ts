@@ -411,6 +411,43 @@ describe("mobile model options", () => {
     });
   });
 
+  it("keeps an alias's account-specific capabilities when reopening the picker", () => {
+    const personal = ProviderInstanceId.make("cursor");
+    const work = ProviderInstanceId.make("cursor_work");
+    const capabilities = { optionDescriptors: [] };
+    const config = {
+      providers: [personal, work].map((instanceId) => ({
+        instanceId,
+        driver: "cursor",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models:
+          instanceId === personal
+            ? [{ slug: "shared", name: "Shared", capabilities: null }]
+            : [{ slug: "work-slug", aliases: ["shared"], name: "Work model", capabilities }],
+      })),
+    } as unknown as ServerConfig;
+    const selection = { instanceId: work, model: "shared" };
+    const options = buildModelOptions(config, selection, undefined, null);
+
+    expect(modelOptionForSelection(options, selection)).toMatchObject({
+      selection,
+      capabilities,
+    });
+    const staleConfig = {
+      ...config,
+      providers: config.providers.map((provider) =>
+        provider.instanceId === work ? { ...provider, models: [] } : provider,
+      ),
+    };
+    const row = buildModelOptions(staleConfig, selection, undefined, null)[0];
+    expect(row?.selection.instanceId).toBe(personal);
+    expect(
+      row?.accountOptions?.find((choice) => choice.selection.instanceId === work)?.isUnavailable,
+    ).toBe(true);
+  });
+
   it("keeps the current account as the merged row's compatible selection", () => {
     const personal = ProviderInstanceId.make("codex");
     const work = ProviderInstanceId.make("codex_work");
