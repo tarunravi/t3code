@@ -27,13 +27,17 @@ Add these repository secrets in `tarunravi/t3code`:
 
 Optional public repository variables can enable T3 Connect or Clerk sign-in in the built app: `T3CODE_CLERK_PUBLISHABLE_KEY`, `T3CODE_CLERK_JWT_TEMPLATE`, `T3CODE_RELAY_URL`, `EXPO_PUBLIC_CLERK_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_CLERK_GOOGLE_IOS_CLIENT_ID`, `EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID`, and `EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME`. These values are compiled into client apps and are not secrets. Leave them empty for a direct-connect build with cloud sign-in disabled.
 
+## TestFlight distribution
+
+Uploading an IPA does not by itself make it installable. Create one internal TestFlight group for the app with access to all builds, then add the App Store Connect users who should test it. Internal builds do not require Beta App Review. The first fork setup uses group `Internal` with automatic access to all builds and `app@tarunravi.com` as the initial tester.
+
 ## Running
 
 Dispatch **Fork iOS TestFlight** manually. Blank `build_number` queries App Store Connect and uses the highest existing numeric build plus one. `upload=false` signs and verifies the IPA but keeps it as a workflow artifact instead of uploading it.
 
 The lane forces the production iOS bundle identifier, display name, team id, version, and build number for the fork app. Expo OTA updates are disabled because no fork-owned EAS project exists.
 
-The private key is written only under the runner's temporary directory for the early API preflight, removed before dependency install, Expo prebuild, and CocoaPods, then restored solely for archive, export, and upload. `altool` receives it by explicit path rather than a copy in a searched key directory. The archive is signed directly with `CODE_SIGN_IDENTITY=Apple Distribution` so entitlements and embedded provisioning profiles are present before export; an unsigned archive can lose them.
+The private key is written only under the runner's temporary directory for the early API preflight, removed before dependency install, Expo prebuild, and CocoaPods, then restored solely for archive, export, and upload. `altool` receives it by explicit path rather than a copy in a searched key directory. Archive and export use Xcode cloud-managed automatic signing with the App Store Connect key; the archive must be signed so entitlements and embedded provisioning profiles survive into the export.
 
 Final verification unpacks the IPA and fails unless the main app and both app extensions:
 
