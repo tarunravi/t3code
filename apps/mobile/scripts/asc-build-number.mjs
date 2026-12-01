@@ -317,13 +317,14 @@ async function findBundleId(identifier) {
   if (!Array.isArray(matches)) {
     throw new Error(`App Store Connect returned a malformed bundle ID response for ${identifier}.`);
   }
-  if (matches.length === 0) return null;
-  if (matches.length !== 1) {
+  const exactMatches = matches.filter((match) => match?.attributes?.identifier === identifier);
+  if (exactMatches.length === 0) return null;
+  if (exactMatches.length !== 1) {
     throw new Error(
-      `Expected exactly one App ID resource for ${identifier}; received ${matches.length}.`,
+      `Expected exactly one App ID resource for ${identifier}; received ${exactMatches.length}.`,
     );
   }
-  return matches[0];
+  return exactMatches[0];
 }
 
 async function signingTargetProblems(target) {
@@ -335,7 +336,6 @@ async function signingTargetProblems(target) {
   const problems = [];
   const capabilitiesQuery = new URLSearchParams({
     "fields[bundleIdCapabilities]": "capabilityType,settings",
-    limit: "200",
   });
   const capabilities = await ascGetAll(
     `/v1/bundleIds/${bundleIdResource.id}/bundleIdCapabilities?${capabilitiesQuery}`,
@@ -352,7 +352,6 @@ async function signingTargetProblems(target) {
 
   const profilesQuery = new URLSearchParams({
     "fields[profiles]": "name,platform,profileType,profileState,profileContent,uuid,expirationDate",
-    limit: "200",
   });
   const profiles = await ascGetAll(
     `/v1/bundleIds/${bundleIdResource.id}/profiles?${profilesQuery}`,
