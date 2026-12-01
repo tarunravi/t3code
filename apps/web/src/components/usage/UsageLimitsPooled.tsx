@@ -1,3 +1,4 @@
+import type { ServerProvider } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_URL,
   collectHttpQuotaSources,
@@ -10,6 +11,7 @@ import {
   type LimitPoolMember,
   type LimitPoolWindow,
   paceRemainingPercent,
+  providersWithLimits,
   remainingPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
@@ -19,7 +21,6 @@ import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/prov
 import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
 import {
   createContext,
-  Fragment,
   type ReactNode,
   type RefObject,
   use,
@@ -46,6 +47,7 @@ import {
   cursorUsageWindowDetails,
   formatDuration,
   formatResetsIn,
+  limitsNotice,
   resetCreditChoices,
 } from "@t3tools/shared/usageLimitsCopy";
 
@@ -112,7 +114,8 @@ function AccountName({
   readonly account: LimitAccount;
   readonly className?: string;
 }) {
-  if (account.displayName) return <span className={className}>{account.displayName}</span>;
+  const name = segmentAccountName(account);
+  if (name) return <span className={className}>{name}</span>;
   if (account.email) {
     return (
       <span className={cn("inline-flex min-w-0 items-center", className)}>
@@ -125,6 +128,15 @@ function AccountName({
       {providerClients.get(account.driver)?.label ?? String(account.driver)}
     </span>
   );
+}
+
+function segmentAccountName(account: LimitAccount) {
+  const label = providerClients.get(account.driver)?.label;
+  return account.driver === "cursor" &&
+    account.email &&
+    account.displayName?.toLowerCase() === label?.toLowerCase()
+    ? null
+    : account.displayName;
 }
 
 function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
@@ -381,7 +393,8 @@ function SegmentTriggers({
   const segmentLabel = [
     gt("{name}: {remaining}% left", {
       name:
-        account.displayName ?? (account.email ? accountInitials(account.email) : account.driver),
+        segmentAccountName(account) ??
+        (account.email ? accountInitials(account.email) : account.driver),
       remaining,
     }),
     resetsIn,
@@ -646,52 +659,85 @@ function PoolWindowCard({
   );
 }
 
+function PoolHeading({
+  driver,
+  displayName,
+  email,
+  iconUrl,
+  instanceId,
+  summaryCount,
+}: {
+  readonly driver: LimitPool["driver"];
+  readonly displayName?: string | null | undefined;
+  readonly email?: string | undefined;
+  readonly iconUrl?: string | undefined;
+  readonly instanceId?: string | undefined;
+  readonly summaryCount?: number | undefined;
+}) {
+  const gt = useGT();
+  const driverLabel = providerClients.get(driver)?.label ?? String(driver);
+  const isAcpRegistry = driver === "acpRegistry";
+  const label = isAcpRegistry && displayName ? displayName : driverLabel;
+  const distinctName =
+    isAcpRegistry || displayName?.toLowerCase() === label.toLowerCase() ? undefined : displayName;
+  const accountName =
+    distinctName ??
+    (driver === "antigravity" && instanceId && !email
+      ? instanceId === driver
+        ? gt("Primary account")
+        : instanceId
+      : null);
+  return (
+    <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
+      <ProviderInstanceIcon
+        driverKind={driver}
+        displayName={label}
+        acpRegistryIconUrl={iconUrl}
+        indicatorBackground="var(--background)"
+        className="size-5"
+        iconClassName="size-4 text-foreground/80"
+      />
+      {label}
+      {summaryCount !== undefined ? (
+        <span className="truncate font-normal text-muted-foreground">
+          {gt("All accounts · {count}", {
+            count: summaryCount,
+            $context: "limits summed over every account of a provider",
+          })}
+        </span>
+      ) : null}
+      {accountName ? (
+        <span className="truncate font-normal text-muted-foreground">{accountName}</span>
+      ) : null}
+      {email ? <AccountChip email={email} /> : null}
+      {email && hasIndividualLimitPools(driver) ? (
+        <RedactedSensitiveText
+          value={email}
+          ariaLabel={gt("Toggle account email visibility")}
+          revealTooltip={gt("Click to reveal email")}
+          hideTooltip={gt("Click to hide email")}
+          className="truncate font-normal"
+        />
+      ) : null}
+    </h2>
+  );
+}
+
 function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: number }) {
   const color = barColor(pool.driver);
-  const driverLabel = providerClients.get(pool.driver)?.label ?? String(pool.driver);
-  const isAcpRegistry = pool.driver === "acpRegistry";
-  const label = isAcpRegistry && pool.account?.displayName ? pool.account.displayName : driverLabel;
-  const accountName =
-    isAcpRegistry || pool.account?.displayName?.toLowerCase() === label.toLowerCase()
-      ? null
-      : pool.account?.displayName;
   const windows = displayLimitWindows(pool);
   const m = useMessages();
-  const gt = useGT();
+  const input = pool.account?.redeem?.input;
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-        <ProviderInstanceIcon
-          driverKind={pool.driver}
-          displayName={label}
-          acpRegistryIconUrl={pool.account?.iconUrl}
-          indicatorBackground="var(--background)"
-          className="size-5"
-          iconClassName="size-4 text-foreground/80"
-        />
-        {label}
-        {pool.summary ? (
-          <span className="truncate font-normal text-muted-foreground">
-            {gt("All accounts · {count}", {
-              count: pool.accounts.length,
-              $context: "limits summed over every account of a provider",
-            })}
-          </span>
-        ) : null}
-        {accountName ? (
-          <span className="truncate font-normal text-muted-foreground">{accountName}</span>
-        ) : null}
-        {pool.account?.email ? <AccountChip email={pool.account.email} /> : null}
-        {pool.account?.email && hasIndividualLimitPools(pool.driver) ? (
-          <RedactedSensitiveText
-            value={pool.account.email}
-            ariaLabel={gt("Toggle account email visibility")}
-            revealTooltip={gt("Click to reveal email")}
-            hideTooltip={gt("Click to hide email")}
-            className="truncate font-normal"
-          />
-        ) : null}
-      </h2>
+      <PoolHeading
+        driver={pool.driver}
+        displayName={pool.account?.displayName}
+        email={pool.account?.email}
+        iconUrl={pool.account?.iconUrl}
+        instanceId={input && "instanceId" in input ? input.instanceId : undefined}
+        summaryCount={pool.summary ? pool.accounts.length : undefined}
+      />
       {windows.map((window) => {
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
@@ -710,6 +756,12 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
   );
 }
 
+function isAntigravityProbeFailure(provider: ServerProvider) {
+  return (
+    provider.driver === "antigravity" && provider.usageLimits?.unavailable?.reason === "probeFailed"
+  );
+}
+
 export function UsageLimitsPooled({
   presentations,
   now,
@@ -721,13 +773,48 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const allPools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const cursorSummary = allPools.some((pool) => pool.driver === "cursor" && pool.summary);
+  const pools = cursorSummary
+    ? allPools.filter((pool) => pool.driver !== "cursor" || pool.summary)
+    : allPools;
+  const antigravityPoolEnd = pools.findLastIndex((pool) => pool.driver === "antigravity") + 1;
+  const antigravitySections = [...presentations].flatMap(([environmentId, presentation]) =>
+    providersWithLimits(presentation.serverConfig?.providers ?? []).flatMap((provider) => {
+      if (!isAntigravityProbeFailure(provider) || !provider.usageLimits) return [];
+      const notice = limitsNotice(provider.usageLimits, m);
+      if (!notice) return [];
+      const message =
+        presentations.size > 1 ? `${presentation.entry.target.label} · ${notice}` : notice;
+      return [
+        <section
+          key={`notice:${environmentId}:${provider.instanceId}`}
+          className="flex flex-col gap-3"
+        >
+          <PoolHeading
+            driver={provider.driver}
+            displayName={provider.displayName?.trim()}
+            email={provider.auth.email}
+            instanceId={provider.instanceId}
+          />
+          <LimitNotices notices={[message]} />
+        </section>,
+      ];
+    }),
+  );
+  const sections = pools
+    .map((pool) => <PoolSection key={pool.key} pool={pool} now={now} />)
+    .toSpliced(antigravityPoolEnd, 0, ...antigravitySections);
   const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations, m);
+  const notices = collectLimitNotices(
+    presentations,
+    m,
+    (provider) => !isAntigravityProbeFailure(provider),
+  );
   const externalLinks = collectExternalUsageLinks(presentations, m);
   return (
     <div className="flex flex-col gap-8">
-      {pools.length === 0 &&
+      {sections.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
       quotaSources.length === 0 ? (
@@ -735,13 +822,7 @@ export function UsageLimitsPooled({
           <T>No provider on the selected environments reports subscription limits.</T>
         </p>
       ) : null}
-      <SegmentPopoverContext value={segmentPopover}>
-        {pools.map((pool) => (
-          <Fragment key={pool.key}>
-            <PoolSection pool={pool} now={now} />
-          </Fragment>
-        ))}
-      </SegmentPopoverContext>
+      <SegmentPopoverContext value={segmentPopover}>{sections}</SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
         {({ payload }) =>
           payload ? (
