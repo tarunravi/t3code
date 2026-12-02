@@ -36,7 +36,14 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ServerSettings from "../serverSettings.ts";
 import * as LinkThreadHttp from "./linkThreadHttp.ts";
 import * as PeerLinks from "./PeerLinks.ts";
-import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
+import {
+  descriptorOf,
+  layerFetchHttpClient,
+  layerLinkingEnvironment,
+  linkTo,
+  redirectingFetch,
+  servePeer,
+} from "./PeerLinks.testkit.ts";
 import * as PeerThreadRelay from "./PeerThreadRelay.ts";
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
@@ -151,6 +158,65 @@ it.effect("relays a linked thread's snapshot and live items, and stops when the 
       expect(yield* a.relay.item({ ...input, itemId: boxItem })).toEqual({ item: null });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([307, 308] as const)(
+  "does not follow a %s redirect with a link bearer token",
+  (status) =>
+    Effect.gen(function* () {
+      const requests: Array<{ readonly url: string; readonly init: RequestInit | undefined }> = [];
+      const fetch = redirectingFetch({
+        status,
+        location: `https://redirected.invalid${PEER_LINK_THREAD_STREAM_ROUTE}`,
+        requests,
+        target: () =>
+          new Response("", { status: 200, headers: { "content-type": "text/event-stream" } }),
+      });
+      const link = {
+        environmentId: box.environmentId,
+        label: box.label,
+        urls: ["https://peer.example"],
+        access: "read-only" as const,
+        linkedAt: DateTime.makeUnsafe(0),
+        expiresAt: DateTime.makeUnsafe("2030-01-01T00:00:00.000Z"),
+        lastReachedAt: null,
+        lastError: null,
+      };
+      const layer = PeerThreadRelay.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerFetchHttpClient(fetch),
+            Layer.mock(PeerLinks.PeerLinks)({
+              enabled: Effect.succeed(true),
+              get: () => Effect.succeedSome(link),
+              resolve: () =>
+                Effect.succeed({
+                  link,
+                  url: "https://peer.example",
+                  token: "peer-token",
+                  capabilities: box.capabilities,
+                }),
+              recordOutcome: () => Effect.void,
+              recordExpiry: () => Effect.void,
+            }),
+          ),
+        ),
+      );
+      const relay = yield* PeerThreadRelay.PeerThreadRelay.pipe(Effect.provide(layer));
+
+      const failure = yield* relay.subscribe(input).pipe(Stream.runDrain, Effect.flip);
+
+      expect(failure).toMatchObject({
+        reason: "unreachable",
+        label: "Box",
+        cause: `HTTP ${status}`,
+      });
+      expect(requests).toHaveLength(1);
+      expect(
+        requests[0]?.url.startsWith(`https://peer.example${PEER_LINK_THREAD_STREAM_ROUTE}?`),
+      ).toBe(true);
+      expect(requests[0]?.init?.redirect).toBe("manual");
+    }),
 );
 
 it.effect("tells the client when the linked environment closes the stream", () =>

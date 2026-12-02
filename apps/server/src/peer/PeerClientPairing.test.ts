@@ -7,6 +7,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthRelayConfigureScope,
+  AuthSessionId,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
   type ExecutionEnvironmentDescriptor,
@@ -15,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -36,8 +38,10 @@ import * as PeerLinks from "./PeerLinks.ts";
 import {
   descriptorOf,
   layerEnvironmentAuth,
+  layerFetchHttpClient,
   layerLinkingEnvironment,
   linkTo,
+  redirectingFetch,
   type ServedPeer,
   servePeer,
 } from "./PeerLinks.testkit.ts";
@@ -100,6 +104,69 @@ const askBox = (b: ServedPeer, bearer: string | undefined, headers: Record<strin
 
 const linkTokenOf = (a: Effect.Success<typeof makeLaptop>) =>
   a.links.resolve(box.environmentId).pipe(Effect.map((resolved) => resolved.token));
+
+it.effect.each([307, 308] as const)(
+  "does not follow a %s redirect with a link bearer token",
+  (status) =>
+    Effect.gen(function* () {
+      const requests: Array<{ readonly url: string; readonly init: RequestInit | undefined }> = [];
+      const fetch = redirectingFetch({
+        status,
+        location: "https://redirected.invalid/api/peer-link/client-pairing",
+        requests,
+        target: () =>
+          new Response(
+            JSON.stringify({
+              credential: "redirected-pairing",
+              expiresAt: "2030-01-01T00:00:00.000Z",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+      });
+      const link = {
+        environmentId: box.environmentId,
+        label: box.label,
+        urls: ["https://peer.example"],
+        access: "full-access" as const,
+        linkedAt: DateTime.makeUnsafe(0),
+        expiresAt: DateTime.makeUnsafe("2030-01-01T00:00:00.000Z"),
+        lastReachedAt: null,
+        lastError: null,
+      };
+      const layer = PeerClientPairing.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerFetchHttpClient(fetch),
+            Layer.mock(PeerLinks.PeerLinks)({
+              enabled: Effect.succeed(true),
+              get: () => Effect.succeedSome(link),
+              resolve: () =>
+                Effect.succeed({
+                  link,
+                  url: "https://peer.example",
+                  token: "peer-token",
+                  capabilities: box.capabilities,
+                }),
+            }),
+            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+              listClientSessions: () => Effect.succeed([]),
+            }),
+          ),
+        ),
+      );
+      const pairing = yield* PeerClientPairing.PeerClientPairing.pipe(Effect.provide(layer));
+
+      const result = yield* pairing.request(
+        { environmentId: box.environmentId },
+        { sessionId: AuthSessionId.make("session"), scopes: [AuthOrchestrationReadScope] },
+      );
+
+      expect(result.type).toBe("unsupported");
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.url).toBe("https://peer.example/api/peer-link/client-pairing");
+      expect(requests[0]?.init?.redirect).toBe("manual");
+    }),
+);
 
 it.effect(
   "a full-access link gets a client one pairing, with no more than the client holds here",
