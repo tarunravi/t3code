@@ -26,6 +26,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
@@ -48,7 +49,17 @@ const canonicalJson = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   const entries = Object.entries(value)
     .filter(([, entry]) => entry !== undefined)
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => {
+      const leftPoints = Array.from(left, (char) => char.codePointAt(0)!);
+      const rightPoints = Array.from(right, (char) => char.codePointAt(0)!);
+      const length = Math.min(leftPoints.length, rightPoints.length);
+      for (let index = 0; index < length; index++) {
+        if (leftPoints[index] !== rightPoints[index]) {
+          return leftPoints[index]! - rightPoints[index]!;
+        }
+      }
+      return leftPoints.length - rightPoints.length;
+    })
     .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`);
   return `{${entries.join(",")}}`;
 };
@@ -110,6 +121,11 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const httpClient = yield* HttpClient.HttpClient;
+  const peerHttpClient = PeerLinks.redirectManualHttpClient(httpClient);
+  const linksEnabledHere = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.linkedEnvironmentsEnabled),
+    Effect.orElseSucceed(() => false),
+  );
 
   const instanceSupport = Effect.fnUntraced(function* (
     instanceId: ProviderCredentialDistributionPlanInput["instanceId"],
@@ -176,7 +192,7 @@ const make = Effect.gen(function* () {
     payload: ProviderCredentialTransferPayload,
   ) {
     const api = yield* HttpApiClient.make(PeerCredentialApi, { baseUrl: peer.url }).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.provideService(HttpClient.HttpClient, peerHttpClient),
     );
     return yield* api.peerLink
       .providerCredentialImport({
@@ -185,6 +201,64 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.timeout(PeerLinks.probeTimeout(peer.url)));
   });
+
+  type PostImportOutcome =
+    | { readonly type: "response"; readonly response: ProviderCredentialImportResult }
+    | { readonly type: "unreachable" | "refused" | "incompatible" | "failed" };
+
+  /**
+   * Classifies only the transport shape. Response bodies and decode issues are deliberately dropped:
+   * they are not part of the credential-transfer result contract and could carry sensitive text.
+   */
+  const postImportOutcome = (
+    peer: PeerLinks.ResolvedPeerLink,
+    payload: ProviderCredentialTransferPayload,
+  ): Effect.Effect<PostImportOutcome> =>
+    postImport(peer, payload).pipe(
+      Effect.map((response) => ({ type: "response" as const, response })),
+      Effect.catchTags({
+        EnvironmentHttpUnauthorizedError: () => Effect.succeed({ type: "refused" as const }),
+        EnvironmentHttpForbiddenError: () => Effect.succeed({ type: "refused" as const }),
+        EnvironmentHttpInternalServerError: () => Effect.succeed({ type: "failed" as const }),
+        TimeoutError: () => Effect.succeed({ type: "unreachable" as const }),
+        HttpClientError: (error) =>
+          Effect.succeed(
+            error.reason instanceof HttpClientError.TransportError
+              ? ({ type: "unreachable" as const } satisfies PostImportOutcome)
+              : ({ type: "incompatible" as const } satisfies PostImportOutcome),
+          ),
+        SchemaError: () => Effect.succeed({ type: "incompatible" as const }),
+      }),
+      Effect.orElseSucceed(() => ({ type: "incompatible" as const })),
+    );
+
+  const outcomeTarget = (
+    outcome: Exclude<PostImportOutcome, { readonly type: "response" }>,
+    noun: "check" | "import",
+  ) => {
+    switch (outcome.type) {
+      case "unreachable":
+        return {
+          status: "unreachable" as const,
+          detail: `The linked environment did not answer the credential-distribution ${noun}.`,
+        };
+      case "refused":
+        return {
+          status: "refused" as const,
+          detail: `The linked environment refused the credential-distribution ${noun}.`,
+        };
+      case "incompatible":
+        return {
+          status: "incompatible" as const,
+          detail: `The linked environment answered in a form this version cannot use for credential distribution. Update both environments.`,
+        };
+      case "failed":
+        return {
+          status: "failed" as const,
+          detail: `The linked environment could not complete the credential-distribution ${noun}.`,
+        };
+    }
+  };
 
   const targetBase = (
     environmentId: EnvironmentId,
@@ -246,18 +320,10 @@ const make = Effect.gen(function* () {
         "Update the linked environment to a version that supports credential distribution.",
       );
     }
-    const result = yield* postImport(peer, dryRunPayload(fingerprint)).pipe(
-      Effect.map((response) => ({ type: "response" as const, response })),
-      // Never retain or log the cause here: a peer/http decoding failure can carry response text.
-      Effect.orElseSucceed(() => ({ type: "unreachable" as const })),
-    );
-    if (result.type === "unreachable") {
-      return targetBase(
-        link.environmentId,
-        peer.link.label,
-        "unreachable",
-        "The linked environment did not accept the credential-distribution check.",
-      );
+    const result = yield* postImportOutcome(peer, dryRunPayload(fingerprint));
+    if (result.type !== "response") {
+      const outcome = outcomeTarget(result, "check");
+      return targetBase(link.environmentId, peer.link.label, outcome.status, outcome.detail);
     }
     switch (result.response.status) {
       case "validated":
@@ -435,17 +501,10 @@ const make = Effect.gen(function* () {
             credential: support.credential,
             dryRun: false,
           };
-          const result = yield* postImport(peer, payload).pipe(
-            Effect.map((response) => ({ type: "response" as const, response })),
-            // Never retain or log the cause here: a peer/http decoding failure can carry response text.
-            Effect.orElseSucceed(() => ({ type: "unreachable" as const })),
-          );
-          if (result.type === "unreachable") {
-            return finish(
-              peer.link.label,
-              "unreachable",
-              "The linked environment did not accept the credential import.",
-            );
+          const result = yield* postImportOutcome(peer, payload);
+          if (result.type !== "response") {
+            const outcome = outcomeTarget(result, "import");
+            return finish(peer.link.label, outcome.status, outcome.detail);
           }
           switch (result.response.status) {
             case "imported":
@@ -497,6 +556,11 @@ const make = Effect.gen(function* () {
     caller: EnvironmentAuth.McpClientSession,
     payload: ProviderCredentialTransferPayload,
   ) {
+    if (!(yield* linksEnabledHere)) {
+      return yield* new ProviderCredentialImportRefused({
+        message: PeerLinks.LINKED_ENVIRONMENTS_OFF,
+      });
+    }
     const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
     if (
       !caller.peerLink ||
@@ -505,6 +569,17 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new ProviderCredentialImportRefused({
         message: "Only a full-access linked environment may import a provider credential.",
+      });
+    }
+    // The registration-bound identity stops a link token from naming another source environment.
+    // It is not cryptographic proof of the original requester: the environment asserts its ID when
+    // the link is registered, so provenance claims must stay limited to that trust boundary.
+    if (
+      caller.peerLinkEnvironmentId === undefined ||
+      payload.sourceEnvironmentId !== caller.peerLinkEnvironmentId
+    ) {
+      return yield* new ProviderCredentialImportRefused({
+        message: "The linked environment session does not match this credential transfer source.",
       });
     }
     const targetEnvironmentId = yield* environment.getEnvironmentId;
@@ -525,6 +600,9 @@ const make = Effect.gen(function* () {
     ) {
       return { status: "unsupported" } satisfies ProviderCredentialImportResult;
     }
+    if (!payload.dryRun && payload.credential?._tag === "unsupportedCredential") {
+      return { status: "unsupported" } satisfies ProviderCredentialImportResult;
+    }
     const existing = yield* providerAuth
       .exportCredentialTransfer({ instanceId: payload.instanceId })
       .pipe(Effect.option);
@@ -540,8 +618,10 @@ const make = Effect.gen(function* () {
         : ({ status: "failed" } satisfies ProviderCredentialImportResult);
     }
     const credential = payload.credential;
+    if (credential === null || credential._tag === "unsupportedCredential") {
+      return { status: "fingerprint_mismatch" } satisfies ProviderCredentialImportResult;
+    }
     if (
-      credential === null ||
       !credentialMatchesDriver(credential, payload.driver) ||
       providerCredentialFingerprint(credential) !== payload.fingerprint
     ) {

@@ -898,7 +898,7 @@ function ProviderAccount({
           <ListRowLayout
             label={gt("Distribute sign-in")}
             description={gt(
-              "Copying provider sign-in to linked environments is available in web or desktop Settings.",
+              "Provider sign-in distribution is available in web or desktop Settings where supported.",
             )}
           />
         </View>

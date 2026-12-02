@@ -1,4 +1,8 @@
+import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
@@ -16,6 +20,75 @@ export const ProviderCredentialTransferCredential = Schema.TaggedStruct("codexCh
 });
 export type ProviderCredentialTransferCredential = typeof ProviderCredentialTransferCredential.Type;
 
+/** Decoded in place of a credential variant this version does not know; its material is dropped. */
+export const UnsupportedProviderCredentialTransferCredential = Schema.TaggedStruct(
+  "unsupportedCredential",
+  { credentialTag: Schema.String },
+);
+export type UnsupportedProviderCredentialTransferCredential =
+  typeof UnsupportedProviderCredentialTransferCredential.Type;
+
+const decodeKnownTransferCredential = Schema.decodeUnknownEffect(
+  ProviderCredentialTransferCredential,
+);
+
+/**
+ * The transfer wire credential. Unknown future variants decode to a bounded unsupported marker so
+ * the target can answer `unsupported` explicitly instead of rejecting the whole envelope.
+ */
+export const ProviderCredentialTransferWireCredential = Schema.Unknown.pipe(
+  Schema.decodeTo(
+    Schema.Union([
+      ProviderCredentialTransferCredential,
+      UnsupportedProviderCredentialTransferCredential,
+    ]),
+    SchemaTransformation.transformEffect({
+      decode: (value, options) => {
+        const credentialTag =
+          Predicate.isObject(value) &&
+          Predicate.hasProperty(value, "_tag") &&
+          typeof value._tag === "string"
+            ? value._tag
+            : "malformed";
+        // A malformed credential for a version this build knows stays a hard envelope error;
+        // only an unknown variant degrades to the explicit unsupported marker.
+        return credentialTag === "codexChatGpt"
+          ? decodeKnownTransferCredential(value).pipe(
+              Effect.mapError(
+                () =>
+                  new SchemaIssue.InvalidValue(
+                    { message: "Malformed provider credential transfer material" },
+                    value,
+                    options,
+                  ),
+              ),
+            )
+          : Effect.succeed({
+              _tag: "unsupportedCredential" as const,
+              credentialTag,
+            });
+      },
+      encode: (
+        value:
+          | ProviderCredentialTransferCredential
+          | UnsupportedProviderCredentialTransferCredential,
+        options,
+      ) =>
+        value._tag === "unsupportedCredential"
+          ? Effect.fail(
+              new SchemaIssue.InvalidValue(
+                { message: "Unsupported credential variants are never sent" },
+                value,
+                options,
+              ),
+            )
+          : Effect.succeed(value),
+    }),
+  ),
+);
+export type ProviderCredentialTransferWireCredential =
+  typeof ProviderCredentialTransferWireCredential.Type;
+
 /**
  * Versioned server-to-server credential material. This schema is for the peer-link
  * import endpoint only: it must never appear in a client RPC result, projection,
@@ -29,7 +102,7 @@ export const ProviderCredentialTransferPayload = Schema.Struct({
   driver: ProviderDriverKind,
   fingerprint: ProviderCredentialFingerprint,
   /** Null only for a dry run: target topology can be validated without transmitting the secret. */
-  credential: Schema.NullOr(ProviderCredentialTransferCredential),
+  credential: Schema.NullOr(ProviderCredentialTransferWireCredential),
   dryRun: Schema.Boolean,
 });
 export type ProviderCredentialTransferPayload = typeof ProviderCredentialTransferPayload.Type;
@@ -68,6 +141,8 @@ export const ProviderCredentialPlanTargetStatus = Schema.Literals([
   "driver_mismatch",
   "expired",
   "not_full_access",
+  "refused",
+  "incompatible",
   "failed",
 ]);
 export type ProviderCredentialPlanTargetStatus = typeof ProviderCredentialPlanTargetStatus.Type;
@@ -80,6 +155,8 @@ export const ProviderCredentialDistributionTargetStatus = Schema.Literals([
   "missing_instance",
   "driver_mismatch",
   "not_full_access",
+  "refused",
+  "incompatible",
   "expired",
   "failed",
 ]);

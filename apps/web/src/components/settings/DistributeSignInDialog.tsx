@@ -79,13 +79,6 @@ export function DistributeSignInDialog({
       if (runRef.current === run) {
         if (outcome._tag === "Success") {
           setPlan(outcome.value);
-          setSelected(
-            new Set(
-              outcome.value.targets
-                .filter((target) => target.status === "eligible")
-                .map((target) => target.environmentId),
-            ),
-          );
         } else if (!isAtomCommandInterrupted(outcome)) {
           setError(errorText(outcome, gt("Could not check the linked environments.")));
         }

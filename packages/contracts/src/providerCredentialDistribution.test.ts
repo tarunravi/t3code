@@ -50,6 +50,22 @@ describe("provider credential distribution contracts", () => {
     expect(Exit.isSuccess(decode({ ...payload, credential: null, dryRun: true }))).toBe(true);
   });
 
+  it("decodes an unknown future credential variant to an explicit unsupported marker", () => {
+    const futureCredential = {
+      _tag: "futureProviderCredential",
+      secretMaterial: "must-not-survive-decode",
+    };
+    const decoded = decodeTransferPayload({ ...payload, credential: futureCredential });
+    expect(Exit.isSuccess(decoded)).toBe(true);
+    if (Exit.isSuccess(decoded)) {
+      expect(decoded.value.credential).toEqual({
+        _tag: "unsupportedCredential",
+        credentialTag: "futureProviderCredential",
+      });
+      expect(JSON.stringify(decoded.value)).not.toContain("must-not-survive-decode");
+    }
+  });
+
   it("rejects wrong versions and malformed fingerprints", () => {
     const decode = decodeTransferPayload;
     expect(Exit.isFailure(decode({ ...payload, version: 2 }))).toBe(true);
