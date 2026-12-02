@@ -113,6 +113,10 @@ const harness = (world: World, caller: Caller) => {
           return { sequence: 1, storedEvents: [] };
         }),
       findManagedBotThreadId: (botId) => Effect.succeed(world.botThreads.get(botId) ?? null),
+      listManagedBotThreadIds: (botId) => {
+        const threadId = world.botThreads.get(botId);
+        return Effect.succeed(threadId === undefined ? [] : [threadId]);
+      },
       findThread: (threadId) =>
         Effect.succeed(
           world.botThreads.get(botIdOf(threadId)) === threadId ? shell(threadId) : null,
