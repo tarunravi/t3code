@@ -29,7 +29,7 @@ const credential = {
   },
 };
 
-const payload = {
+const payload: ProviderCredentialTransferPayload = {
   version: PROVIDER_CREDENTIAL_TRANSFER_VERSION,
   sourceEnvironmentId: EnvironmentId.make("environment-source"),
   targetEnvironmentId: EnvironmentId.make("environment-target"),
@@ -41,13 +41,32 @@ const payload = {
 };
 
 const decodeTransferPayload = Schema.decodeUnknownExit(ProviderCredentialTransferPayload);
+const encodeTransferPayload = Schema.encodeSync(ProviderCredentialTransferPayload);
 const decodeDistributionResult = Schema.decodeUnknownExit(ProviderCredentialDistributionResult);
 
 describe("provider credential distribution contracts", () => {
   it("accepts the versioned peer transfer payload, including a credential-free dry run", () => {
     const decode = decodeTransferPayload;
     expect(Exit.isSuccess(decode(payload))).toBe(true);
-    expect(Exit.isSuccess(decode({ ...payload, credential: null, dryRun: true }))).toBe(true);
+
+    const dryRunPayload: ProviderCredentialTransferPayload = {
+      ...payload,
+      credential: null,
+      dryRun: true,
+    };
+    const decoded = decode(dryRunPayload);
+    expect(Exit.isSuccess(decoded)).toBe(true);
+    if (Exit.isSuccess(decoded)) {
+      expect(decoded.value.credential).toBeNull();
+    }
+
+    const encoded = encodeTransferPayload(dryRunPayload);
+    expect(encoded.credential).toBeNull();
+    const roundTripped = decode(encoded);
+    expect(Exit.isSuccess(roundTripped)).toBe(true);
+    if (Exit.isSuccess(roundTripped)) {
+      expect(roundTripped.value.credential).toBeNull();
+    }
   });
 
   it("decodes an unknown future credential variant to an explicit unsupported marker", () => {
@@ -64,6 +83,19 @@ describe("provider credential distribution contracts", () => {
       });
       expect(JSON.stringify(decoded.value)).not.toContain("must-not-survive-decode");
     }
+  });
+
+  it("rejects malformed material for a credential variant this version knows", () => {
+    const malformedCredential = {
+      ...credential,
+      profile: {
+        ...credential.profile,
+        credentials: { ...credential.profile.credentials, accessToken: "" },
+      },
+    };
+    expect(
+      Exit.isFailure(decodeTransferPayload({ ...payload, credential: malformedCredential })),
+    ).toBe(true);
   });
 
   it("rejects wrong versions and malformed fingerprints", () => {

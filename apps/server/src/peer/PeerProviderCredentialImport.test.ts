@@ -10,6 +10,7 @@ import {
   ProviderSetupError,
   ThreadId,
   type ExecutionEnvironmentDescriptor,
+  type ProviderCredentialImportResult,
   type ProviderCredentialTransferCredential,
   type ProviderCredentialTransferPayload,
 } from "@t3tools/contracts";
@@ -25,6 +26,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { Toolkit } from "effect/ai";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
@@ -94,7 +96,13 @@ const providerInstance = {
 const serveBox = (descriptor: ExecutionEnvironmentDescriptor = box) =>
   Effect.gen(function* () {
     const imported = yield* Ref.make<ReadonlyArray<ProviderCredentialTransferCredential>>([]);
-    const distribution = ProviderCredentialDistribution.layer.pipe(
+    const dryRunCredentials = yield* Ref.make<
+      ReadonlyArray<ProviderCredentialTransferPayload["credential"]>
+    >([]);
+    const importResults = yield* Ref.make<ReadonlyArray<ProviderCredentialImportResult["status"]>>(
+      [],
+    );
+    const realDistribution = ProviderCredentialDistribution.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
@@ -126,13 +134,30 @@ const serveBox = (descriptor: ExecutionEnvironmentDescriptor = box) =>
         ),
       ),
     );
+    const distribution = Layer.effect(
+      ProviderCredentialDistribution.ProviderCredentialDistribution,
+      Effect.gen(function* () {
+        const service = yield* ProviderCredentialDistribution.ProviderCredentialDistribution;
+        return {
+          plan: service.plan,
+          distribute: service.distribute,
+          import: (caller, payload) =>
+            Ref.update(dryRunCredentials, (seen) =>
+              payload.dryRun ? [...seen, payload.credential] : seen,
+            ).pipe(
+              Effect.andThen(service.import(caller, payload)),
+              Effect.tap((result) => Ref.update(importResults, (seen) => [...seen, result.status])),
+            ),
+        } satisfies ProviderCredentialDistribution.ProviderCredentialDistribution["Service"];
+      }),
+    ).pipe(Layer.provide(realDistribution));
     const peer = yield* servePeer(
       descriptor,
       McpHttpServer.toolkitRegistration(NoTools, McpToolAccess.toLayer(NoTools, {})),
       Layer.empty,
       distribution,
     );
-    return { ...peer, imported };
+    return { ...peer, imported, dryRunCredentials, importResults };
   });
 
 const makeLinking = Effect.map(Layer.build(layerLinkingEnvironment(laptop)), (context) =>
@@ -171,6 +196,48 @@ it.effect("a full-access linked environment imports a credential through the pee
       // The registration-bound source identity is what lets this exact payload authenticate.
       assert.equal(yield* askBox(b, token, payload(laptop.environmentId)), 200);
       assert.equal((yield* Ref.get(b.imported)).length, 1);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("validates a source dry run through the peer route with a null credential", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox();
+      const links = yield* makeLinking;
+      yield* linkTo(links, b, "full-access");
+      const sourceDistribution = ProviderCredentialDistribution.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+              getInstance: () => Effect.succeed(providerInstance),
+            }),
+            Layer.mock(ProviderAuthService.ProviderAuthService)({
+              exportCredentialTransfer: () => Effect.succeed(credential()),
+              importCredentialTransfer: () =>
+                Effect.die("a source dry run does not import credential material"),
+            }),
+            Layer.succeed(PeerLinks.PeerLinks, links),
+            Layer.succeed(ServerEnvironment.ServerEnvironment, {
+              getEnvironmentId: Effect.succeed(laptop.environmentId),
+              getDescriptor: Effect.succeed(laptop),
+            }),
+            ServerSettings.layerTest({ linkedEnvironmentsEnabled: true }),
+            FetchHttpClient.layer,
+          ),
+        ),
+      );
+      const source = yield* ProviderCredentialDistribution.ProviderCredentialDistribution.pipe(
+        Effect.provide(sourceDistribution),
+      );
+      const plan = yield* source.plan({ instanceId });
+      assert.deepEqual(
+        plan.targets.map((target) => target.status),
+        ["eligible"],
+      );
+      assert.deepEqual(yield* Ref.get(b.dryRunCredentials), [null]);
+      assert.deepEqual(yield* Ref.get(b.importResults), ["validated"]);
+      assert.deepEqual(yield* Ref.get(b.imported), []);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -101,8 +101,12 @@ export const ProviderCredentialTransferPayload = Schema.Struct({
   instanceId: ProviderInstanceId,
   driver: ProviderDriverKind,
   fingerprint: ProviderCredentialFingerprint,
-  /** Null only for a dry run: target topology can be validated without transmitting the secret. */
-  credential: Schema.NullOr(ProviderCredentialTransferWireCredential),
+  /**
+   * Null only for a dry run: target topology can be validated without transmitting the secret.
+   * Null comes first because the wire credential starts from Schema.Unknown, which also
+   * accepts null.
+   */
+  credential: Schema.Union([Schema.Null, ProviderCredentialTransferWireCredential]),
   dryRun: Schema.Boolean,
 });
 export type ProviderCredentialTransferPayload = typeof ProviderCredentialTransferPayload.Type;
