@@ -209,7 +209,9 @@ export function indexBotActivity(threads: readonly EnvironmentThreadShell[]) {
     byThread.set(keyFor(thread.environmentId, thread.id), thread);
     if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
     const owner = thread.source.managedByBotId;
-    if (owner !== undefined) group(byOwner, keyFor(thread.environmentId, owner), thread);
+    if (owner !== undefined && !isBotHelperThread(thread)) {
+      group(byOwner, keyFor(thread.environmentId, owner), thread);
+    }
     const parentId = thread.lineage.parentThreadId;
     if (thread.lineage.relationshipToParent === "subagent" && parentId !== null) {
       group(byParent, keyFor(thread.environmentId, parentId), thread);
@@ -240,15 +242,16 @@ export function indexBotActivity(threads: readonly EnvironmentThreadShell[]) {
           child.pendingSubagentRequest != null;
         const status =
           child.runtime?.status ?? child.source.activityRunStatus ?? child.source.status;
-        if (
-          roster !== "live" &&
-          !needsAttention &&
-          !threadRunStatusIsActive(status) &&
-          !backgroundWorkHoldsCompletion(child.pendingBackgroundTasks) &&
-          (roster !== "pending" || (status !== "idle" && terminalRunStatus(status)))
-        ) {
-          return;
-        }
+        const active =
+          threadRunStatusIsActive(status) ||
+          backgroundWorkHoldsCompletion(child.pendingBackgroundTasks);
+        const liveChild =
+          roster === "live" ||
+          active ||
+          child.hasPendingApprovals ||
+          child.pendingSubagentRequest != null ||
+          (roster === "pending" && (status === "idle" || !terminalRunStatus(status)));
+        if (!liveChild) return;
         const key = keyFor(child.environmentId, child.id);
         helpers.set(key, {
           key,

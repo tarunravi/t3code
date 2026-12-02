@@ -1,4 +1,5 @@
 import {
+  BotId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectId,
@@ -195,6 +196,72 @@ describe("bot activity from quiet thread shells", () => {
       environmentId: remoteEnvironmentId,
       threadId: remote.id,
     });
+  });
+
+  it("does not keep a completed helper only for a stale user-input mark", () => {
+    const completedInput = presentThreadShell(environmentId, {
+      ...helper,
+      status: "completed",
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("stale-question"),
+        kind: "user_input",
+        createdAt: v2Now,
+      },
+    });
+    const activity = indexBotActivity([
+      presentThreadShell(environmentId, parent),
+      completedInput,
+    ]).forBot(environmentId, "kai", parent.id);
+    expect(activity.working).toBe(false);
+    expect(activity.helpers).toEqual([]);
+
+    const completedApproval = presentThreadShell(environmentId, {
+      ...helper,
+      status: "completed",
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("pending-approval"),
+        kind: "command",
+        createdAt: v2Now,
+      },
+    });
+    const attention = indexBotActivity([
+      presentThreadShell(environmentId, parent),
+      completedApproval,
+    ]).forBot(environmentId, "kai", parent.id);
+    expect(attention.helpers).toHaveLength(1);
+    expect(attention.helpers[0]?.needsAttention).toBe(true);
+  });
+
+  it("does not treat helper threads as bot parents or owned preview threads", () => {
+    const botId = BotId.make("kai");
+    const ownedParent = presentThreadShell(environmentId, {
+      ...parent,
+      managedByBotId: botId,
+    });
+    const ownedHelper = presentThreadShell(environmentId, {
+      ...helper,
+      managedByBotId: botId,
+      status: "running",
+    });
+    const grandchild = presentThreadShell(environmentId, {
+      ...helper,
+      id: ThreadId.make("grandchild-review"),
+      title: "Grandchild review",
+      status: "running",
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: helper.id,
+        relationshipToParent: "subagent",
+      },
+    });
+    const activity = indexBotActivity([ownedParent, ownedHelper, grandchild]).forBot(
+      environmentId,
+      "kai",
+      parent.id,
+    );
+    expect(activity.ownedThreads.map((thread) => thread.id)).toEqual([parent.id]);
+    expect(activity.helpers).toHaveLength(1);
+    expect(activity.helpers[0]?.threadRef).toEqual({ environmentId, threadId: helper.id });
   });
 });
 

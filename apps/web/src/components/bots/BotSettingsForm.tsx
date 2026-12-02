@@ -16,7 +16,7 @@ import { sameBotModel, useBotModelChoices, type BotModelRef } from "./botModels.
 import { saveBotSettings, type BotCard } from "./botRegistry.ts";
 
 const toggleRowClassName =
-  "px-4 [&>div:first-child]:flex [&>div:first-child]:flex-row [&>div:first-child]:items-center [&>div:first-child>div:last-child]:w-auto";
+  "px-4 [&_h3]:text-xs [&>div:first-child]:flex [&>div:first-child]:flex-row [&>div:first-child]:items-center [&>div:first-child>div:last-child]:w-auto";
 
 /**
  * Mascot look, model, daily token cap, Cubism model path and voice for one bot.
@@ -113,7 +113,7 @@ export function BotSettingsForm(props: {
         void save();
       }}
     >
-      <SettingsRow title={gt("Appearance")} className="px-4 pb-3">
+      <SettingsRow title={gt("Appearance")} className={page ? "pb-3" : "px-4 pb-3 [&_h3]:text-xs"}>
         <div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
           <BotMascot shape={shape} color={color} size={36} working={props.working ?? false} />
           <BotLookPicker
@@ -234,7 +234,7 @@ export function BotSettingsForm(props: {
           }
         />
       ) : null}
-      <div className="space-y-2 px-4 py-3">
+      <div className={cn("space-y-2 py-3", page ? "px-3 sm:px-4" : "px-4")}>
         {error === null ? null : <p className="text-destructive">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" size="compact" onClick={props.onDone}>

@@ -1,6 +1,10 @@
 import { BOT_COLORS } from "@t3tools/bots/look";
 import { BOT_CHARACTER_IDS, MAX_BOT_NAME, type BotCharacterId } from "@t3tools/bots/settings";
-import { effectiveBotModel, indexBotActivity } from "@t3tools/client-runtime/state/models";
+import {
+  effectiveBotModel,
+  indexBotActivity,
+  isBotHelperThread,
+} from "@t3tools/client-runtime/state/models";
 import { resolveSubagentMetadata } from "@t3tools/client-runtime/state/subagent-display";
 import {
   AuthSettingsWriteScope,
@@ -230,6 +234,7 @@ export function BotsSidebarSection(props: {
         const id = thread.source.managedByBotId;
         return thread.environmentId === primaryEnvironmentId &&
           id !== undefined &&
+          !isBotHelperThread(thread) &&
           !listedBotIds.has(id)
           ? [id]
           : [];
@@ -450,7 +455,7 @@ export function BotsSidebarSection(props: {
                               label={label}
                               render={
                                 ref === null ? (
-                                  <span className={className} role="img" aria-label={label} />
+                                  <span className={className} />
                                 ) : (
                                   <button
                                     type="button"
@@ -476,6 +481,7 @@ export function BotsSidebarSection(props: {
                                 aria-hidden
                               />
                               <span className="min-w-0 flex-1 truncate">{title}</span>
+                              {ref === null ? <span className="sr-only"> ({status})</span> : null}
                             </SharedTooltipTrigger>
                           </li>
                         );

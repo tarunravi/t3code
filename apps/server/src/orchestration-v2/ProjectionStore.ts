@@ -2339,7 +2339,13 @@ function botHelperRoster(
   turnItems: ReadonlyArray<ShellPendingTurnItem>,
   runs?: OrchestrationV2ThreadProjection["runs"],
 ): Pick<OrchestrationV2ThreadShell, "activeSubagents"> {
-  if (thread.managedByBotId === undefined && !isBotShellThread(thread.id)) return {};
+  if (
+    thread.lineage.relationshipToParent === "subagent" ||
+    thread.delegatedFrom != null ||
+    (thread.managedByBotId === undefined && !isBotShellThread(thread.id))
+  ) {
+    return {};
+  }
   return {
     activeSubagents: pendingBackgroundTurnItems({ turnItems, ...(runs ? { runs } : {}) }).flatMap(
       (item) =>
