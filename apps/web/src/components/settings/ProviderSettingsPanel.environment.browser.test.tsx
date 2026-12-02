@@ -37,6 +37,7 @@ const state = vi.hoisted(() => ({
   updateProvider: vi.fn(),
   uninstall: vi.fn(),
   acceptUrlAuth: vi.fn(),
+  distributionPlan: vi.fn(),
   updateSettings: vi.fn(),
   updateModelPreferences: vi.fn(),
   toggleFavorite: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock(import("../../state/server"), async (original) => {
     updateProvider: "update",
     uninstallAcpRegistryManagedBinary: "uninstall",
     acceptAcpRegistryUrlAuth: "accept-url-auth",
+    providerCredentialDistributionPlan: "distribution-plan",
   } as const;
   const labelled = Object.fromEntries(
     Object.entries(commandLabels).map(([key, label]) => [
@@ -85,6 +87,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       update: state.updateProvider,
       uninstall: state.uninstall,
       "accept-url-auth": state.acceptUrlAuth,
+      "distribution-plan": state.distributionPlan,
     })[command.label ?? ""] ?? vi.fn()) as never,
 }));
 vi.mock(import("~/localApi"), async (original) => {
@@ -254,6 +257,16 @@ async function setup() {
   state.updateProvider.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.uninstall.mockReset().mockResolvedValue(AsyncResult.success({}));
   state.acceptUrlAuth.mockReset().mockResolvedValue(AsyncResult.success({ accepted: true }));
+  state.distributionPlan.mockReset().mockResolvedValue(
+    AsyncResult.success({
+      instanceId: codexId,
+      driver: ProviderDriverKind.make("codex"),
+      support: "ready",
+      supportDetail: null,
+      rollbackSupported: false,
+      targets: [],
+    }),
+  );
   await setCapabilities(null);
   await setProviders([]);
 }
@@ -602,6 +615,9 @@ describe("EnvironmentProviderSettings routing", () => {
     ]);
     await using _screen = await render(panel({ targetInstanceId: codexId }));
     await expect.element(page.getByRole("button", { name: "Reconnect account" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /^Distribute sign-in/ }))
+      .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Use existing CLI" }).element());
 
     expect(state.mutateProviderInstance).toHaveBeenCalledWith(
@@ -616,6 +632,89 @@ describe("EnvironmentProviderSettings routing", () => {
       },
       {},
     );
+  });
+});
+
+describe("EnvironmentProviderSettings managed Codex sign-in distribution", () => {
+  const codex = ProviderDriverKind.make("codex");
+  const managedSettings = () => ({
+    ...DEFAULT_UNIFIED_SETTINGS,
+    providerInstances: {
+      [codexId]: {
+        driver: codex,
+        enabled: true,
+        config: { enabled: true, setupMode: "managed" },
+      },
+    },
+  });
+  const idleAuth = () => ({
+    instanceId: codexId,
+    phase: "idle" as const,
+    flowId: null,
+    authorizationUrl: null,
+    expiresAt: null,
+    message: null,
+  });
+
+  it("opens distribution for an authenticated idle managed sign-in", async () => {
+    await setup();
+    state.settings = managedSettings();
+    state.providerAuth = idleAuth();
+    await setProviders([
+      {
+        ...provider(),
+        displayName: "Codex",
+        setup: { canAuthenticate: true, canInstall: true },
+      },
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+
+    const entry = page.getByRole("button", { name: /^Distribute sign-in/ });
+    await expect.element(entry).toBeVisible();
+    await userEvent.click(entry);
+
+    await expect.element(page.getByText(/Copy the Codex sign-in from Remote device/)).toBeVisible();
+    await vi.waitFor(() =>
+      expect(state.distributionPlan).toHaveBeenCalledWith({
+        environmentId,
+        input: { instanceId: codexId },
+      }),
+    );
+  });
+
+  it("does not show the distribution entry point for the existing CLI", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexId]: {
+          driver: codex,
+          enabled: true,
+          config: { enabled: true, setupMode: "existing" },
+        },
+      },
+    };
+    state.providerAuth = idleAuth();
+    await setProviders([{ ...provider(), setup: { canAuthenticate: false, canInstall: false } }]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+
+    await expect.element(page.getByRole("button", { name: "Select Codex" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /^Distribute sign-in/ }))
+      .not.toBeInTheDocument();
+  });
+
+  it("does not show the distribution entry point in read-only settings", async () => {
+    await setup();
+    state.settings = managedSettings();
+    state.providerAuth = idleAuth();
+    await setProviders([{ ...provider(), setup: { canAuthenticate: true, canInstall: true } }]);
+    await using _screen = await render(panel({ targetInstanceId: codexId, readOnly: true }));
+
+    await expect.element(page.getByRole("button", { name: "Change account" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /^Distribute sign-in/ }))
+      .not.toBeInTheDocument();
   });
 });
 

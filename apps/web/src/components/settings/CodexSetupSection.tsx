@@ -45,6 +45,7 @@ import { Button } from "../ui/button";
 import { ChatGptConnectionButton } from "./ChatGptConnectionButton";
 import { ChatGptUsageButton } from "./ChatGptUsageButton";
 import { ChatGptAccountPicker } from "./ChatGptAccountPicker";
+import { DistributeSignInDialog } from "./DistributeSignInDialog";
 import { Input } from "../ui/input";
 import { OpenAI } from "../Icons";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
@@ -93,6 +94,7 @@ function readSignInRouting(environmentId: EnvironmentId) {
 
 interface CodexSetupSectionProps {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel?: string | undefined;
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider | undefined;
   readonly mode: "managed" | "existing";
@@ -267,6 +269,7 @@ export function AddManagedCodexAccountDialog({
 
 function ManagedCodexSetup({
   environmentId,
+  environmentLabel,
   instanceId,
   provider,
   enabled,
@@ -301,6 +304,7 @@ function ManagedCodexSetup({
   );
   const auth = handoffQuery.data?.phase === "auth" ? handoffQuery.data.state : authQuery.data;
   const [accountPickerOpen, setAccountPickerOpen] = useState(false);
+  const [distributionOpen, setDistributionOpen] = useState(false);
   const [requestedMethodId, setRequestedMethodId] = useState("chatgpt");
   const reconnectEmail = auth?.methods?.find((method) => method.id === "chatgpt")?.accountEmail;
   const requestedAccountEmail = auth?.methods?.find(
@@ -398,6 +402,14 @@ function ManagedCodexSetup({
   const unavailable =
     readOnly || !enabled || pending || authQuery.error !== null || installQuery.error !== null;
   const busy = pending || authInProgress || installActive;
+  const canDistributeSignIn =
+    provider !== undefined &&
+    environmentLabel !== undefined &&
+    presentation !== "onboarding" &&
+    readOnly !== true &&
+    authenticated &&
+    !authActive &&
+    !installActive;
 
   const run = async <A, E>(
     request: () => Promise<AtomCommandResult<A, E>>,
@@ -979,6 +991,16 @@ function ManagedCodexSetup({
   return (
     <section aria-label={gt("Codex setup")} className="divide-y divide-border/50">
       {accountPicker}
+      {provider !== undefined && environmentLabel !== undefined && canDistributeSignIn ? (
+        <DistributeSignInDialog
+          open={distributionOpen}
+          onOpenChange={setDistributionOpen}
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          instanceId={instanceId}
+          provider={provider}
+        />
+      ) : null}
       <SettingsRow
         title={gt("ChatGPT account")}
         description={accountDescription}
@@ -1043,6 +1065,16 @@ function ManagedCodexSetup({
                 >
                   <T>Change account</T>
                 </Button>
+                {canDistributeSignIn ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={unavailable || busy}
+                    onClick={() => setDistributionOpen(true)}
+                  >
+                    <T>Distribute sign-in…</T>
+                  </Button>
+                ) : null}
                 <Button
                   size="sm"
                   variant="ghost"
