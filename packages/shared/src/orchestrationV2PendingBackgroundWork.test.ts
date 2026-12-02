@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, ProviderThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ProviderThreadId, ThreadId } from "@t3tools/contracts";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
@@ -314,6 +314,10 @@ describe("derivePendingBackgroundWork", () => {
 
 describe("derivePendingBackgroundWork kinds", () => {
   it("keeps the roster's kinds and names turn items by their type", () => {
+    const remoteChild = {
+      environmentId: EnvironmentId.make("test-remote"),
+      threadId: ThreadId.make("thread:child"),
+    };
     const tasks = derivePendingBackgroundWork({
       latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
       providerThreads: [
@@ -357,6 +361,13 @@ describe("derivePendingBackgroundWork kinds", () => {
           childThreadId: "thread:other" as never,
         },
         {
+          id: "item-sub-remote",
+          type: "subagent",
+          status: "running",
+          title: null,
+          remoteChild,
+        },
+        {
           id: "item-cmd" as never,
           type: "command_execution",
           status: "running",
@@ -383,6 +394,7 @@ describe("derivePendingBackgroundWork kinds", () => {
         kind: "subagent",
         childThreadId: "thread:other",
       },
+      { taskId: "item-sub-remote", kind: "subagent", remoteChild },
       { taskId: "cmd", description: "npm test", kind: "command" },
     ]);
   });

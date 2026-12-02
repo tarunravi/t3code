@@ -1,6 +1,7 @@
 import type { ProviderInstanceId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { ChevronDownIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -8,11 +9,14 @@ import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 
 import { ProviderModelPicker } from "../chat/ProviderModelPicker.tsx";
-import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout.tsx";
+import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow } from "../settings/settingsLayout.tsx";
 import { BotLookPicker } from "./BotLookPicker.tsx";
 import { BotMascot } from "./BotMascot.tsx";
 import { sameBotModel, useBotModelChoices, type BotModelRef } from "./botModels.ts";
 import { saveBotSettings, type BotCard } from "./botRegistry.ts";
+
+const toggleRowClassName =
+  "px-4 [&>div:first-child]:flex [&>div:first-child]:flex-row [&>div:first-child]:items-center [&>div:first-child>div:last-child]:w-auto";
 
 /**
  * Mascot look, model, daily token cap, Cubism model path and voice for one bot.
@@ -49,6 +53,27 @@ export function BotSettingsForm(props: {
     ? gt("Uses default ({model})", { model: choices.label(defaultModel) })
     : gt("Uses default");
   const shownModel = preferred ?? defaultModel ?? choices.pickerStart;
+  const fallbackLabel =
+    preferred !== null &&
+    sameBotModel(preferred, bot.preferredModel ?? null) &&
+    bot.effectiveModel !== undefined &&
+    !sameBotModel(preferred, bot.effectiveModel)
+      ? gt("Effective model: {model}", { model: choices.label(bot.effectiveModel) })
+      : undefined;
+  const fieldClassName = cn("w-full min-w-0", page && "@min-[32rem]/settings-row:w-56");
+  const field = (title: string, control: ReactNode, description?: string) =>
+    page ? (
+      <SettingsRow title={title} control={control} description={description} />
+    ) : (
+      <div className="flex min-w-0 flex-col gap-1.5 px-4 py-2.5">
+        <span className="font-medium text-foreground">{title}</span>
+        {control}
+        {description === undefined ? null : <p className="text-muted-foreground">{description}</p>}
+      </div>
+    );
+  const capTitle = gt("Daily token cap");
+  const pathTitle = gt("Avatar model path");
+  const voiceTitle = gt("Voice");
 
   const save = async () => {
     const trimmedCap = cap.trim();
@@ -79,8 +104,8 @@ export function BotSettingsForm(props: {
   return (
     <form
       className={cn(
-        "flex min-w-0 flex-col wrap-anywhere",
-        page ? "gap-3 px-3 py-3 text-sm sm:px-4 [&>label]:max-w-md" : "gap-1.5 px-3 pb-3 text-xs",
+        "min-w-0 divide-y divide-border/50 wrap-anywhere",
+        page ? "text-sm" : "text-xs",
       )}
       aria-label={gt("{name} settings", { name: bot.name })}
       onSubmit={(event) => {
@@ -88,18 +113,20 @@ export function BotSettingsForm(props: {
         void save();
       }}
     >
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
-        <BotMascot shape={shape} color={color} size={32} working={props.working ?? false} />
-        <BotLookPicker
-          shape={shape}
-          color={color}
-          onShapeChange={setShape}
-          onColorChange={setColor}
-        />
-      </div>
-      <div className="flex flex-col gap-0.5">
-        <span className="text-muted-foreground">{gt("Model")}</span>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <SettingsRow title={gt("Appearance")} className="px-4 pb-3">
+        <div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
+          <BotMascot shape={shape} color={color} size={36} working={props.working ?? false} />
+          <BotLookPicker
+            shape={shape}
+            color={color}
+            onShapeChange={setShape}
+            onColorChange={setColor}
+          />
+        </div>
+      </SettingsRow>
+      {field(
+        gt("Model"),
+        <div className={cn(fieldClassName, "flex flex-col gap-1.5")}>
           {shownModel === null ? (
             <span className="text-muted-foreground">{gt("No providers available")}</span>
           ) : (
@@ -112,94 +139,111 @@ export function BotSettingsForm(props: {
               selectLogicalProvider
               modelOptionsByInstance={choices.optionsFor(shownModel)}
               popupAlign="start"
-              {...(page ? { triggerClassName: SETTINGS_PICKER_TRIGGER_CLASSNAME } : {})}
+              triggerClassName={cn(
+                SETTINGS_PICKER_TRIGGER_CLASSNAME,
+                "h-7.5 w-full rounded-md px-2.5 text-start text-xs sm:max-w-none sm:text-xs",
+              )}
+              triggerSuffix={<ChevronDownIcon aria-hidden data-composer-control-chevron />}
               triggerAriaLabel={gt("{name}'s model", { name: bot.name })}
               {...(preferred === null ? { triggerLabel: defaultLabel } : {})}
               onInstanceModelChange={(instanceId, model) => setPreferred({ instanceId, model })}
             />
           )}
           {preferred === null ? null : (
-            <Button type="button" variant="ghost" size="compact" onClick={() => setPreferred(null)}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="compact"
+              className="self-end"
+              onClick={() => setPreferred(null)}
+            >
               {gt("Use default")}
             </Button>
           )}
-        </div>
-      </div>
-      <label className="flex flex-col gap-0.5">
-        <span className="text-muted-foreground">{gt("Daily token cap")}</span>
+        </div>,
+        fallbackLabel,
+      )}
+      {field(
+        capTitle,
         <Input
+          className={fieldClassName}
           size="compact"
+          aria-label={capTitle}
           inputMode="numeric"
           value={cap}
           placeholder={gt("No cap")}
           onChange={(event) => setCap(event.currentTarget.value)}
-        />
-      </label>
-      <label className="flex flex-col gap-0.5">
-        <span className="text-muted-foreground">{gt("Avatar model path")}</span>
+        />,
+      )}
+      {field(
+        pathTitle,
         <Input
+          className={fieldClassName}
           size="compact"
+          aria-label={pathTitle}
           value={modelPath}
           placeholder={bot.modelPath ?? "avatar/model/model3.json"}
           onChange={(event) => setModelPath(event.currentTarget.value)}
-        />
-      </label>
-      <label className="flex flex-col gap-0.5">
-        <span className="text-muted-foreground">{gt("Voice")}</span>
+        />,
+      )}
+      {field(
+        voiceTitle,
         <Input
+          className={fieldClassName}
           size="compact"
+          aria-label={voiceTitle}
           value={voice}
           placeholder={bot.voice ?? "ara"}
           onChange={(event) => setVoice(event.currentTarget.value)}
-        />
-      </label>
-      <label className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 flex-col gap-0.5">
-          <span>{gt("Character Mode")}</span>
-          <span className="text-muted-foreground">
-            {gt("Opens {name} with the character in the middle and the chat beside it.", {
-              name: bot.name,
-            })}
-          </span>
-        </span>
-        <Switch
-          size="sm"
-          checked={characterMode}
-          onCheckedChange={(checked) => setCharacterMode(Boolean(checked))}
-          aria-label={gt("Character Mode")}
-          data-bot-character-mode
-        />
-      </label>
-      {desktop ? (
-        <label className="flex items-center justify-between gap-3">
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span>{gt("Desktop pet")}</span>
-            <span className="text-muted-foreground">
-              {gt("Shows {name} on your desktop while you are away from this chat.", {
-                name: bot.name,
-              })}
-            </span>
-          </span>
+        />,
+      )}
+      <SettingsRow
+        title={gt("Character Mode")}
+        description={gt("Opens {name} with the character in the middle and the chat beside it.", {
+          name: bot.name,
+        })}
+        className={page ? undefined : toggleRowClassName}
+        control={
           <Switch
             size="sm"
-            checked={petShown}
-            // Back in step with Character Mode drops the override, so the pet follows it again.
-            onCheckedChange={(checked) =>
-              setPet(Boolean(checked) === characterMode ? null : Boolean(checked))
-            }
-            aria-label={gt("Desktop pet")}
-            data-bot-pet
+            checked={characterMode}
+            onCheckedChange={(checked) => setCharacterMode(Boolean(checked))}
+            aria-label={gt("Character Mode")}
+            data-bot-character-mode
           />
-        </label>
+        }
+      />
+      {desktop ? (
+        <SettingsRow
+          title={gt("Desktop pet")}
+          description={gt("Shows {name} on your desktop while you are away from this chat.", {
+            name: bot.name,
+          })}
+          className={page ? undefined : toggleRowClassName}
+          control={
+            <Switch
+              size="sm"
+              checked={petShown}
+              // Back in step with Character Mode drops the override, so the pet follows it again.
+              onCheckedChange={(checked) =>
+                setPet(Boolean(checked) === characterMode ? null : Boolean(checked))
+              }
+              aria-label={gt("Desktop pet")}
+              data-bot-pet
+            />
+          }
+        />
       ) : null}
-      {error === null ? null : <p className="text-destructive">{error}</p>}
-      <div className="flex flex-wrap justify-end gap-1 pt-1">
-        <Button type="button" variant="ghost" size="compact" onClick={props.onDone}>
-          {gt("Cancel")}
-        </Button>
-        <Button type="submit" size="compact" disabled={saving}>
-          {gt("Save")}
-        </Button>
+      <div className="space-y-2 px-4 py-3">
+        {error === null ? null : <p className="text-destructive">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="ghost" size="compact" onClick={props.onDone}>
+            {gt("Cancel")}
+          </Button>
+          <Button type="submit" size="compact" disabled={saving}>
+            {gt("Save")}
+          </Button>
+        </div>
       </div>
     </form>
   );

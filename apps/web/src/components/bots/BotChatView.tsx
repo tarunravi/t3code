@@ -54,7 +54,7 @@ export function useBotChat(thread: OrchestrationV2ThreadShell | null): BotCard |
   const bots = useBotRegistry();
   const { voiceMode } = useBotView();
   if (thread === null || voiceMode) return null;
-  return botForThread(bots, thread.id, thread.managedByBotId);
+  return botForThread(bots, thread);
 }
 
 /**
@@ -95,7 +95,7 @@ export function BotChatHeader(props: {
       <PopoverPopup side="bottom" align="center" padding="none" width="lg" data-bot-header-settings>
         {/* Solid, not the menu glass: the form sits over the character, which smeared through it. */}
         <div className="min-w-0 bg-popover">
-          <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
             <BotMascot shape={bot.shape} color={bot.color} size={20} working={working} />
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{bot.name}</span>
             <Button

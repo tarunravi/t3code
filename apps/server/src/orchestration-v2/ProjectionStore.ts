@@ -94,6 +94,7 @@ import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchest
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
+  pendingBackgroundTurnItems,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -1273,7 +1274,10 @@ type PayloadRow = {
 type ShellPendingTurnItemRow = PayloadRow & {
   readonly thread_id: string;
   readonly owning_provider_instance_id: string | null;
+  readonly delivery_only: number;
 };
+
+type ShellPendingTurnItem = OrchestrationV2TurnItem & { readonly deliveryOnly?: true };
 
 export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
   Pick<
@@ -1994,6 +1998,7 @@ export function threadShellFromProjection(
     id: projection.thread.id,
     projectId: projection.thread.projectId,
     title: projection.thread.title,
+    ...shellRenamedTitle(projection.thread),
     providerInstanceId: projection.thread.providerInstanceId,
     modelSelection: projection.thread.modelSelection,
     runtimeMode: projection.thread.runtimeMode,
@@ -2063,6 +2068,7 @@ export function threadShellFromProjection(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
     pendingBackgroundTasks: [...pendingBackgroundTasks],
+    ...botHelperRoster(projection.thread, projection.turnItems, projection.runs),
     providerInstanceHistory: providerInstanceHistoryForShell({
       threadId: projection.thread.id,
       providerThreads: projection.providerThreads,
@@ -2199,6 +2205,7 @@ type ShellThreadState = {
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
+  readonly activeSubagents?: OrchestrationV2ThreadShell["activeSubagents"];
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
   readonly goal: OrchestrationV2ThreadShell["goal"];
   readonly itemCount: number;
@@ -2323,6 +2330,39 @@ const BOT_SHELL_MESSAGE_CHARS = 280;
 
 const isBotShellThread = (threadId: string) => threadId.startsWith(BOT_THREAD_ID_PREFIX);
 
+function shellRenamedTitle(thread: OrchestrationV2ThreadProjection["thread"]) {
+  return thread.titleRenamed === true ? { titleRenamed: true as const } : {};
+}
+
+function botHelperRoster(
+  thread: OrchestrationV2ThreadProjection["thread"],
+  turnItems: ReadonlyArray<ShellPendingTurnItem>,
+  runs?: OrchestrationV2ThreadProjection["runs"],
+): Pick<OrchestrationV2ThreadShell, "activeSubagents"> {
+  if (thread.managedByBotId === undefined && !isBotShellThread(thread.id)) return {};
+  return {
+    activeSubagents: pendingBackgroundTurnItems({ turnItems, ...(runs ? { runs } : {}) }).flatMap(
+      (item) =>
+        item.type !== "subagent" || item.deliveryOnly
+          ? []
+          : [
+              {
+                taskId: item.subagentId,
+                ...(item.childThreadId === null ? {} : { childThreadId: item.childThreadId }),
+                ...(item.remoteChild === undefined
+                  ? {}
+                  : {
+                      remoteChild: {
+                        environmentId: item.remoteChild.environmentId,
+                        threadId: item.remoteChild.threadId,
+                      },
+                    }),
+              },
+            ],
+    ),
+  };
+}
+
 const clipBotShellText = (text: string) =>
   text.length > BOT_SHELL_MESSAGE_CHARS ? text.slice(0, BOT_SHELL_MESSAGE_CHARS) : text;
 
@@ -2383,6 +2423,7 @@ function shellFromState(input: {
     id: input.state.thread.id,
     projectId: input.state.thread.projectId,
     title: input.state.thread.title,
+    ...shellRenamedTitle(input.state.thread),
     providerInstanceId: input.state.thread.providerInstanceId,
     modelSelection: input.state.thread.modelSelection,
     runtimeMode: input.state.thread.runtimeMode,
@@ -2438,6 +2479,9 @@ function shellFromState(input: {
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
+    ...(input.state.activeSubagents === undefined
+      ? {}
+      : { activeSubagents: input.state.activeSubagents }),
     providerInstanceHistory: input.state.providerInstanceHistory,
     goal: input.state.goal,
     itemCount: input.state.itemCount,
@@ -9062,7 +9106,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       threadIds?: ReadonlyArray<ThreadId>,
       activeRunIds: ReadonlyArray<string> = [],
     ) => sql<ShellPendingTurnItemRow>`
-      SELECT i.thread_id, i.payload_json, p.provider_instance_id AS owning_provider_instance_id
+      SELECT i.thread_id, i.payload_json, p.provider_instance_id AS owning_provider_instance_id,
+        0 AS delivery_only
       FROM orchestration_v2_projection_turn_items i
         INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
       LEFT JOIN orchestration_v2_projection_provider_threads p
@@ -9079,7 +9124,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       -- caller access.
       UNION ALL
       SELECT i.thread_id, json_set(i.payload_json, '$.status', 'waiting') AS payload_json,
-        NULL AS owning_provider_instance_id
+        NULL AS owning_provider_instance_id, 1 AS delivery_only
       -- Pinned: without stats the planner walks every turn item of the thread instead.
       FROM orchestration_v2_projection_subagents task
         INDEXED BY orchestration_v2_projection_subagents_settled_idx
@@ -9101,7 +9146,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           : sql`
         -- Preserve the pending-item partial index; read other work only from running runs.
         UNION ALL
-        SELECT i.thread_id, i.payload_json, NULL AS owning_provider_instance_id
+        SELECT i.thread_id, i.payload_json, NULL AS owning_provider_instance_id, 0 AS delivery_only
         FROM orchestration_v2_projection_turn_items i
         WHERE i.run_id IN (SELECT value FROM json_each(${encodeIdList(activeRunIds)}))
           AND i.type IN ('file_change', 'file_search', 'web_search', 'compaction')
@@ -9170,10 +9215,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         providerThreadsByThreadId.set(threadId, existing);
       }
 
-      const pendingTurnItemsByThreadId = new Map<ThreadId, Array<OrchestrationV2TurnItem>>();
+      const pendingTurnItemsByThreadId = new Map<ThreadId, Array<ShellPendingTurnItem>>();
       for (const row of input.pendingTurnItemRows) {
-        const turnItem = {
+        const turnItem: ShellPendingTurnItem = {
           ...(yield* decodeTurnItemPayload(row.payload_json)),
+          ...(row.delivery_only === 1 ? { deliveryOnly: true } : {}),
           ...(row.owning_provider_instance_id === null
             ? {}
             : {
@@ -9505,7 +9551,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         >;
         readonly pendingTurnItemsByThreadId: ReadonlyMap<
           ThreadId,
-          ReadonlyArray<OrchestrationV2TurnItem>
+          ReadonlyArray<ShellPendingTurnItem>
         >;
       }) {
         const {
@@ -9665,6 +9711,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestUserAuthoredMessageAt,
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
+          ...botHelperRoster(thread, pendingTurnItemsByThreadId.get(thread.id) ?? []),
           providerInstanceHistory: providerInstanceHistoryForShell({
             threadId: thread.id,
             providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],

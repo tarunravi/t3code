@@ -23,6 +23,7 @@ import {
   WS_METHODS,
   WsRpcGroup,
   type VcsStatusStreamEvent,
+  type ServerConfigStreamEvent,
   type ModelSelection,
   type OrchestrationProjectShell,
   type OrchestrationV2Command,
@@ -240,6 +241,8 @@ export interface FakeThread {
   readonly olderSettled?: true;
   /** Makes this a bot's thread. */
   readonly managedByBotId?: string;
+  readonly titleRenamed?: true;
+  readonly activeSubagents?: OrchestrationV2ThreadShell["activeSubagents"];
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
@@ -330,6 +333,8 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     id: thread.id,
     projectId: PROJECT_ID,
     title: thread.title,
+    ...(thread.titleRenamed === true ? { titleRenamed: true } : {}),
+    ...(thread.activeSubagents === undefined ? {} : { activeSubagents: thread.activeSubagents }),
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     runtimeMode: "full-access",
@@ -446,6 +451,7 @@ let pendingDispatches: Array<{
 let pendingAssetUrls: Array<Deferred.Deferred<AssetCreateUrlResult>> = [];
 let sequence = 1;
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
+const serverConfigSubscribers = new Set<Queue.Queue<ServerConfigStreamEvent>>();
 
 const shellSnapshot = () => ({
   schemaVersion: 1 as const,
@@ -476,6 +482,33 @@ const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>
       return Stream.fromQueue(queue);
     }),
   );
+
+const subscribeFakeServerConfig = () =>
+  subscribe<ServerConfigStreamEvent>(
+    [{ version: 1, type: "snapshot", config: serverConfig() }],
+    (queue) => {
+      serverConfigSubscribers.add(queue);
+      return () => {
+        serverConfigSubscribers.delete(queue);
+      };
+    },
+  );
+
+export async function emitDefaultModel(selection: ModelSelection): Promise<void> {
+  baseServerConfig = {
+    ...baseServerConfig,
+    settings: { ...baseServerConfig.settings, defaultModelSelection: selection },
+  };
+  await Effect.runPromise(
+    Effect.forEach(serverConfigSubscribers, (queue) =>
+      Queue.offer(queue, {
+        version: 1,
+        type: "settingsUpdated",
+        payload: { settings: baseServerConfig.settings },
+      }),
+    ),
+  );
+}
 
 const handlers: Record<string, (input: never) => unknown> = {
   // Recorded, and accepted only when the scenario asks, since a pending command holds every
@@ -571,8 +604,7 @@ const handlers: Record<string, (input: never) => unknown> = {
         if (vcsStatusSubscriber === queue) vcsStatusSubscriber = null;
       };
     }),
-  [WS_METHODS.subscribeServerConfig]: () =>
-    subscribe([{ version: 1 as const, type: "snapshot" as const, config: serverConfig() }]),
+  [WS_METHODS.subscribeServerConfig]: subscribeFakeServerConfig,
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
@@ -588,8 +620,7 @@ const client = new Proxy(handlers, {
 const session: EnvironmentConnectionLease["session"] = {
   client: client as unknown as WsRpcProtocolClient,
   initialConfig: Effect.sync(serverConfig),
-  subscribeServerConfig: () =>
-    subscribe([{ version: 1 as const, type: "snapshot" as const, config: serverConfig() }]),
+  subscribeServerConfig: subscribeFakeServerConfig,
   ready: Effect.void,
   probe: Effect.void,
   inboundFrames: Effect.succeed(0),
@@ -731,17 +762,20 @@ export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
 
 type ThreadEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>["event"];
 
-/** Adds a thread created outside this client and publishes its shell. */
-export async function emitNewThread(thread: FakeThread): Promise<void> {
+/** Publishes a created or updated thread shell. */
+export async function emitNewThread(
+  thread: FakeThread,
+  activityRunStatus?: OrchestrationV2ThreadShell["activityRunStatus"],
+): Promise<void> {
   if (shellSubscriber === null) throw new Error("No live shell subscription");
-  threads = [...threads, thread];
+  threads = [...threads.filter((candidate) => candidate.id !== thread.id), thread];
   sequence += 1;
   await Effect.runPromise(
     Queue.offer(shellSubscriber, {
       kind: "thread.updated",
       sequence,
       location: "active",
-      thread: shellOf(thread),
+      thread: { ...shellOf(thread), activityRunStatus },
     }),
   );
 }

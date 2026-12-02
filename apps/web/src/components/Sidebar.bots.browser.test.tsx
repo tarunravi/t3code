@@ -1,4 +1,5 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import { ProviderInstanceId } from "@t3tools/contracts";
 import type { NewBotInput } from "@t3tools/bots/settings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -14,6 +15,7 @@ import { getRouter } from "~/router";
 import { fakeBot } from "../../test/fakeBots";
 import {
   ENVIRONMENT_ID,
+  emitDefaultModel,
   emitNewThread,
   installFakeEnvironment,
   threadWithHistory,
@@ -228,4 +230,75 @@ it("heads the bots and the threads like the Settled shelf, with no divider betwe
   await expect.element(botsHeader).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("button", { name: "Chat with Lumi" }).query()).toBeNull();
   await botsHeader.click();
+});
+
+it("shows the effective bot model and links live helpers without app runs", async () => {
+  const kai = threadWithHistory("bot-main:bot-kai", 1);
+  const completed = {
+    ...threadWithHistory("completed-review", 1),
+    providerSubagentOf: kai.id,
+  };
+  const codex = ProviderInstanceId.make("codex");
+  const bots = [
+    {
+      ...fakeBot({ id: "bot-kai", name: "Kai", threadId: kai.id, main: true }),
+      effectiveModel: { instanceId: codex, model: "gpt-5.5" },
+    },
+  ];
+  using _environment = installFakeEnvironment([kai, completed], { bots });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  using _auth = vi
+    .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+    .mockResolvedValue({ status: "authenticated" });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${kai.id}`] }),
+  );
+  await router.load();
+  await using screen = await render(<AppRoot router={router} />, { router: false });
+  const section = screen.getByRole("region", { name: "Bots" });
+  const row = section.getByRole("button", { name: "Chat with Kai" });
+  await expect.element(row.getByText("GPT-5.5")).toBeVisible();
+  expect(section.getByText(/active helpers?/).query()).toBeNull();
+  expect(section.getByText(completed.title).query()).toBeNull();
+
+  const helpers = ["Review changes", "Check tests", "Private task prompt", "Check history"].map(
+    (title, index) => ({
+      ...threadWithHistory(`helper-${index}`, 0),
+      title,
+      ...(index === 2 ? {} : { titleRenamed: true as const }),
+      managedByBotId: "bot-kai",
+      providerSubagentOf: kai.id,
+    }),
+  );
+  for (const helper of helpers) await emitNewThread(helper);
+  await emitNewThread(
+    {
+      ...kai,
+      activeSubagents: helpers.map(({ id }) => ({ taskId: id, childThreadId: id })),
+    },
+    "running",
+  );
+
+  await expect.element(section.getByText("4 active helpers")).toBeVisible();
+  await expect.element(section.getByText("+1 more")).toBeVisible();
+  await expect
+    .element(row)
+    .toHaveAttribute("aria-description", "Uses default (GPT-5.5). 4 active helpers.");
+  const review = section.getByRole("button", { name: "Review changes. Working." });
+  expect(review.getByText("GPT-5.4").query()).toBeNull();
+  expect(section.getByText("Private task prompt").query()).toBeNull();
+  expect(section.getByText("Check history").query()).toBeNull();
+  await review.click();
+  await expect.element(review).toHaveAttribute("aria-current", "page");
+
+  bots[0]!.effectiveModel = { instanceId: codex, model: "gpt-5.4" };
+  await emitDefaultModel(bots[0]!.effectiveModel);
+  await expect.element(row.getByText("GPT-5.4")).toBeVisible();
+
+  await emitNewThread({ ...kai, activeSubagents: [] }, "running");
+  await vi.waitFor(() => expect(section.getByText("4 active helpers").query()).toBeNull());
 });

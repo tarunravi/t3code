@@ -208,9 +208,11 @@ const quietBotThreadShellsAtom = Atom.map(
   stableFilter<EnvironmentThreadShell>(isBotThread),
 ).pipe(Atom.withLabel("web-quiet-bot-thread-shells"));
 
-/** Quiet shells for lists that arrange threads; the bots' own threads are left out. */
-export function useQuietThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(listedQuietThreadShellsAtom);
+/** Quiet shells for lists that arrange threads. Bot threads are opt-in. */
+export function useQuietThreadShells(includeBots = false): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(
+    includeBots ? environmentThreadShells.quietThreadShellsAtom : listedQuietThreadShellsAtom,
+  );
 }
 
 /** Quiet shells of the bots' own threads, for the Bots section. */

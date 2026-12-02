@@ -1268,6 +1268,9 @@ export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
       /** The owning provider thread's instance, populated in derived pending work. */
       providerInstanceId: Schema.optional(ProviderInstanceId),
       childThreadId: Schema.optional(ThreadId),
+      remoteChild: Schema.optional(
+        Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
+      ),
     }),
     Schema.Struct({ ...PendingBackgroundTaskFields, kind: Schema.Literal("command") }),
     Schema.Struct({ ...PendingBackgroundTaskFields, kind: Schema.Literal("monitor") }),
@@ -2511,6 +2514,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   id: ThreadId,
   projectId: ProjectId,
   title: Schema.String,
+  titleRenamed: Schema.optional(Schema.Boolean),
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
@@ -2556,6 +2560,18 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   hasActionableProposedPlan: Schema.Boolean,
+  /** Live helper references, including during foreground runs. Absent on older servers. */
+  activeSubagents: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        taskId: TrimmedNonEmptyString,
+        childThreadId: Schema.optional(ThreadId),
+        remoteChild: Schema.optional(
+          Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
+        ),
+      }),
+    ),
+  ),
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),

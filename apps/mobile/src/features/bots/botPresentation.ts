@@ -1,19 +1,23 @@
 import type { EnvironmentBotSummary } from "@t3tools/client-runtime/rpc";
+import { isBotHelperThread } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
-type BotThreadIdentity = Pick<EnvironmentThreadShell, "id"> & {
+type BotThreadIdentity = Pick<EnvironmentThreadShell, "id" | "lineage" | "delegatedFrom"> & {
   readonly source: Pick<EnvironmentThreadShell["source"], "managedByBotId">;
 };
 
 export function isBotManagedThread(thread: BotThreadIdentity): boolean {
-  return thread.source.managedByBotId !== undefined || thread.id.startsWith("bot-main:");
+  return (
+    !isBotHelperThread(thread) &&
+    (thread.source.managedByBotId !== undefined || thread.id.startsWith("bot-main:"))
+  );
 }
 
 export function botForThread(
   bots: ReadonlyArray<EnvironmentBotSummary>,
   thread: BotThreadIdentity | null,
 ): EnvironmentBotSummary | undefined {
-  if (thread === null) return undefined;
+  if (thread === null || isBotHelperThread(thread)) return undefined;
   const botId = thread.source.managedByBotId;
   return botId === undefined
     ? bots.find((bot) => bot.threadId === thread.id)

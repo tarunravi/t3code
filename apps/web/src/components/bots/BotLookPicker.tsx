@@ -14,8 +14,12 @@ export function BotLookPicker(props: {
 }) {
   const gt = useGT();
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={gt("Shape")}>
+    <div className="@container/bot-look flex min-w-0 flex-col gap-2">
+      <div
+        className="grid w-fit max-w-full grid-cols-5 gap-1 @min-[13.75rem]/bot-look:grid-cols-7"
+        role="radiogroup"
+        aria-label={gt("Shape")}
+      >
         {BOT_SHAPES.map((shape) => (
           <button
             key={shape}
@@ -23,14 +27,21 @@ export function BotLookPicker(props: {
             role="radio"
             aria-checked={shape === props.shape}
             aria-label={gt("Shape {shape}", { shape })}
-            className={cn("rounded p-0.5 hover:bg-accent/60", shape === props.shape && "bg-accent")}
+            className={cn(
+              "grid h-7 w-7 max-w-full place-items-center rounded-md hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
+              shape === props.shape && "bg-accent",
+            )}
             onClick={() => props.onShapeChange(shape)}
           >
             <BotMascot shape={shape} color={props.color} size={18} />
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={gt("Color")}>
+      <div
+        className="grid w-fit max-w-full grid-cols-6 items-center gap-1 @min-[17.75rem]/bot-look:grid-cols-12"
+        role="radiogroup"
+        aria-label={gt("Color")}
+      >
         {BOT_COLORS.map((color) => (
           <button
             key={color.id}
@@ -39,7 +50,7 @@ export function BotLookPicker(props: {
             aria-checked={color.id === props.color}
             aria-label={gt("Color {color}", { color: color.id })}
             className={cn(
-              "size-4 rounded-full border border-border ring-offset-1 ring-offset-background",
+              "size-5 max-w-full rounded-full border border-border ring-offset-1 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
               color.id === props.color && "ring-2 ring-foreground/60",
             )}
             style={{ backgroundColor: color.fill }}

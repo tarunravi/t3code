@@ -15,6 +15,8 @@ import type {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  ScopedThreadRef,
+  ServerSettings,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -138,18 +140,172 @@ type BotWorkingThread = {
   readonly archivedAt: string | null;
   readonly deletedAt: string | null;
   readonly runtime: ThreadStructureRuntime | null | undefined;
+  readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"];
   readonly source: { readonly managedByBotId?: string | undefined };
 };
 
-/** A bot is working while any of its live threads has a run in progress. */
+/** A bot stays working while one of its live threads has a run or pending subagents. */
 export function botIsWorking(threads: readonly BotWorkingThread[], botId: string): boolean {
   return threads.some(
     (thread) =>
       thread.source.managedByBotId === botId &&
       thread.archivedAt === null &&
       thread.deletedAt === null &&
-      threadRuntimeIsActive(thread.runtime),
+      (threadRuntimeIsActive(thread.runtime) ||
+        thread.pendingBackgroundTasks?.some((task) => task.kind === "subagent") === true),
   );
+}
+
+export function effectiveBotModel<Model>(bot: {
+  readonly effectiveModel?: Model | undefined;
+  readonly preferredModel?: Model | null | undefined;
+  readonly defaultModel?: Model | undefined;
+}): Model | null {
+  return bot.effectiveModel ?? bot.preferredModel ?? bot.defaultModel ?? null;
+}
+
+export function botModelDefaultsKey(settings: ServerSettings | null | undefined): string {
+  return settings == null
+    ? ""
+    : JSON.stringify([
+        settings.bots.parentModelSelection,
+        settings.bots.fallbackModelSelections,
+        settings.defaultModelSelection,
+        settings.fallbackModelSelection,
+        settings.textGenerationModelSelection,
+      ]);
+}
+
+export function isBotHelperThread(thread: {
+  readonly lineage: EnvironmentThreadShell["lineage"];
+  readonly delegatedFrom?: EnvironmentThreadShell["delegatedFrom"] | undefined;
+}): boolean {
+  return thread.lineage.relationshipToParent === "subagent" || thread.delegatedFrom != null;
+}
+
+export interface ActiveBotHelper {
+  readonly key: string;
+  readonly threadRef: ScopedThreadRef | null;
+  readonly title: string | null;
+  readonly needsAttention: boolean;
+}
+
+export function indexBotActivity(threads: readonly EnvironmentThreadShell[]) {
+  const keyFor = (environmentId: EnvironmentId, id: string) => JSON.stringify([environmentId, id]);
+  const byThread = new Map<string, EnvironmentThreadShell>();
+  const byOwner = new Map<string, EnvironmentThreadShell[]>();
+  const byParent = new Map<string, EnvironmentThreadShell[]>();
+  const group = (
+    index: Map<string, EnvironmentThreadShell[]>,
+    key: string,
+    thread: EnvironmentThreadShell,
+  ) => {
+    const entries = index.get(key);
+    if (entries === undefined) index.set(key, [thread]);
+    else entries.push(thread);
+  };
+
+  for (const thread of threads) {
+    byThread.set(keyFor(thread.environmentId, thread.id), thread);
+    if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
+    const owner = thread.source.managedByBotId;
+    if (owner !== undefined) group(byOwner, keyFor(thread.environmentId, owner), thread);
+    const parentId = thread.lineage.parentThreadId;
+    if (thread.lineage.relationshipToParent === "subagent" && parentId !== null) {
+      group(byParent, keyFor(thread.environmentId, parentId), thread);
+    }
+    const remote = thread.delegatedFrom;
+    if (remote != null) group(byParent, keyFor(remote.environmentId, remote.threadId), thread);
+  }
+
+  const threadFor = (environmentId: EnvironmentId, id: string) =>
+    byThread.get(keyFor(environmentId, id));
+
+  return {
+    thread: threadFor,
+    forBot(environmentId: EnvironmentId, botId: string, primaryThreadId: string | null) {
+      const ownedThreads = byOwner.get(keyFor(environmentId, botId)) ?? [];
+      const primary =
+        primaryThreadId === null ? undefined : threadFor(environmentId, primaryThreadId);
+      const parents = new Set(ownedThreads);
+      if (primary?.archivedAt === null && primary.deletedAt === null) parents.add(primary);
+
+      const helpers = new Map<string, ActiveBotHelper>();
+      let running = false;
+      const addChild = (child: EnvironmentThreadShell, roster: "live" | "pending" | null) => {
+        if (child.archivedAt !== null || child.deletedAt !== null) return;
+        const needsAttention =
+          child.hasPendingApprovals ||
+          child.hasPendingUserInput ||
+          child.pendingSubagentRequest != null;
+        const status =
+          child.runtime?.status ?? child.source.activityRunStatus ?? child.source.status;
+        if (
+          roster !== "live" &&
+          !needsAttention &&
+          !threadRunStatusIsActive(status) &&
+          !backgroundWorkHoldsCompletion(child.pendingBackgroundTasks) &&
+          (roster !== "pending" || (status !== "idle" && terminalRunStatus(status)))
+        ) {
+          return;
+        }
+        const key = keyFor(child.environmentId, child.id);
+        helpers.set(key, {
+          key,
+          threadRef: { environmentId: child.environmentId, threadId: child.id },
+          // Automatically generated helper titles can contain the delegated prompt.
+          title: child.source.titleRenamed === true ? child.title.trim() || null : null,
+          needsAttention,
+        });
+      };
+
+      for (const parent of parents) {
+        running ||= threadRuntimeIsActive(parent.runtime);
+        const live = parent.source.activeSubagents;
+        const tasks = live ?? parent.pendingBackgroundTasks;
+        const childrenByTask = new Map<string, ScopedThreadRef | undefined>();
+        for (const task of tasks) {
+          if (("kind" in task && task.kind !== "subagent") || childrenByTask.get(task.taskId)) {
+            continue;
+          }
+          const remote = "remoteChild" in task ? task.remoteChild : undefined;
+          const childId = "childThreadId" in task ? task.childThreadId : undefined;
+          childrenByTask.set(
+            task.taskId,
+            childId === undefined ? remote : { environmentId, threadId: childId },
+          );
+        }
+        for (const [taskId, ref] of childrenByTask) {
+          const child = ref === undefined ? undefined : threadFor(ref.environmentId, ref.threadId);
+          if (child !== undefined) {
+            addChild(child, live === undefined ? "pending" : "live");
+            continue;
+          }
+          const key =
+            ref === undefined
+              ? JSON.stringify([environmentId, parent.id, taskId])
+              : keyFor(ref.environmentId, ref.threadId);
+          helpers.set(key, {
+            key,
+            threadRef: ref?.environmentId === environmentId ? ref : null,
+            title: null,
+            needsAttention: false,
+          });
+        }
+        for (const child of byParent.get(keyFor(environmentId, parent.id)) ?? []) {
+          addChild(child, null);
+        }
+      }
+
+      return {
+        ownedThreads,
+        working: running || helpers.size > 0,
+        helpers: [...helpers.values()].sort(
+          (a, b) => Number(b.needsAttention) - Number(a.needsAttention),
+        ),
+      };
+    },
+  };
 }
 
 export function resolveThreadConnectionStatus(

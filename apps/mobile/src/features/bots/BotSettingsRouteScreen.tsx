@@ -8,6 +8,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
@@ -23,6 +24,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
+import { BotMascot } from "./BotMascot";
 
 export type BotSettingsParams = {
   readonly environmentId: EnvironmentId;
@@ -56,14 +58,24 @@ export function BotSettingsRouteScreen({ route }: StaticScreenProps<BotSettingsP
   }
 
   const preferred = bot.preferredModel ?? null;
-  const defaultModel = bot.defaultModel ?? null;
+  const defaultModel = bot.defaultModel ?? (preferred === null ? bot.effectiveModel : null) ?? null;
   const options = buildModelOptions(config, preferred ?? defaultModel, undefined, null);
   const modelLabel = (model: BotModel) =>
     modelOptionForSelection(options, model)?.label ?? model.model;
   const defaultLabel = defaultModel
     ? gt("Uses default ({model})", { model: modelLabel(defaultModel) })
     : gt("Uses default");
-  const modelValue = preferred ? modelLabel(preferred) : defaultLabel;
+  const effective = bot.effectiveModel;
+  const modelValue =
+    preferred === null
+      ? defaultLabel
+      : effective !== undefined &&
+          (preferred.instanceId !== effective.instanceId || preferred.model !== effective.model)
+        ? gt("Preferred model: {preferred}. Effective model: {effective}.", {
+            preferred: modelLabel(preferred),
+            effective: modelLabel(effective),
+          })
+        : modelLabel(preferred);
   const disabled = !canWrite || pending;
   const target = { environmentId, input: { handle } };
 
@@ -112,9 +124,23 @@ export function BotSettingsRouteScreen({ route }: StaticScreenProps<BotSettingsP
   }
 
   return (
-    <SettingsScreen title={gt("{name} settings", { name: bot.name })}>
+    <SettingsScreen title={gt("Bot settings")}>
       <ScreenScrollView contentInsetAdjustmentBehavior="automatic" className="flex-1">
         <View className="gap-6 px-4 py-4">
+          <View
+            accessible
+            accessibilityRole="header"
+            accessibilityLabel={bot.main ? gt("{name}, main bot", { name: bot.name }) : bot.name}
+            className="flex-row items-center gap-3 px-2"
+          >
+            <BotMascot bot={bot} />
+            <AppText className="min-w-0 shrink font-semibold" textRole="title">
+              {bot.name}
+            </AppText>
+            {bot.main ? (
+              <SymbolView name="star.fill" size={13} tintColorClassName="accent-icon-muted" />
+            ) : null}
+          </View>
           <SettingsSection>
             <SettingsRow
               icon="brain"

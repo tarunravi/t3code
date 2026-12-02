@@ -29,7 +29,7 @@ export function BotCharacterPanel(props: { readonly threadRef: ScopedThreadRef }
   const { stageRef, gaze } = usePointerGaze();
   if (shell === null) return null;
   const thread = shell.source;
-  const bot = botForThread(bots, thread.id, thread.managedByBotId);
+  const bot = botForThread(bots, thread);
   if (bot === null) return null;
   // The pose is how recent this thread's last activity is.
   // oxlint-disable-next-line react/purity -- compares those timestamps with the current time

@@ -54,7 +54,7 @@ export function useBotStageMode(thread: OrchestrationV2ThreadShell | null): BotS
   const bots = useBotRegistry();
   const { voiceMode } = useBotView();
   if (thread === null) return "off";
-  return botStageModeFor(botForThread(bots, thread.id, thread.managedByBotId), voiceMode);
+  return botStageModeFor(botForThread(bots, thread), voiceMode);
 }
 
 interface LatestReply {
@@ -83,7 +83,7 @@ export function BotStage(props: {
   const gt = useGT();
   const bots = useBotRegistry();
   const { voiceMode, speakReplies } = useBotView();
-  const bot = botForThread(bots, props.thread.id, props.thread.managedByBotId);
+  const bot = botForThread(bots, props.thread);
   const mode = botStageModeFor(bot, voiceMode);
   const active = bot !== null && mode !== "off" && props.hidden !== true;
   // Looks at the viewer; follows the pointer a little while it is over the character.

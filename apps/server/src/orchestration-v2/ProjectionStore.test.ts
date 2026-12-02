@@ -1948,6 +1948,102 @@ it.effect("SQL shells flag only an active turn blocked solely on T3 thread waits
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("SQL shells expose live bot helpers during foreground runs", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const seed = yield* addRolledBackRecoveryCandidate("live-bot-helpers");
+    const initial = yield* store.getThreadProjection(seed);
+    const at = initial.updatedAt;
+    const parentId = ThreadId.make("bot-main:live-helpers");
+    const childId = ThreadId.make("native-helper");
+    for (const id of [parentId, childId]) {
+      yield* store.apply({
+        id: EventId.make(`event:${id}:created`),
+        type: "thread.created",
+        threadId: id,
+        occurredAt: at,
+        payload: {
+          ...initial.thread,
+          id,
+          lineage: {
+            rootThreadId: parentId,
+            parentThreadId: id === parentId ? null : parentId,
+            relationshipToParent: id === parentId ? null : "subagent",
+          },
+        },
+      });
+    }
+    const runId = RunId.make("run:bot-live-helpers");
+    yield* store.apply({
+      id: EventId.make("event:live-bot-helpers:run"),
+      type: "run.created",
+      threadId: parentId,
+      runId,
+      occurredAt: at,
+      payload: {
+        ...initial.runs[0]!,
+        id: runId,
+        threadId: parentId,
+        rootNodeId: null,
+        completedAt: null,
+        status: "running",
+      },
+    });
+    const taskId = NodeId.make("native-helper-task");
+    for (const status of ["running", "completed"] as const) {
+      const item = {
+        id: TurnItemId.make("item:live-bot-helper"),
+        type: "subagent" as const,
+        threadId: parentId,
+        runId,
+        nodeId: taskId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        subagentId: taskId,
+        origin: "provider_native" as const,
+        childThreadId: childId,
+        title: "Private prompt",
+        prompt: "Private prompt",
+        result: null,
+        driver,
+        providerInstanceId,
+        status,
+        startedAt: at,
+        updatedAt: at,
+        completedAt: status === "completed" ? at : null,
+      };
+      yield* store.apply({
+        id: EventId.make(`event:live-bot-helpers:task:${status}`),
+        type: "turn-item.updated",
+        threadId: parentId,
+        runId,
+        occurredAt: at,
+        payload: item,
+      });
+
+      const child = yield* store.getThreadShell(childId);
+      assert.equal(child?.status, "idle");
+      assert.isNull(child?.latestRunId);
+      const sqlShell = yield* store.getThreadShell(parentId);
+      const listed = (yield* store.getShellSnapshot()).threads.find(({ id }) => id === parentId);
+      const full = ProjectionStore.threadShellFromProjection(
+        yield* store.getThreadProjection(parentId),
+      );
+      for (const shell of [sqlShell, listed, full]) {
+        assert.equal(shell?.activeRunId, runId);
+        assert.deepEqual(shell?.pendingBackgroundTasks, []);
+        assert.deepEqual(
+          shell?.activeSubagents,
+          status === "running" ? [{ taskId, childThreadId: childId }] : [],
+        );
+      }
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("SQL shells use the latest subagent owner for duplicate provider-thread ids", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

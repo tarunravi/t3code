@@ -1,5 +1,7 @@
 import { BOT_COLORS } from "@t3tools/bots/look";
 import { BOT_CHARACTER_IDS, MAX_BOT_NAME, type BotCharacterId } from "@t3tools/bots/settings";
+import { effectiveBotModel, indexBotActivity } from "@t3tools/client-runtime/state/models";
+import { resolveSubagentMetadata } from "@t3tools/client-runtime/state/subagent-display";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
@@ -19,12 +21,14 @@ import { Switch } from "~/components/ui/switch";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
-import { useQuietBotThreadShells } from "~/state/entities";
+import type { ProviderInstanceEntry } from "~/providerInstances";
+import { useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 
 import { BotLookPicker } from "./BotLookPicker.tsx";
 import { BotMascot } from "./BotMascot.tsx";
+import { sameBotModel } from "./botModels.ts";
 import {
   createBot,
   loadBotRegistry,
@@ -32,9 +36,10 @@ import {
   useBotRegistry,
   type BotCard,
 } from "./botRegistry.ts";
-import { botIsWorking, botPreview, mainFirst } from "./botSidebar.logic.ts";
+import { botPreview, mainFirst } from "./botSidebar.logic.ts";
 
 const BOTS_SECTION_EXPANDED_KEY = "t3code:sidebar:bots-expanded";
+const VISIBLE_HELPER_LIMIT = 3;
 
 /**
  * The "Threads" header under the bots, styled like the Settled and Working
@@ -203,24 +208,34 @@ function NewBotForm(props: { readonly onDone: (bot: BotCard | null) => void }) {
  * row's hover star moves it there.
  */
 export function BotsSidebarSection(props: {
-  readonly activeThreadId: string | null;
+  readonly activeThread: ScopedThreadRef | null;
+  readonly providersByEnvironment: ReadonlyMap<
+    string,
+    ReadonlyMap<string, Pick<ProviderInstanceEntry, "driverKind" | "models">>
+  >;
   readonly onOpenThread: (ref: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
   const bots = useBotRegistry();
-  const threads = useQuietBotThreadShells();
+  const threads = useQuietThreadShells(true);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const canCreate = useEnvironmentScope(primaryEnvironmentId, AuthSettingsWriteScope);
   const [open, setOpen] = useLocalStorage(BOTS_SECTION_EXPANDED_KEY, true, Schema.Boolean);
   const [creating, setCreating] = useState(false);
-  const unlistedBotIds = threads
-    .filter(
-      (thread) =>
-        thread.environmentId === primaryEnvironmentId &&
-        thread.source.managedByBotId !== undefined &&
-        !bots.some((bot) => bot.id === thread.source.managedByBotId),
-    )
-    .map((thread) => thread.source.managedByBotId)
+  const activityIndex = indexBotActivity(threads);
+  const listedBotIds = new Set(bots.map((bot) => bot.id));
+  const unlistedBotIds = [
+    ...new Set(
+      threads.flatMap((thread) => {
+        const id = thread.source.managedByBotId;
+        return thread.environmentId === primaryEnvironmentId &&
+          id !== undefined &&
+          !listedBotIds.has(id)
+          ? [id]
+          : [];
+      }),
+    ),
+  ]
     .sort()
     .join(",");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new bot thread invalidates the HTTP bot registry
@@ -228,15 +243,22 @@ export function BotsSidebarSection(props: {
     if (unlistedBotIds !== "") void loadBotRegistry({ refresh: true });
   }, [unlistedBotIds]);
 
-  // Bot threads live on the primary environment; a bot's own shell says so once it has one.
-  const environmentFor = (bot: BotCard): EnvironmentId | null =>
-    threads.find((thread) => thread.source.managedByBotId === bot.id)?.environmentId ??
-    primaryEnvironmentId;
-
   const openBot = (bot: BotCard) => {
-    const environmentId = environmentFor(bot);
-    if (bot.threadId === null || environmentId === null) return;
-    props.onOpenThread({ environmentId, threadId: bot.threadId as ThreadId });
+    if (bot.threadId === null || primaryEnvironmentId === null) return;
+    props.onOpenThread({ environmentId: primaryEnvironmentId, threadId: bot.threadId as ThreadId });
+  };
+  const modelLabel = (
+    selection: { readonly instanceId: string; readonly model: string },
+    environmentId: EnvironmentId | null,
+  ) => {
+    const entry =
+      environmentId === null
+        ? undefined
+        : props.providersByEnvironment.get(environmentId)?.get(selection.instanceId);
+    return resolveSubagentMetadata({
+      model: selection.model,
+      provider: entry && { driver: entry.driverKind, models: entry.models },
+    }).modelLabel;
   };
 
   return (
@@ -300,58 +322,172 @@ export function BotsSidebarSection(props: {
             </li>
           ) : null}
           {mainFirst(bots).map((bot) => {
-            const active = bot.threadId !== null && bot.threadId === props.activeThreadId;
+            const active =
+              props.activeThread?.environmentId === primaryEnvironmentId &&
+              props.activeThread?.threadId === bot.threadId;
+            const activity =
+              primaryEnvironmentId === null
+                ? null
+                : activityIndex.forBot(primaryEnvironmentId, bot.id, bot.threadId);
+            const helpers = activity?.helpers ?? [];
+            const model = effectiveBotModel(bot);
+            const label = model === null ? null : modelLabel(model, primaryEnvironmentId);
+            const modelDescription =
+              label === null
+                ? null
+                : bot.preferredModel == null
+                  ? gt("Uses default ({model})", { model: label })
+                  : sameBotModel(bot.preferredModel, model)
+                    ? gt("Own model: {model}", { model: label })
+                    : gt("Effective model: {model}", { model: label });
+            const helperCount =
+              helpers.length === 0
+                ? null
+                : gt(
+                    "{count, plural, one {{count} active helper} other {{count} active helpers}}",
+                    {
+                      count: helpers.length,
+                    },
+                  );
+            const description =
+              modelDescription === null
+                ? helperCount
+                : helperCount === null
+                  ? modelDescription
+                  : gt("{model}. {helpers}.", { model: modelDescription, helpers: helperCount });
             return (
-              <li
-                key={bot.id}
-                className={cn(
-                  "group/bot relative flex items-center rounded-lg",
-                  active
-                    ? "bg-sidebar-row-selected text-sidebar-foreground"
-                    : "text-sidebar-foreground/85 hover:bg-sidebar-row-hover",
-                )}
-                data-bot-row={bot.handle}
-              >
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                  aria-current={active ? "page" : undefined}
-                  aria-label={gt("Chat with {name}", { name: bot.name })}
-                  onClick={() => openBot(bot)}
+              <li key={bot.id} data-bot-row={bot.handle}>
+                <div
+                  className={cn(
+                    "group/bot relative flex items-center rounded-lg",
+                    active
+                      ? "bg-sidebar-row-selected text-sidebar-foreground"
+                      : "text-sidebar-foreground/85 hover:bg-sidebar-row-hover",
+                  )}
                 >
-                  <span className="relative shrink-0">
-                    <BotMascot
-                      shape={bot.shape}
-                      color={bot.color}
-                      size={30}
-                      working={botIsWorking(threads, bot.id)}
-                    />
-                    {bot.main ? <MainBotStar /> : null}
-                  </span>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm font-medium">{bot.name}</span>
-                    <span className="truncate text-xs text-sidebar-muted-foreground">
-                      {botPreview(threads, bot.id) ?? gt("Say hi")}
+                  <SharedTooltipTrigger
+                    label={
+                      modelDescription === null
+                        ? bot.name
+                        : gt("{name}. {model}.", { name: bot.name, model: modelDescription })
+                    }
+                    render={
+                      <button
+                        type="button"
+                        className={cn(
+                          "flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                          !bot.main &&
+                            "group-hover/bot:pe-8 group-focus-within/bot:pe-8 max-sm:pe-8",
+                        )}
+                        aria-current={active ? "page" : undefined}
+                        aria-label={gt("Chat with {name}", { name: bot.name })}
+                        aria-description={description ?? undefined}
+                        onClick={() => openBot(bot)}
+                      />
+                    }
+                  >
+                    <span className="relative shrink-0">
+                      <BotMascot
+                        shape={bot.shape}
+                        color={bot.color}
+                        size={30}
+                        working={activity?.working ?? false}
+                      />
+                      {bot.main ? <MainBotStar /> : null}
                     </span>
-                  </span>
-                </button>
-                {bot.main ? null : (
-                  <div className="flex shrink-0 items-center pe-1 opacity-0 group-hover/bot:opacity-100 group-focus-within/bot:opacity-100 max-sm:opacity-100">
-                    <SharedTooltipTrigger
-                      label={gt("Make {name} the parent bot", { name: bot.name })}
-                      render={
-                        <Button
-                          size="icon-xs"
-                          variant="ghost-muted"
-                          aria-label={gt("Make {name} the parent bot", { name: bot.name })}
-                          onClick={() => void saveBotSettings(bot.handle, { main: true })}
-                        />
-                      }
-                    >
-                      <StarIcon />
-                    </SharedTooltipTrigger>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex min-w-0 items-baseline gap-2">
+                        <span className="min-w-0 truncate text-sm font-medium">{bot.name}</span>
+                        {label === null ? null : (
+                          <span className="min-w-0 max-w-[50%] shrink-[4] truncate text-xs text-sidebar-muted-foreground">
+                            {label}
+                          </span>
+                        )}
+                      </span>
+                      <span className="truncate text-xs text-sidebar-muted-foreground">
+                        {botPreview(activity?.ownedThreads ?? [], bot.id) ?? gt("Say hi")}
+                      </span>
+                    </span>
+                  </SharedTooltipTrigger>
+                  {bot.main ? null : (
+                    <div className="pointer-events-none absolute inset-y-0 end-1 flex items-center opacity-0 group-hover/bot:pointer-events-auto group-hover/bot:opacity-100 group-focus-within/bot:pointer-events-auto group-focus-within/bot:opacity-100 max-sm:pointer-events-auto max-sm:opacity-100">
+                      <SharedTooltipTrigger
+                        label={gt("Make {name} the parent bot", { name: bot.name })}
+                        render={
+                          <Button
+                            size="icon-xs"
+                            variant="ghost-muted"
+                            aria-label={gt("Make {name} the parent bot", { name: bot.name })}
+                            onClick={() => void saveBotSettings(bot.handle, { main: true })}
+                          />
+                        }
+                      >
+                        <StarIcon />
+                      </SharedTooltipTrigger>
+                    </div>
+                  )}
+                </div>
+                {helpers.length > 0 ? (
+                  <div className="ms-5.5 mt-0.5 mb-1.5 border-s border-sidebar-border ps-2 text-xs">
+                    <p className="px-2 py-1 text-sidebar-muted-foreground">{helperCount}</p>
+                    <ul>
+                      {helpers.slice(0, VISIBLE_HELPER_LIMIT).map((helper) => {
+                        const ref = helper.threadRef;
+                        const selected =
+                          ref !== null &&
+                          props.activeThread?.environmentId === ref.environmentId &&
+                          props.activeThread.threadId === ref.threadId;
+                        const status = helper.needsAttention
+                          ? gt("Needs attention")
+                          : gt("Working", { $context: "thread status" });
+                        const title = helper.title ?? gt("Helper");
+                        const label = gt("{title}. {status}.", { title, status });
+                        const className =
+                          "flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 text-left";
+                        return (
+                          <li key={helper.key}>
+                            <SharedTooltipTrigger
+                              label={label}
+                              render={
+                                ref === null ? (
+                                  <span className={className} role="img" aria-label={label} />
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className={cn(
+                                      className,
+                                      "hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
+                                      selected && "bg-sidebar-row-selected",
+                                    )}
+                                    aria-label={label}
+                                    aria-current={selected ? "page" : undefined}
+                                    onClick={() => props.onOpenThread(ref)}
+                                  />
+                                )
+                              }
+                            >
+                              <span
+                                className={cn(
+                                  "size-1.5 shrink-0 rounded-full",
+                                  helper.needsAttention
+                                    ? "bg-warning"
+                                    : "bg-sidebar-muted-foreground/70",
+                                )}
+                                aria-hidden
+                              />
+                              <span className="min-w-0 flex-1 truncate">{title}</span>
+                            </SharedTooltipTrigger>
+                          </li>
+                        );
+                      })}
+                      {helpers.length > VISIBLE_HELPER_LIMIT ? (
+                        <li className="px-2 py-1 text-sidebar-muted-foreground">
+                          {gt("+{count} more", { count: helpers.length - VISIBLE_HELPER_LIMIT })}
+                        </li>
+                      ) : null}
+                    </ul>
                   </div>
-                )}
+                ) : null}
               </li>
             );
           })}

@@ -4,7 +4,8 @@ import {
   makeEnvironmentHttpApiGroupClient,
   makeEnvironmentHttpApiUrlBuilder,
 } from "@t3tools/client-runtime/rpc";
-import { BotId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { effectiveBotModel } from "@t3tools/client-runtime/state/models";
+import { BotId, EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { botForThread, botThreadPreview, isBotManagedThread } from "./botPresentation";
@@ -24,24 +25,48 @@ const lumi = {
   main: false,
 };
 
+const thread = (id: ThreadId, managedByBotId?: BotId) => ({
+  id,
+  source: { managedByBotId },
+  lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
+  delegatedFrom: null,
+});
+
 describe("bot thread presentation", () => {
   it("resolves the primary thread by ID and additional chats by their bot owner", () => {
-    expect(botForThread([lumi, kai], { id: kai.threadId, source: {} })).toBe(kai);
-    expect(
-      botForThread([lumi, kai], {
-        id: ThreadId.make("another-chat"),
-        source: { managedByBotId: lumi.id },
-      }),
-    ).toBe(lumi);
-    expect(
-      botForThread([lumi, kai], { id: ThreadId.make("ordinary"), source: {} }),
-    ).toBeUndefined();
+    expect(botForThread([lumi, kai], thread(kai.threadId))).toBe(kai);
+    expect(botForThread([lumi, kai], thread(ThreadId.make("another-chat"), lumi.id))).toBe(lumi);
+    expect(botForThread([lumi, kai], thread(ThreadId.make("ordinary")))).toBeUndefined();
   });
 
   it("keeps bot-managed chat presentation before the roster loads", () => {
-    expect(isBotManagedThread({ id: ThreadId.make("bot-main:kai"), source: {} })).toBe(true);
-    expect(isBotManagedThread({ id: kai.threadId, source: { managedByBotId: kai.id } })).toBe(true);
-    expect(isBotManagedThread({ id: ThreadId.make("ordinary"), source: {} })).toBe(false);
+    expect(isBotManagedThread(thread(ThreadId.make("bot-main:kai")))).toBe(true);
+    expect(isBotManagedThread(thread(kai.threadId, kai.id))).toBe(true);
+    expect(isBotManagedThread(thread(ThreadId.make("ordinary")))).toBe(false);
+  });
+
+  it("uses helper presentation for local and remote delegates with inherited bot ownership", () => {
+    const helper = thread(ThreadId.make("helper"), kai.id);
+    const local = {
+      ...helper,
+      lineage: {
+        rootThreadId: kai.threadId,
+        parentThreadId: kai.threadId,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    const remote = {
+      ...helper,
+      delegatedFrom: {
+        environmentId: EnvironmentId.make("remote"),
+        threadId: kai.threadId,
+        title: kai.name,
+      },
+    };
+    for (const child of [local, remote]) {
+      expect(isBotManagedThread(child)).toBe(false);
+      expect(botForThread([kai], child)).toBeUndefined();
+    }
   });
 
   it("turns multiline messages into row previews and skips empty messages", () => {
@@ -58,6 +83,7 @@ describe("bot thread presentation", () => {
       Effect.gen(function* () {
         const baseUrl = "https://t3.example";
         const model = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+        const effectiveModel = { ...model, model: "gpt-5.5" };
         const requests: Array<readonly [string | undefined, string, string | null]> = [];
         const fetch: typeof globalThis.fetch = async (url, init) => {
           requests.push([
@@ -68,14 +94,16 @@ describe("bot thread presentation", () => {
           if (init?.method === "DELETE") return new Response(null, { status: 204 });
           if (init?.method === "PATCH") {
             expect(await new Response(init.body).json()).toEqual({ preferredModel: model });
-            return Response.json({ bot: { ...kai, preferredModel: model, defaultModel: model } });
+            return Response.json({
+              bot: { ...kai, preferredModel: model, defaultModel: model, effectiveModel },
+            });
           }
           return init?.method === "POST"
             ? Response.json({ threadId: "another-chat" }, { status: 201 })
             : Response.json({
                 bots: [
-                  { ...kai, shape: "tablet", color: "teal", modelPath: "/unused" },
-                  { ...lumi, threadId: null },
+                  { ...kai, shape: "tablet", color: "teal", modelPath: "/unused", effectiveModel },
+                  { ...lumi, threadId: null, defaultModel: model },
                 ],
               });
         };
@@ -100,11 +128,13 @@ describe("bot thread presentation", () => {
         expect(created.threadId).toBe("another-chat");
         expect(saved.bot.preferredModel).toEqual(model);
         expect(saved.bot.defaultModel).toEqual(model);
+        expect(effectiveBotModel(saved.bot)).toEqual(effectiveModel);
         expect(archived).toBeUndefined();
         expect(roster.bots).toEqual([
-          { ...kai, shape: "tablet", color: "teal" },
-          { ...lumi, threadId: null },
+          { ...kai, shape: "tablet", color: "teal", effectiveModel },
+          { ...lumi, threadId: null, defaultModel: model },
         ]);
+        expect(roster.bots.map(effectiveBotModel)).toEqual([effectiveModel, model]);
       }),
   );
 });

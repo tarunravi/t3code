@@ -4,6 +4,7 @@ import {
   type EnvironmentId,
   type ModelSelection,
 } from "@t3tools/contracts";
+import { botModelDefaultsKey } from "@t3tools/client-runtime/state/models";
 import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
 import {
   createEnvironmentCommand,
@@ -15,9 +16,12 @@ import { useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironmentsWithScope } from "./session";
+import { serverEnvironment } from "./server";
 
 const botsList = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
   label: "mobile:bots:list",
+  refreshTrigger: ({ environmentId }) =>
+    Atom.map(serverEnvironment.settingsValueAtom(environmentId), botModelDefaultsKey),
   execute: (_input: null) =>
     executeConnectedEnvironmentHttpRequest({
       group: "bots",

@@ -172,7 +172,13 @@ it("opens a bot's own settings with its model picker on the default", async () =
   await expect
     .element(form.getByRole("button", { name: "Lumi's model" }))
     .toHaveTextContent("Uses default (GPT-5.4)");
-  await expect.element(form.getByText("Daily token cap")).toBeVisible();
+  for (const name of ["Model", "Daily token cap", "Avatar model path", "Voice"]) {
+    await expect.element(form.getByRole("heading", { name, exact: true })).toBeVisible();
+  }
+  const picker = form.getByRole("button", { name: "Lumi's model" }).element();
+  const cap = form.getByRole("textbox", { name: "Daily token cap" }).element().parentElement!;
+  expect(getComputedStyle(picker).textAlign).toBe("start");
+  expect(picker.getBoundingClientRect().height).toBe(cap.getBoundingClientRect().height);
   await expect.element(screen.getByRole("button", { name: "Back to bots" })).toBeVisible();
   // Nothing is saved until Save.
   expect(screen.getByRole("button", { name: "Use default" }).query()).toBeNull();

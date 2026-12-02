@@ -169,6 +169,10 @@ type PendingBackgroundWorkTurnItem = {
   readonly monitor?: boolean | undefined;
   readonly prompt?: string | undefined;
   readonly childThreadId?: ThreadId | null;
+  readonly remoteChild?: Extract<
+    OrchestrationV2PendingBackgroundTask,
+    { readonly kind: "subagent" }
+  >["remoteChild"];
 };
 
 function isLatestRunSettledForBackgroundWait(
@@ -223,6 +227,14 @@ function pendingTaskFromTurnItem(
           ? {}
           : { providerInstanceId: item.owningProviderInstanceId }),
         ...(item.childThreadId == null ? {} : { childThreadId: item.childThreadId }),
+        ...(item.remoteChild === undefined
+          ? {}
+          : {
+              remoteChild: {
+                environmentId: item.remoteChild.environmentId,
+                threadId: item.remoteChild.threadId,
+              },
+            }),
       };
     case "command_execution":
       return { ...named, kind: item.monitor === true ? "monitor" : "command" };

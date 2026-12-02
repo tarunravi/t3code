@@ -1,8 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
+import { botModelDefaultsKey, isBotHelperThread } from "@t3tools/client-runtime/state/models";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import type { BotCharacterId, NewBotInput } from "@t3tools/bots/settings";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { fetchPrimaryEnvironment } from "~/environments/primary/primaryFetch";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
+import { primaryServerConfigAtom } from "~/state/server";
 
 export interface BotCard {
   readonly id: string;
@@ -37,6 +42,10 @@ export interface BotCard {
 let cards: readonly BotCard[] = [];
 const listeners = new Set<() => void>();
 let loading: Promise<void> | null = null;
+let lastModelDefaults: string | undefined;
+const botModelDefaultsAtom = Atom.map(primaryServerConfigAtom, (config) =>
+  botModelDefaultsKey(config?.settings),
+);
 
 function emit() {
   for (const listener of listeners) listener();
@@ -151,6 +160,7 @@ export function subscribeBotRegistry(listener: () => void): () => void {
 }
 
 export function useBotRegistry(): readonly BotCard[] {
+  const modelDefaults = useAtomValue(botModelDefaultsAtom);
   const snapshot = useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
@@ -163,17 +173,26 @@ export function useBotRegistry(): readonly BotCard[] {
   useEffect(() => {
     void loadBotRegistry();
   }, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- live server settings invalidate the shared HTTP bot registry
+  useEffect(() => {
+    if (modelDefaults === "" || lastModelDefaults === modelDefaults) return;
+    const refresh = lastModelDefaults !== undefined || cards.length > 0;
+    lastModelDefaults = modelDefaults;
+    void loadBotRegistry({ refresh });
+  }, [modelDefaults]);
   return snapshot;
 }
 
 export function botForThread(
   bots: readonly BotCard[],
-  threadId: string,
-  managedByBotId: string | undefined,
+  thread: Pick<OrchestrationV2ThreadShell, "id" | "managedByBotId" | "lineage" | "delegatedFrom">,
 ): BotCard | null {
-  // Only a bot's own thread shows its avatar. Other threads show no dock.
-  if (managedByBotId !== undefined) {
-    return bots.find((bot) => bot.id === managedByBotId) ?? null;
-  }
-  return bots.find((bot) => bot.threadId === threadId) ?? null;
+  if (isBotHelperThread(thread)) return null;
+  return (
+    bots.find((bot) =>
+      thread.managedByBotId === undefined
+        ? bot.threadId === thread.id
+        : bot.id === thread.managedByBotId,
+    ) ?? null
+  );
 }

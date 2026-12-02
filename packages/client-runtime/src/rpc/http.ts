@@ -137,6 +137,7 @@ export const EnvironmentBotSummary = Schema.Struct({
   shape: Schema.optional(Schema.NullOr(Schema.String)),
   color: Schema.optional(Schema.NullOr(Schema.String)),
   preferredModel: Schema.optionalKey(Schema.NullOr(BotModelRef)),
+  effectiveModel: Schema.optionalKey(BotModelRef),
   defaultModel: Schema.optionalKey(BotModelRef),
 });
 export type EnvironmentBotSummary = typeof EnvironmentBotSummary.Type;
