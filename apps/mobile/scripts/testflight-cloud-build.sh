@@ -122,12 +122,17 @@ archive() {
     2>&1 | tee "$log"
 }
 
+export_failure_is_transient() {
+  /usr/bin/grep -Eqi 'network connection was lost|network error|timed out|temporarily unavailable|NSURLErrorDomain' "$1"
+}
+
 export_ipa() {
   validate_common
   validate_asc_key_file
   local log
-  mkdir -p "$EXPORT_PATH"
-  log="$BUILD_DIR/export.log"
+  local attempt
+  local max_attempts=3
+  mkdir -p "$BUILD_DIR"
 
   cat > "$BUILD_DIR/ExportOptions.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -152,17 +157,32 @@ export_ipa() {
 </plist>
 EOF
 
-  echo "Exporting the archive with Xcode cloud-managed distribution signing."
-  xcodebuild -exportArchive \
-    -archivePath "$ARCHIVE_PATH" \
-    -exportPath "$EXPORT_PATH" \
-    -exportOptionsPlist "$BUILD_DIR/ExportOptions.plist" \
-    -allowProvisioningUpdates \
-    -authenticationKeyPath "$ASC_KEY_PATH" \
-    -authenticationKeyID "$ASC_KEY_ID" \
-    -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-    2>&1 | tee "$log"
-  ipa_path >/dev/null
+  for attempt in $(seq 1 "$max_attempts"); do
+    rm -rf "$EXPORT_PATH"
+    mkdir -p "$EXPORT_PATH"
+    log="$BUILD_DIR/export-attempt-$attempt.log"
+
+    echo "Exporting the archive with Xcode cloud-managed distribution signing (attempt $attempt of $max_attempts)."
+    if xcodebuild -exportArchive \
+      -archivePath "$ARCHIVE_PATH" \
+      -exportPath "$EXPORT_PATH" \
+      -exportOptionsPlist "$BUILD_DIR/ExportOptions.plist" \
+      -allowProvisioningUpdates \
+      -authenticationKeyPath "$ASC_KEY_PATH" \
+      -authenticationKeyID "$ASC_KEY_ID" \
+      -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+      2>&1 | tee "$log"; then
+      ipa_path >/dev/null
+      return 0
+    fi
+
+    if [ "$attempt" -lt "$max_attempts" ] && export_failure_is_transient "$log"; then
+      echo "Export failed with a transient network error; retrying in 30 seconds." >&2
+      sleep 30
+    else
+      return 1
+    fi
+  done
 }
 
 verify_ipa() {
