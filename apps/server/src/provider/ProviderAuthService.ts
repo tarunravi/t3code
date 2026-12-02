@@ -5,6 +5,7 @@ import {
   type ProviderAuthRespondInput,
   type ProviderAuthStartInput,
   type ProviderAuthState,
+  type ProviderCredentialTransferCredential,
   type ProviderInstanceId,
   type ProviderSessionId,
 } from "@t3tools/contracts";
@@ -34,6 +35,12 @@ export class ProviderAuthService extends Context.Service<
     ) => Effect.Effect<ChatGptReconnectProfile | null, ProviderSetupError>;
     readonly importProfile: (
       input: ProviderAuthTarget & { profile: ChatGptTransferredProfile },
+    ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
+    readonly exportCredentialTransfer: (
+      input: ProviderAuthTarget,
+    ) => Effect.Effect<ProviderCredentialTransferCredential, ProviderSetupError>;
+    readonly importCredentialTransfer: (
+      input: ProviderAuthTarget & { credential: ProviderCredentialTransferCredential },
     ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
     readonly start: (
       input: ProviderAuthStartInput,
@@ -231,6 +238,42 @@ export const makeProviderAuthService = Effect.gen(function* () {
         }),
       );
     }),
+    exportCredentialTransfer: Effect.fn("ProviderAuthService.exportCredentialTransfer")(
+      function (input) {
+        return credentialChanges.withPermit(
+          Effect.gen(function* () {
+            const auth = yield* getController(input.instanceId, "export");
+            if (!auth.exportCredentialTransfer)
+              return yield* new ProviderSetupError({
+                instanceId: input.instanceId,
+                operation: "export",
+                detail: "This provider does not support credential distribution.",
+              });
+            return yield* auth.exportCredentialTransfer;
+          }),
+        );
+      },
+    ),
+    importCredentialTransfer: Effect.fn("ProviderAuthService.importCredentialTransfer")(
+      function (input) {
+        return credentialChanges.withPermit(
+          Effect.gen(function* () {
+            const auth = yield* getController(input.instanceId, "import");
+            yield* checkSharedBinding(input.instanceId, "start", auth);
+            if (!auth.importCredentialTransfer)
+              return yield* new ProviderSetupError({
+                instanceId: input.instanceId,
+                operation: "import",
+                detail: "This provider does not support credential distribution.",
+              });
+            return yield* auth.importCredentialTransfer(
+              input.credential,
+              stopSessions(input.instanceId, auth.credentialBinding),
+            );
+          }),
+        );
+      },
+    ),
     start: Effect.fn("ProviderAuthService.start")(function* (input, ownerSessionId) {
       return yield* credentialChanges.withPermit(
         Effect.gen(function* () {

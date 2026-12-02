@@ -1,6 +1,7 @@
 import type {
   ChatGptReconnectProfile,
   ChatGptTransferredProfile,
+  ProviderCredentialTransferCredential,
   ProviderAuthRespondInput,
   ProviderAuthState,
   ProviderSetupError,
@@ -16,6 +17,18 @@ export interface ProviderAuthController {
   ) => Effect.Effect<ChatGptReconnectProfile | null, ProviderSetupError>;
   readonly importProfile?: (
     profile: ChatGptTransferredProfile,
+    stopSessions: Effect.Effect<void, ProviderSetupError>,
+  ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
+  /**
+   * Narrow fleet-distribution credential transfer. Implementations must validate the
+   * provider-specific credential before importing it and must never log its value.
+   */
+  readonly exportCredentialTransfer?: Effect.Effect<
+    ProviderCredentialTransferCredential,
+    ProviderSetupError
+  >;
+  readonly importCredentialTransfer?: (
+    credential: ProviderCredentialTransferCredential,
     stopSessions: Effect.Effect<void, ProviderSetupError>,
   ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
   readonly adoptCredentials?: (

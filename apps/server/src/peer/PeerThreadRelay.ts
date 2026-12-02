@@ -122,6 +122,7 @@ const fromStatus = (status: number, code: string | undefined, label: string) => 
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const httpClient = yield* HttpClient.HttpClient;
+  const peerHttpClient = PeerLinks.redirectManualHttpClient(httpClient);
 
   /**
    * Asks the linked environment for `route` of the thread. The response stays open until the
@@ -175,7 +176,7 @@ const make = Effect.gen(function* () {
     }
     const timeout = PeerLinks.probeTimeout(resolved.url);
     const query = new URLSearchParams({ thread: input.threadId, ...params });
-    const response = yield* HttpClient.withScope(httpClient)
+    const response = yield* HttpClient.withScope(peerHttpClient)
       .execute(
         HttpClientRequest.get(`${resolved.url}${route}?${query}`).pipe(
           HttpClientRequest.setHeaders({ authorization: `Bearer ${resolved.token}` }),

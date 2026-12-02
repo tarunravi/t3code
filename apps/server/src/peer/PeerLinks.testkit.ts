@@ -61,6 +61,41 @@ export const descriptorOf = (
   },
 });
 
+/** A fetch-backed `HttpClient` whose transport is the supplied `fetch`. */
+export const layerFetchHttpClient = (fetch: typeof globalThis.fetch) =>
+  FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)));
+
+/**
+ * A transport whose first answer is a redirect to `location`. The recursive call stands
+ * in for the request fetch itself makes when its caller leaves redirect following on.
+ */
+export const redirectingFetch = ({
+  status,
+  location,
+  requests,
+  target = () =>
+    new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+}: {
+  readonly status: 307 | 308;
+  readonly location: string;
+  readonly requests: Array<{ readonly url: string; readonly init: RequestInit | undefined }>;
+  readonly target?: () => Response;
+}): typeof globalThis.fetch => {
+  const answer = async (
+    url: string | URL | Request,
+    init: RequestInit | undefined,
+  ): Promise<Response> => {
+    const href = String(url);
+    requests.push({ url: href, init });
+    if (href === location) return target();
+    if (init?.redirect === "manual") {
+      return new Response(null, { status, headers: { location } });
+    }
+    return answer(location, init);
+  };
+  return answer;
+};
+
 /** An environment's own sessions and pairing links, on a database and secret store of its own. */
 export const layerEnvironmentAuth = (prefix: string) =>
   EnvironmentAuth.layer.pipe(
@@ -80,11 +115,13 @@ export const layerEnvironmentAuth = (prefix: string) =>
  * socket. The descriptor can be swapped, as when its address comes to answer
  * as another environment, and every bearer it receives is recorded.
  */
-export const servePeer = <E, R, E2 = never, R2 = never>(
+export const servePeer = <E, R, E2 = never, R2 = never, E3 = never, R3 = never>(
   initial: ExecutionEnvironmentDescriptor,
   tools: Layer.Layer<never, E, R>,
   /** More of its HTTP routes, whose handlers get the same auth and settings. */
   routes: Layer.Layer<never, E2, R2> = Layer.empty,
+  /** Services the peer-link routes use, with this peer's auth/settings/environment still supplied. */
+  peerLinkServices: Layer.Layer<never, E3, R3> = Layer.empty,
 ) =>
   Effect.gen(function* () {
     const descriptor = yield* Ref.make(initial);
@@ -137,7 +174,12 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
             ),
           ),
         ),
-        Layer.provide(PeerHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
+        Layer.provide(
+          PeerHttp.layer.pipe(
+            Layer.provide(PeerClientPairing.layerIssuer),
+            Layer.provide(peerLinkServices),
+          ),
+        ),
         Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
         Layer.provide(AuthHttp.layerAuthenticatedAuth),
       ),

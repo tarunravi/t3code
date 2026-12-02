@@ -1632,6 +1632,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:chatgpt:import-profile",
       tag: WS_METHODS.chatGptImportProfile,
     }),
+    providerCredentialDistributionPlan: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:provider:credential-distribution-plan",
+      tag: WS_METHODS.providerCredentialDistributionPlan,
+    }),
+    providerCredentialDistributionDistribute: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:provider:credential-distribution-distribute",
+      tag: WS_METHODS.providerCredentialDistributionDistribute,
+    }),
     chatGptHandoffState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:chatgpt:handoff",
       sensitiveInput: true,

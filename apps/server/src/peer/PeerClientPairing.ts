@@ -160,6 +160,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const httpClient = yield* HttpClient.HttpClient;
+  const peerHttpClient = PeerLinks.redirectManualHttpClient(httpClient);
 
   /** What this environment's Connections calls the client that asked. */
   const clientLabelOf = (sessionId: AuthSessionId) =>
@@ -222,7 +223,7 @@ const make = Effect.gen(function* () {
       return unsupported("version", peer.link.label);
     }
     const api = yield* HttpApiClient.make(ClientPairingApi, { baseUrl: peer.url }).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.provideService(HttpClient.HttpClient, peerHttpClient),
     );
     return yield* api.peerLink
       .clientPairing({

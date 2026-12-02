@@ -26,7 +26,14 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
-import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
+import {
+  descriptorOf,
+  layerFetchHttpClient,
+  layerLinkingEnvironment,
+  linkTo,
+  redirectingFetch,
+  servePeer,
+} from "./PeerLinks.testkit.ts";
 
 const Result = Schema.Struct({ modes: Schema.String });
 const toolkit = Toolkit.make(
@@ -404,6 +411,30 @@ it.effect("renews a missing peer session once and reuses its replacement", () =>
       "renewed",
     ]);
   }),
+);
+
+it.effect.each([307, 308] as const)(
+  "does not follow a %s redirect with a link bearer token",
+  (status) =>
+    Effect.gen(function* () {
+      const requests: Array<{ readonly url: string; readonly init: RequestInit | undefined }> = [];
+      const fetch = redirectingFetch({
+        status,
+        location: "https://redirected.invalid/mcp",
+        requests,
+      });
+      const http = yield* HttpClient.HttpClient.pipe(Effect.provide(layerFetchHttpClient(fetch)));
+
+      const probe = yield* probeThrough(http);
+      const failure = yield* probe.pipe(Effect.flip);
+
+      expect(failure.message).toBe(
+        `The linked environment refused to start an MCP session (HTTP ${status}).`,
+      );
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.url).toBe("https://peer.example/mcp");
+      expect(requests[0]?.init?.redirect).toBe("manual");
+    }),
 );
 
 it.effect("bounds the session handshake, not a tool call that waits longer", () =>

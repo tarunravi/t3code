@@ -893,6 +893,16 @@ function ProviderAccount({
         <ProviderAccountSummary key={email} name={name} status={statusWithUsage} email={email} />
         {trailing}
       </View>
+      {signedIn && !active ? (
+        <View className="border-t border-border-subtle">
+          <ListRowLayout
+            label={gt("Distribute sign-in")}
+            description={gt(
+              "Provider sign-in distribution is available in web or desktop Settings where supported.",
+            )}
+          />
+        </View>
+      ) : null}
       {interaction?.type === "deviceCode" ||
       interaction?.type === "terminal" ||
       interaction?.type === "credentials" ||
