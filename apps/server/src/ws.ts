@@ -95,7 +95,6 @@ import {
   ProjectMutationError,
   ProviderUploadFeedbackError,
   ProviderSetupError,
-  ProviderCredentialDistributionError,
   RelayClientInstallFailedError,
   type RelayClientInstallProgressEvent,
   type ServerConfig as ClientServerConfig,
@@ -1590,9 +1589,8 @@ export const layerWsRpc = (
       const acpRegistrySessions = yield* AcpRegistrySessions.AcpRegistrySessions;
       const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
       const providerAuth = yield* ProviderAuthService.ProviderAuthService;
-      const providerCredentialDistribution = yield* Effect.serviceOption(
-        ProviderCredentialDistribution.ProviderCredentialDistribution,
-      );
+      const providerCredentialDistribution =
+        yield* ProviderCredentialDistribution.ProviderCredentialDistribution;
       const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
       const npmRelease = yield* NpmRelease.NpmRelease;
@@ -2830,23 +2828,9 @@ export const layerWsRpc = (
         [WS_METHODS.chatGptHandoffSubscribe]: (input) =>
           subscribeChatGptHandoff(input, currentSessionId),
         [WS_METHODS.providerCredentialDistributionPlan]: (input) =>
-          Option.isNone(providerCredentialDistribution)
-            ? Effect.fail(
-                new ProviderCredentialDistributionError({
-                  operation: "plan",
-                  detail: "Credential distribution is unavailable on this server.",
-                }),
-              )
-            : providerCredentialDistribution.value.plan(input),
+          providerCredentialDistribution.plan(input),
         [WS_METHODS.providerCredentialDistributionDistribute]: (input) =>
-          Option.isNone(providerCredentialDistribution)
-            ? Effect.fail(
-                new ProviderCredentialDistributionError({
-                  operation: "distribute",
-                  detail: "Credential distribution is unavailable on this server.",
-                }),
-              )
-            : providerCredentialDistribution.value.distribute(input),
+          providerCredentialDistribution.distribute(input),
         [WS_METHODS.providerAuthCancel]: (input) => providerAuth.cancel(input, currentSessionId),
         [WS_METHODS.providerAuthRemoveMethod]: (input) => providerAuth.removeMethod(input),
         [WS_METHODS.providerAuthLogout]: (input) => providerAuth.logout(input),
@@ -3951,6 +3935,8 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const providerCredentialDistribution =
+      yield* ProviderCredentialDistribution.ProviderCredentialDistribution;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4060,6 +4046,12 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(
+                Layer.succeed(
+                  ProviderCredentialDistribution.ProviderCredentialDistribution,
+                  providerCredentialDistribution,
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

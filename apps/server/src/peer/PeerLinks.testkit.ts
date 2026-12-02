@@ -32,6 +32,7 @@ import * as ServerHttp from "../http.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ProviderCredentialDistribution from "../provider/ProviderCredentialDistribution.ts";
 import * as PeerHttp from "./http.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 import * as PeerLinks from "./PeerLinks.ts";
@@ -177,7 +178,12 @@ export const servePeer = <E, R, E2 = never, R2 = never, E3 = never, R3 = never>(
         Layer.provide(
           PeerHttp.layer.pipe(
             Layer.provide(PeerClientPairing.layerIssuer),
-            Layer.provide(peerLinkServices),
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(ProviderCredentialDistribution.ProviderCredentialDistribution)({}),
+                peerLinkServices,
+              ),
+            ),
           ),
         ),
         Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),

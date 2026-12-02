@@ -1,6 +1,6 @@
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { WebSocket } from "@effect/platform-node/NodeWS";
+import * as NodeWS from "@effect/platform-node/NodeWS";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Bind an isolated WebSocket negotiation fixture.
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1003,6 +1003,48 @@ const layerConfigSources = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
+const layerWsSocketTestServices = (session: EnvironmentAuth.AuthenticatedSession) =>
+  Layer.mergeAll(
+    layerUnusedConfigRpcServices,
+    Layer.mock(ServerBrowser.ServerBrowser)({
+      profileReporter: Effect.succeed(() => Effect.void),
+    }),
+    Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+      authenticateWebSocketUpgrade: () => Effect.succeed(session),
+    }),
+    Layer.mock(SessionStore.SessionStore)({
+      cookieName: "compression-test",
+      legacyCookieName: undefined,
+      markConnected: () => Effect.void,
+      markDisconnected: () => Effect.void,
+      awaitInvalidation: () => Effect.never,
+    }),
+    Layer.mock(AnalyticsService.AnalyticsService)({ recordOwners: () => Effect.void }),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      namedProjectsRoot: process.cwd(),
+    }),
+    Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+    Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+    Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+    Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+    Layer.mock(VcsProcess.VcsProcess)({
+      run: (input) =>
+        Effect.fail(
+          new VcsProcessSpawnError({
+            operation: input.operation,
+            command: input.command,
+            cwd: input.cwd,
+            cause: "No VCS commands in the compression fixture",
+          }),
+        ),
+    }),
+    ProviderInstallationGate.layer,
+    FetchHttpClient.layer,
+  );
+
 it.live.each([
   { subject: "desktop-bootstrap", extensions: "", framed: false },
   { subject: "desktop-bootstrap", extensions: "", framed: true },
@@ -1012,52 +1054,12 @@ it.live.each([
   "negotiates compression for $subject sessions (framed=$framed)",
   ({ subject, extensions, framed }) =>
     Effect.gen(function* () {
-      const services = Layer.mergeAll(
-        layerUnusedConfigRpcServices,
-        Layer.mock(ServerBrowser.ServerBrowser)({
-          profileReporter: Effect.succeed(() => Effect.void),
-        }),
-        Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-          authenticateWebSocketUpgrade: () =>
-            Effect.succeed({
-              sessionId: AuthSessionId.make("compression-test"),
-              subject,
-              method: "bearer-access-token",
-              scopes: [],
-            }),
-        }),
-        Layer.mock(SessionStore.SessionStore)({
-          cookieName: "compression-test",
-          legacyCookieName: undefined,
-          markConnected: () => Effect.void,
-          markDisconnected: () => Effect.void,
-          awaitInvalidation: () => Effect.never,
-        }),
-        Layer.mock(AnalyticsService.AnalyticsService)({ recordOwners: () => Effect.void }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: process.cwd(),
-        }),
-        Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
-        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
-        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-        Layer.mock(VcsProcess.VcsProcess)({
-          run: (input) =>
-            Effect.fail(
-              new VcsProcessSpawnError({
-                operation: input.operation,
-                command: input.command,
-                cwd: input.cwd,
-                cause: "No VCS commands in the compression fixture",
-              }),
-            ),
-        }),
-        ProviderInstallationGate.layer,
-        FetchHttpClient.layer,
-      );
+      const services = layerWsSocketTestServices({
+        sessionId: AuthSessionId.make("compression-test"),
+        subject,
+        method: "bearer-access-token",
+        scopes: [],
+      });
       const context = yield* Layer.build(
         HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
           Layer.provideMerge(
@@ -1076,7 +1078,7 @@ it.live.each([
       const socket = yield* Effect.acquireRelease(
         Effect.sync(
           () =>
-            new WebSocket(
+            new NodeWS.WebSocket(
               `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}`,
               {
                 origin: "t3code://app",
@@ -1094,6 +1096,87 @@ it.live.each([
       );
       assert.equal(socket.extensions, extensions);
     }).pipe(Effect.scoped),
+);
+
+it.live("serves provider credential distribution through the websocket RPC layer", () =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("codex");
+    const planResult = {
+      instanceId,
+      driver: ProviderDriverKind.make("codex"),
+      support: "ready" as const,
+      supportDetail: null,
+      rollbackSupported: false as const,
+      targets: [],
+    };
+    let planCalls = 0;
+    const plan: ProviderCredentialDistribution.ProviderCredentialDistribution["Service"]["plan"] = (
+      input,
+    ) => {
+      planCalls += 1;
+      assert.deepEqual(input, { instanceId });
+      return Effect.succeed(planResult);
+    };
+    const services = Layer.mergeAll(
+      layerWsSocketTestServices({
+        sessionId: AuthSessionId.make("credential-distribution-test"),
+        subject: "one-time-token",
+        method: "bearer-access-token",
+        scopes: [AuthProvidersManageScope],
+      }),
+      Layer.mock(ProviderCredentialDistribution.ProviderCredentialDistribution)({ plan }),
+    );
+    const serviceContext = yield* Layer.build(Layer.mergeAll(services, layerConfigSources));
+    const runtimeContext = Context.omit(
+      ProviderCredentialDistribution.ProviderCredentialDistribution,
+    )(serviceContext);
+    const layerRoutes = Ws.layer.pipe(Layer.provide(Layer.succeedContext(serviceContext)));
+    const context = yield* Layer.build(
+      HttpRouter.serve(layerRoutes, { disableListenLog: true }).pipe(
+        Layer.provideMerge(
+          NodeHttpServer.layer(NodeHttp.createServer, {
+            host: "127.0.0.1",
+            port: 0,
+          }),
+        ),
+        Layer.provide(Layer.succeedContext(runtimeContext)),
+      ),
+    );
+    const server = Context.get(context, HttpServer.HttpServer);
+    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+    const socketUrl = `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`;
+    const socket = yield* Effect.acquireRelease(
+      Effect.sync(() => new NodeWS.WebSocket(socketUrl, { origin: "t3code://app" })),
+      (socket) => Effect.sync(() => socket.terminate()),
+    );
+    yield* Effect.promise(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          socket.once("open", resolve);
+          socket.once("error", reject);
+        }),
+    ).pipe(Effect.orDie);
+    const responsePromise = new Promise<unknown>((resolve, reject) => {
+      socket.once("message", (data) => resolve(JSON.parse(data.toString())));
+      socket.once("error", reject);
+    });
+    socket.send(
+      JSON.stringify({
+        _tag: "Request",
+        id: "credential-distribution-plan",
+        tag: WS_METHODS.providerCredentialDistributionPlan,
+        payload: { instanceId },
+        headers: [],
+      }),
+    );
+    const response = yield* Effect.promise(() => responsePromise).pipe(Effect.orDie);
+    assert.deepEqual(response, {
+      _tag: "Exit",
+      requestId: "credential-distribution-plan",
+      exit: { _tag: "Success", value: planResult },
+    });
+    assert.equal(planCalls, 1);
+  }).pipe(Effect.scoped),
 );
 
 it.effect.each([

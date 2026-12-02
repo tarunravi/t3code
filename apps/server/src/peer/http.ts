@@ -5,7 +5,6 @@ import {
   EnvironmentHttpUnauthorizedError,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -31,9 +30,8 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const issuer = yield* PeerClientPairing.PeerClientPairingIssuer;
-    const credentialDistribution = yield* Effect.serviceOption(
-      ProviderCredentialDistribution.ProviderCredentialDistribution,
-    );
+    const credentialDistribution =
+      yield* ProviderCredentialDistribution.ProviderCredentialDistribution;
     return handlers
       .handle(
         "clientPairing",
@@ -99,12 +97,7 @@ export const layer = HttpApiBuilder.group(
                   }),
             ),
           );
-          if (Option.isNone(credentialDistribution)) {
-            return yield* new EnvironmentHttpInternalServerError({
-              message: "Credential distribution is unavailable on this server.",
-            });
-          }
-          return yield* credentialDistribution.value.import(caller, args.payload).pipe(
+          return yield* credentialDistribution.import(caller, args.payload).pipe(
             Effect.catchTags({
               ProviderCredentialImportRefused: (error) =>
                 Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
