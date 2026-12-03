@@ -1,14 +1,28 @@
 import { describe, expect, it } from "@effect/vitest";
+import { BOT_COLORS } from "@t3tools/bots/look";
 import {
   layerRemoteHttpClient,
   makeEnvironmentHttpApiGroupClient,
   makeEnvironmentHttpApiUrlBuilder,
 } from "@t3tools/client-runtime/rpc";
 import { effectiveBotModel } from "@t3tools/client-runtime/state/models";
+import { presentPendingBackgroundWork } from "@t3tools/client-runtime/state/thread-execution";
 import { BotId, EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { botForThread, botThreadPreview, isBotManagedThread } from "./botPresentation";
+import * as DateTime from "effect/DateTime";
+
+import { themeColorContrastRatio } from "../../lib/mobileTheme";
+import {
+  botChatAccent,
+  botForThread,
+  botNameColor,
+  botRowIndicator,
+  botRowTimestamp,
+  botThreadPreview,
+  isBotManagedThread,
+  visibleChatBackgroundTasks,
+} from "./botPresentation";
 
 const kai = {
   id: BotId.make("kai"),
@@ -45,6 +59,24 @@ describe("bot thread presentation", () => {
     expect(isBotManagedThread(thread(ThreadId.make("ordinary")))).toBe(false);
   });
 
+  it("shows only helpers when a bot has both a helper and shell work in the background", () => {
+    const pendingBackgroundTasks = [
+      { kind: "command", taskId: "command", description: "vp check" },
+      { kind: "subagent", taskId: "helper", description: "Check the Notion guide" },
+    ] as const;
+    const tasks = visibleChatBackgroundTasks({
+      ...thread(ThreadId.make("bot-main:kai")),
+      pendingBackgroundTasks,
+    });
+    expect(presentPendingBackgroundWork(tasks)).toMatchObject({
+      title: "Waiting · Check the Notion guide",
+      items: [{ taskId: "helper" }],
+    });
+    expect(
+      visibleChatBackgroundTasks({ ...thread(ThreadId.make("ordinary")), pendingBackgroundTasks }),
+    ).toBe(pendingBackgroundTasks);
+  });
+
   it("uses helper presentation for local and remote delegates with inherited bot ownership", () => {
     const helper = thread(ThreadId.make("helper"), kai.id);
     const local = {
@@ -75,6 +107,55 @@ describe("bot thread presentation", () => {
     );
     expect(botThreadPreview({ text: " \n\t" })).toBeNull();
     expect(botThreadPreview(null)).toBeNull();
+  });
+
+  it("dates a row by its latest message", () => {
+    const updatedAt = DateTime.makeUnsafe("2026-12-02T17:57:00.000Z");
+    expect(botRowTimestamp({ updatedAt })).toBe("2026-12-02T17:57:00.000Z");
+    expect(botRowTimestamp(null)).toBeNull();
+    expect(botRowTimestamp(undefined)).toBeNull();
+  });
+
+  it("marks a row that waits on the user ahead of one with an unread reply", () => {
+    const shell = (overrides: Partial<Parameters<typeof botRowIndicator>[0] & object>) => ({
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      latestRun: null,
+      lastVisitedAt: "2026-12-02T17:00:00.000Z",
+      ...overrides,
+    });
+    const finished = {
+      runId: "run-1",
+      status: "completed",
+      completedAt: "2026-12-02T17:30:00.000Z",
+    } as unknown as NonNullable<Parameters<typeof botRowIndicator>[0]>["latestRun"];
+    expect(botRowIndicator(undefined)).toBeNull();
+    expect(botRowIndicator(shell({}))).toBeNull();
+    expect(botRowIndicator(shell({ latestRun: finished }))).toBe("unread");
+    expect(
+      botRowIndicator(shell({ latestRun: finished, lastVisitedAt: "2026-12-02T18:00:00.000Z" })),
+    ).toBeNull();
+    expect(botRowIndicator(shell({ latestRun: finished, hasPendingUserInput: true }))).toBe(
+      "attention",
+    );
+    expect(botRowIndicator(shell({ hasPendingApprovals: true }))).toBe("attention");
+  });
+
+  it("colours a bot chat's user bubbles with the bot, except colours that would vanish", () => {
+    for (const { id, fill } of BOT_COLORS) {
+      const accent = botChatAccent({ color: id, handle: "forge" });
+      if (id === "black" || id === "white" || id === "gray") {
+        expect(accent).toBeNull();
+      } else {
+        expect(accent?.fill).toBe(fill);
+        expect(themeColorContrastRatio(accent!.foreground, fill), id).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(botNameColor({ color: "blue", handle: "minecraft" }, ["#000000"])).toBe("#2A92FE");
+    expect(botNameColor({ color: "white", handle: "grok" }, ["#FFFFFF"])).toBeNull();
+    const amber = botNameColor({ color: "amber", handle: "kai" }, ["#FFFFFF"]);
+    expect(amber).not.toBeNull();
+    expect(themeColorContrastRatio(amber!, "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
   });
 
   it.effect(

@@ -19,24 +19,24 @@ import { BotMascot } from "./BotMascot.tsx";
 import { BotSettingsForm } from "./BotSettingsForm.tsx";
 import {
   BotSideConversation,
-  botForExchange,
   faceOf,
   InboundMessage,
   MessagedLine,
-  sideMessagesFromExchanges,
   type BotFace,
-  type SideMessage,
 } from "./BotExchangeView.tsx";
 import {
+  botForExchange,
   buildBotChatEntries,
   helperNames,
-  sameBot,
+  receivedSideMessages,
+  sentSideConversation,
   type BotChatEntry,
   type BotChatHelper,
   type BotChatStepState,
   type BotChatTool,
+  type SideMessage,
   workedSeconds,
-} from "./botChat.logic.ts";
+} from "@t3tools/client-runtime/state/bot-chat";
 import { activityOf } from "./botPose.ts";
 import { botForThread, useBotRegistry, type BotCard } from "./botRegistry.ts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -456,47 +456,24 @@ function sideConversation(input: {
 }): { first: BotFace; second: BotFace; messages: SideMessage[] } | null {
   const { view, entries } = input;
   if (view.kind === "sent") {
-    const exchanges = entries.flatMap((entry) =>
-      entry.kind === "messaged" ? [entry.exchange] : [],
-    );
-    const anchor = exchanges.find((exchange) => exchange.id === view.exchangeId);
-    if (anchor === undefined) return null;
+    const sent = sentSideConversation(entries, view.exchangeId);
+    if (sent === null) return null;
     return {
       first: input.bot,
-      second: faceOf(botForExchange(input.bots, anchor), anchor.targetName ?? anchor.target),
-      messages: sideMessagesFromExchanges(exchanges.filter((other) => sameBot(anchor, other))),
+      second: faceOf(
+        botForExchange(input.bots, sent.anchor),
+        sent.anchor.targetName ?? sent.anchor.target,
+      ),
+      messages: sent.messages,
     };
   }
   const sender = input.bots.find((bot) => bot.id === view.senderBotId);
   if (sender === undefined) return null;
-  const messages: SideMessage[] = [];
-  let awaiting: string | null = null;
-  for (const entry of entries) {
-    if (entry.kind === "inbound" && input.senderOf(entry.senderThreadId)?.id === sender.id) {
-      messages.push({ id: entry.id, from: "first", text: entry.text, note: null, state: "done" });
-      awaiting = entry.id;
-    } else if (entry.kind === "bot" && awaiting !== null) {
-      messages.push({
-        id: entry.id,
-        from: "second",
-        text: entry.text,
-        note: null,
-        state: entry.streaming ? "running" : "done",
-      });
-      awaiting = null;
-    } else if (entry.kind === "user" || entry.kind === "inbound") {
-      awaiting = null;
-    }
-  }
-  if (awaiting !== null && input.working) {
-    messages.push({
-      id: `${awaiting}:reply`,
-      from: "second",
-      text: null,
-      note: null,
-      state: "running",
-    });
-  }
+  const messages = receivedSideMessages(
+    entries,
+    (threadId) => input.senderOf(threadId)?.id === sender.id,
+    input.working,
+  );
   return { first: sender, second: input.bot, messages };
 }
 

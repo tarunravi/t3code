@@ -69,12 +69,15 @@ export interface ThreadStatusLineModel {
 export function ThreadStatusLine(props: {
   readonly line: ThreadStatusLineModel;
   readonly iconColor: ColorValue;
+  readonly iconNode?: import("react").ReactNode;
 }) {
   const { line } = props;
   const { action } = line;
   const body = (
     <>
-      <SymbolView name={line.icon} size={13} tintColor={props.iconColor} type="monochrome" />
+      {props.iconNode ?? (
+        <SymbolView name={line.icon} size={13} tintColor={props.iconColor} type="monochrome" />
+      )}
       <Text className="shrink font-t3-medium text-xs text-foreground-muted" numberOfLines={1}>
         {line.label}
       </Text>
@@ -87,8 +90,7 @@ export function ThreadStatusLine(props: {
           accessibilityRole="button"
           accessibilityLabel={line.accessibilityLabel ?? line.label}
           onPress={line.onOpen}
-          hitSlop={8}
-          className="shrink flex-row items-center gap-1.5 active:opacity-70"
+          className="min-h-[44px] min-w-[44px] shrink flex-row items-center gap-1.5 active:opacity-70"
         >
           {body}
         </Pressable>
@@ -108,8 +110,7 @@ export function ThreadStatusLine(props: {
         accessibilityState={{ disabled: action.disabled }}
         disabled={action.disabled}
         onPress={action.onPress}
-        hitSlop={8}
-        className={`active:opacity-70 ${action.disabled ? "opacity-50" : ""}`}
+        className={`min-h-[44px] min-w-[44px] items-center justify-center active:opacity-70 ${action.disabled ? "opacity-50" : ""}`}
       >
         <Text className="font-t3-medium text-xs text-foreground">{action.label}</Text>
       </Pressable>

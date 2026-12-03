@@ -291,6 +291,10 @@
       "types": "./src/state/models.ts",
       "default": "./src/state/models.ts"
     },
+    "./state/bot-chat": {
+      "types": "./src/state/botChat.ts",
+      "default": "./src/state/botChat.ts"
+    },
     "./state/orchestration": {
       "types": "./src/state/orchestration.ts",
       "default": "./src/state/orchestration.ts"

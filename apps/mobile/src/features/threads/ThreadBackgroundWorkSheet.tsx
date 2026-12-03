@@ -17,6 +17,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useLinkedThreadReach } from "../../state/linkedThread";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
+import { visibleChatBackgroundTasks } from "../bots/botPresentation";
 import { subagentThreadTarget, type SubagentThreadTarget } from "./threadAgentsPresentation";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
@@ -39,7 +40,7 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
   const threadRef = scopeThreadRef(target.environmentId, target.threadId);
   const thread = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
   const detail = useAtomValue(environmentThreadDetails.threadAtom(threadRef));
-  const pendingTasks = thread?.pendingBackgroundTasks ?? [];
+  const pendingTasks = visibleChatBackgroundTasks(thread ?? null);
   const turnItems = detail?.projection.turnItems ?? [];
   const presentation = presentPendingBackgroundWork(pendingTasks, m);
   const rows = (presentation?.items ?? []).map((item) => {

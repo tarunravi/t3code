@@ -1,18 +1,8 @@
 import { useAtomRefresh } from "@effect/atom-react";
 import type { EnvironmentBotSummary } from "@t3tools/client-runtime/rpc";
-import {
-  indexBotActivity,
-  effectiveBotModel,
-  type ActiveBotHelper,
-} from "@t3tools/client-runtime/state/models";
+import { indexBotActivity, type ActiveBotHelper } from "@t3tools/client-runtime/state/models";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { resolveSubagentMetadata } from "@t3tools/client-runtime/state/subagent-display";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ModelSelection,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -24,23 +14,30 @@ import * as Dialog from "../../components/ui/Dialog";
 import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { botListAtom, createBotThread } from "../../state/bots";
-import { useQuietThreadShells, useServerConfigs } from "../../state/entities";
+import { useQuietThreadShells } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { useMessageTimeFormatter } from "../threads/useMessageTimeFormatter";
 import { BotMascot } from "./BotMascot";
-import { botThreadPreview } from "./botPresentation";
+import { botRowIndicator, botRowTimestamp, botThreadPreview } from "./botPresentation";
 
 type ScopedBot = EnvironmentBotSummary & { readonly environmentId: EnvironmentId };
 
-const newChatControlClassName = "size-[44px] items-center justify-center android:size-[48px]";
 const VISIBLE_HELPER_LIMIT = 2;
+const ROW_MASCOT_SIZE = 52;
 
-function modelLabelFor(config: ServerConfig | undefined, selection: ModelSelection) {
-  return resolveSubagentMetadata({
-    model: selection.model,
-    provider: config?.providers.find((provider) => provider.instanceId === selection.instanceId),
-  }).modelLabel;
+/** A Home section title, shared by the Bots and Threads sections so they line up. */
+export function HomeSectionHeader(props: { readonly title: string }) {
+  return (
+    <AppText
+      accessibilityRole="header"
+      className="px-3 py-1.5 font-semibold text-foreground-muted"
+      textRole="label"
+    >
+      {props.title}
+    </AppText>
+  );
 }
 
 function BotRow(props: {
@@ -49,16 +46,16 @@ function BotRow(props: {
   readonly connected: boolean;
   readonly selected: boolean;
   readonly working: boolean;
-  readonly modelLabel: string | null;
   readonly helperCountLabel: string | null;
   readonly preview: string | null;
+  readonly timestamp: string | null;
+  readonly indicator: "attention" | "unread" | null;
 }) {
   const gt = useGT();
+  const formatTime = useMessageTimeFormatter();
   const selectDetail = useSelectWorkspaceDetail();
   const { bot } = props;
   const { environmentId } = bot;
-  const name = bot.main ? gt("{name}, main bot", { name: bot.name }) : bot.name;
-  const metadata = [props.modelLabel, props.environmentLabel].filter(Boolean).join(" · ");
   const canCreate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const createThread = useAtomCommand(createBotThread, { reportFailure: false });
   const refreshBots = useAtomRefresh(botListAtom(environmentId));
@@ -66,6 +63,7 @@ function BotRow(props: {
   const [pending, setPending] = useState(false);
   const openThread = (threadId: NonNullable<ScopedBot["threadId"]>) =>
     selectDetail({ name: "Thread", params: { environmentId, threadId } });
+  // A bot without a chat yet gets one on its first tap, so the row is the only control.
   const startChat = async () => {
     if (creating.current) return;
     creating.current = true;
@@ -82,71 +80,91 @@ function BotRow(props: {
       }
       return;
     }
-    if (bot.threadId === null) refreshBots();
+    refreshBots();
     openThread(result.value.threadId);
   };
+  const disabled = pending || (bot.threadId === null && !(canCreate && props.connected));
+  const subtitle =
+    props.preview ??
+    (bot.threadId === null && !disabled ? gt("Tap to start a chat") : gt("No messages yet"));
+  const time = props.timestamp === null ? null : formatTime(props.timestamp);
+  const status =
+    props.indicator === "attention"
+      ? gt("Needs attention")
+      : props.indicator === "unread"
+        ? gt("Unread")
+        : props.working
+          ? gt("Working", { $context: "thread status" })
+          : null;
+  const label = [
+    bot.main ? gt("{name}, main bot", { name: bot.name }) : bot.name,
+    props.environmentLabel,
+    status,
+    props.helperCountLabel,
+    time,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
-    <View className={cn("flex-row items-center rounded-xl px-1", props.selected && "bg-subtle")}>
-      <Pressable
-        accessibilityLabel={[name, props.modelLabel, props.environmentLabel, props.helperCountLabel]
-          .filter(Boolean)
-          .join(", ")}
-        accessibilityRole="button"
-        accessibilityValue={props.preview === null ? undefined : { text: props.preview }}
-        accessibilityState={{
-          selected: props.selected,
-          disabled: bot.threadId === null || pending,
-        }}
-        className="min-h-16 flex-1 flex-row items-center gap-3 rounded-xl px-2.5 py-2 active:bg-subtle"
-        disabled={bot.threadId === null || pending}
-        onPress={() => {
-          if (bot.threadId !== null) openThread(bot.threadId);
-        }}
-      >
-        <BotMascot bot={bot} working={props.working} />
-        <View className="min-w-0 flex-1 gap-0.5">
-          <View className="flex-row items-center gap-1.5">
-            <AppText className="shrink font-medium" numberOfLines={1} textRole="body">
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityValue={{ text: subtitle }}
+      accessibilityState={{ selected: props.selected, disabled, busy: pending }}
+      className={cn(
+        "min-h-[72px] flex-row items-center gap-3 rounded-2xl px-2 py-2 active:bg-subtle",
+        props.selected && "bg-subtle",
+      )}
+      disabled={disabled}
+      onPress={() => {
+        if (bot.threadId !== null) openThread(bot.threadId);
+        else void startChat();
+      }}
+    >
+      <BotMascot bot={bot} working={props.working} size={ROW_MASCOT_SIZE} />
+      <View className="min-w-0 flex-1 gap-0.5">
+        <View className="flex-row items-center gap-2">
+          <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+            <AppText className="shrink font-t3-medium" numberOfLines={1} textRole="headline">
               {bot.name}
             </AppText>
             {bot.main ? (
-              <SymbolView name="star.fill" size={12} tintColorClassName="accent-icon-muted" />
+              <SymbolView name="star.fill" size={10} tintColorClassName="accent-icon-subtle" />
+            ) : null}
+            {props.environmentLabel ? (
+              <AppText
+                className="shrink text-foreground-tertiary"
+                numberOfLines={1}
+                textRole="label"
+              >
+                {props.environmentLabel}
+              </AppText>
             ) : null}
           </View>
-          {metadata === "" ? null : (
-            <AppText className="text-foreground-muted" numberOfLines={1} textRole="footnote">
-              {metadata}
+          {time === null ? null : (
+            <AppText className="tabular-nums text-foreground-tertiary" textRole="label">
+              {time}
             </AppText>
           )}
-          {props.preview ? (
-            <AppText className="text-foreground-muted" numberOfLines={1} textRole="caption">
-              {props.preview}
-            </AppText>
+        </View>
+        <View className="min-h-5 flex-row items-center gap-3">
+          <AppText className="flex-1 text-foreground-muted" numberOfLines={1} textRole="footnote">
+            {subtitle}
+          </AppText>
+          {pending ? (
+            <AppActivityIndicator colorClassName="accent-icon-muted" />
+          ) : props.indicator !== null ? (
+            <View
+              className={cn(
+                "size-2.5 rounded-full",
+                props.indicator === "attention" ? "bg-warning-foreground" : "bg-primary",
+              )}
+            />
           ) : null}
         </View>
-      </Pressable>
-      {pending ? (
-        <View className={newChatControlClassName}>
-          <AppActivityIndicator colorClassName="accent-icon-muted" />
-        </View>
-      ) : canCreate ? (
-        <Pressable
-          accessibilityLabel={gt("New chat with {name}", { name: bot.name })}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !props.connected }}
-          className={cn(newChatControlClassName, "rounded-xl active:bg-subtle")}
-          disabled={!props.connected}
-          onPress={() => void startChat()}
-        >
-          <SymbolView
-            name="plus.bubble"
-            size={21}
-            tintColorClassName={props.connected ? "accent-icon-muted" : "accent-icon-subtle"}
-          />
-        </Pressable>
-      ) : null}
-    </View>
+      </View>
+    </Pressable>
   );
 }
 
@@ -203,17 +221,10 @@ export function HomeBotsSection(props: {
   const gt = useGT();
   const threads = useQuietThreadShells();
   const activity = useMemo(() => indexBotActivity(threads), [threads]);
-  const configs = useServerConfigs();
   const environmentById = new Map(props.environments.map((env) => [env.environmentId, env]));
   return (
-    <View className="gap-1.5 px-3 pt-1 pb-4">
-      <AppText
-        accessibilityRole="header"
-        className="px-3 py-1.5 font-semibold text-foreground-muted"
-        textRole="label"
-      >
-        {gt("Bots")}
-      </AppText>
+    <View className="gap-0.5 px-3 pt-1 pb-4">
+      <HomeSectionHeader title={gt("Bots")} />
       {props.bots.map((bot) => {
         const environment = environmentById.get(bot.environmentId);
         const threadKey =
@@ -221,7 +232,7 @@ export function HomeBotsSection(props: {
         const primaryThread =
           bot.threadId === null ? undefined : activity.thread(bot.environmentId, bot.threadId);
         const { working, helpers } = activity.forBot(bot.environmentId, bot.id, bot.threadId);
-        const model = effectiveBotModel(bot);
+        const latestMessage = primaryThread?.source.latestVisibleMessage;
         const helperCountLabel =
           helpers.length === 0
             ? null
@@ -236,14 +247,16 @@ export function HomeBotsSection(props: {
               environmentLabel={props.environments.length > 1 ? environment?.label : undefined}
               connected={environment?.connectionState === "connected"}
               working={working}
-              modelLabel={
-                model === null ? null : modelLabelFor(configs.get(bot.environmentId), model)
-              }
               helperCountLabel={helperCountLabel}
-              preview={botThreadPreview(primaryThread?.source.latestVisibleMessage)}
+              preview={botThreadPreview(latestMessage)}
+              timestamp={botRowTimestamp(latestMessage)}
+              indicator={botRowIndicator(primaryThread)}
             />
             {helperCountLabel === null ? null : (
-              <View className="mt-1 mb-2 ms-8 border-s border-input-border ps-2">
+              <View
+                className="mb-2 border-s border-input-border ps-2"
+                style={{ marginStart: 8 + ROW_MASCOT_SIZE / 2 }}
+              >
                 <AppText className="px-2 py-1 text-foreground-muted" textRole="caption">
                   {helperCountLabel}
                 </AppText>

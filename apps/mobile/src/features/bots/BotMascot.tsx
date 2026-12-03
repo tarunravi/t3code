@@ -82,27 +82,66 @@ function useWorkingBobStyle(working: boolean) {
   }));
 }
 
+/** The silhouettes and eyes are drawn for this box; other sizes scale them. */
+const BASE_SIZE = 40;
+
+const SCALED_KEYS = [
+  "width",
+  "height",
+  "borderRadius",
+  "borderTopLeftRadius",
+  "borderTopRightRadius",
+  "borderBottomLeftRadius",
+  "borderBottomRightRadius",
+] as const;
+
+function scaledSilhouette(shape: BotShape, scale: number): ViewStyle {
+  const base = silhouettes[shape];
+  if (scale === 1) return base;
+  const scaled: Record<string, unknown> = { ...base };
+  for (const key of SCALED_KEYS) {
+    const value = base[key];
+    if (typeof value === "number") scaled[key] = value * scale;
+  }
+  return scaled as ViewStyle;
+}
+
+/** What a mascot is drawn from; a bot the roster no longer lists can still pass its name as `handle`. */
+export type BotMascotLook = Pick<EnvironmentBotSummary, "shape" | "color" | "handle">;
+
 /** A bot's shape and color as a small face; it bobs gently only while that bot works. */
 export function BotMascot({
   bot,
   working = false,
+  size = BASE_SIZE,
 }: {
-  readonly bot: EnvironmentBotSummary;
+  readonly bot: BotMascotLook;
   readonly working?: boolean;
+  readonly size?: number;
 }) {
   const shape = normalizeShape(bot.shape, bot.handle);
   const { fill, eye } = normalizeColor(bot.color, bot.handle);
   const bobStyle = useWorkingBobStyle(working);
+  const scale = size / BASE_SIZE;
+  const eyeStyle = {
+    width: 6 * scale,
+    height: 10 * scale,
+    borderRadius: 3 * scale,
+    backgroundColor: eye,
+  };
   return (
     <Animated.View
-      className="size-10 items-center justify-center"
+      className="items-center justify-center"
       accessible={false}
-      style={bobStyle}
+      style={[{ width: size, height: size }, bobStyle]}
     >
-      <View className="absolute" style={[silhouettes[shape], { backgroundColor: fill }]} />
-      <View className="flex-row gap-1">
-        <View className="h-2.5 w-1.5 rounded-full" style={{ backgroundColor: eye }} />
-        <View className="h-2.5 w-1.5 rounded-full" style={{ backgroundColor: eye }} />
+      <View
+        className="absolute"
+        style={[scaledSilhouette(shape, scale), { backgroundColor: fill }]}
+      />
+      <View className="flex-row" style={{ gap: 4 * scale }}>
+        <View style={eyeStyle} />
+        <View style={eyeStyle} />
       </View>
     </Animated.View>
   );

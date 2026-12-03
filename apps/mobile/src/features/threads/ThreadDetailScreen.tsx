@@ -218,11 +218,15 @@ import {
   ThreadComposer,
   type ThreadComposerProps,
 } from "./ThreadComposer";
-import { isBotManagedThread } from "../bots/botPresentation";
+import { isBotManagedThread, visibleChatBackgroundTasks } from "../bots/botPresentation";
+import { BotChatScope } from "../bots/BotChatContext";
+import type { EnvironmentBotSummary } from "@t3tools/client-runtime/rpc";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
+import { resolveSubagentStopTarget, subagentForPendingTask } from "./threadAgentsPresentation";
+import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
@@ -250,6 +254,9 @@ export interface ThreadDetailScreenProps {
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
   readonly canOperateThread: boolean;
   readonly botName?: string | undefined;
+  /** The bot this chat belongs to and its environment's roster, once the roster loads. */
+  readonly bot?: EnvironmentBotSummary | undefined;
+  readonly bots?: ReadonlyArray<EnvironmentBotSummary> | undefined;
   readonly selectedThread: EnvironmentThreadShell;
   /** Use this for detail reads; it stays null until queued creation reaches the server. */
   readonly selectedThreadDetailRef: ScopedThreadRef | null;
@@ -369,6 +376,19 @@ function ThreadViewEffects(props: { readonly threadRef: ScopedThreadRef | null }
  * Hands the feed the screen width measured for a native column; elsewhere keeps the inherited one.
  * Always the same element, so the feed below is not remounted when the width arrives.
  */
+const EMPTY_BOTS: ReadonlyArray<EnvironmentBotSummary> = [];
+
+/** A bot chat's feed reads its bot and opens side conversations through this scope. */
+function OptionalBotChatScope(
+  props: Omit<React.ComponentProps<typeof BotChatScope>, "children"> & {
+    readonly enabled: boolean;
+    readonly children: React.ReactNode;
+  },
+) {
+  const { enabled, children, ...scope } = props;
+  return enabled ? <BotChatScope {...scope}>{children}</BotChatScope> : children;
+}
+
 function ColumnWidth(props: { readonly width: number | null; readonly children: React.ReactNode }) {
   const inherited = useWorkspaceSettledContentWidth();
   return (
@@ -541,12 +561,15 @@ function ThreadDetailBody(
   const composerError = useAtomValue(threadComposerErrorsAtom)[selectedThreadKey]?.message ?? null;
   const preferences = useAtomValue(mobilePreferencesAtom);
   const botChat = isBotManagedThread(props.selectedThread);
+  const visibleBackgroundTasks = visibleChatBackgroundTasks(props.selectedThread);
   const toolCallVisibility = AsyncResult.isSuccess(preferences)
     ? (preferences.value.toolCallVisibility ?? "showAll")
     : "showAll";
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
-  const agentsSegment = botChat ? null : resolveSubagentPillSegment(turnSubagents, messages);
+  const threadStructure = useQuietThreadStructure(props.selectedThreadDetailRef);
+  // Bot chats keep the compact helpers pill: it is how their subagents stay reachable.
+  const agentsSegment = resolveSubagentPillSegment(turnSubagents, messages);
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
@@ -602,10 +625,13 @@ function ThreadDetailBody(
       : environmentThreadDetails.runStopAtom(props.selectedThreadDetailRef),
   );
   // A background Stop matters only while that work is still pending.
-  const runStop =
-    anyRunStop?.background && props.selectedThread.pendingBackgroundTasks.length === 0
-      ? null
-      : anyRunStop;
+  const runStop = anyRunStop?.background && visibleBackgroundTasks.length === 0 ? null : anyRunStop;
+  const stopWorkflow = useAtomCommand(orchestrationEnvironment.stopWorkflow, {
+    reportFailure: false,
+  });
+  const canStopWorkflow = useAtomValue(
+    orchestrationEnvironment.stopWorkflow.permissionAtom(props.environmentId),
+  );
   const forceStopThread = useAtomCommand(orchestrationEnvironment.forceStopThread, {
     reportFailure: false,
   });
@@ -647,7 +673,7 @@ function ThreadDetailBody(
   const statusPending = isBackgroundWorkStopPending(
     statusRequest,
     selectedThreadKey,
-    props.selectedThread.pendingBackgroundTasks,
+    visibleBackgroundTasks,
     useDeadlinePassed(statusRequest?.retryAt ?? null),
   );
   const [lifecycleNow, setLifecycleNow] = useState(() => new Date().toISOString());
@@ -692,16 +718,44 @@ function ThreadDetailBody(
     lastVisitedAt: props.selectedThread.lastVisitedAt,
     latestRunCompletedAt: props.selectedThread.latestRun?.completedAt ?? null,
   });
+  // Bot chats list only helpers on this row, so Stop ends those helpers when every one maps to
+  // a stop target of its own. When one cannot be stopped alone the row keeps the thread-wide
+  // stop — and the button says "Stop all" so the wider reach is not a surprise.
+  const helperStops = ((): ReadonlyArray<
+    NonNullable<ReturnType<typeof resolveSubagentStopTarget>>
+  > | null => {
+    if (!botChat || visibleBackgroundTasks.length === 0) return null;
+    const targets: Array<NonNullable<ReturnType<typeof resolveSubagentStopTarget>>> = [];
+    for (const task of visibleBackgroundTasks) {
+      const subagent = subagentForPendingTask(
+        threadStructure?.projection.turnItems ?? [],
+        turnSubagents?.subagents ?? [],
+        task,
+      );
+      const target = subagent === undefined ? null : resolveSubagentStopTarget(subagent);
+      if (target === null || (target.kind === "workflow" && !canStopWorkflow)) return null;
+      targets.push(target);
+    }
+    return targets;
+  })();
+  const stopHelpers = async (
+    targets: ReadonlyArray<NonNullable<ReturnType<typeof resolveSubagentStopTarget>>>,
+  ) => {
+    for (const target of targets) {
+      const result = await (target.kind === "workflow"
+        ? stopWorkflow({ environmentId: props.environmentId, input: target.input })
+        : interruptThreadTurn({ environmentId: props.environmentId, input: target.input }));
+      if (result._tag === "Failure") return result;
+    }
+    return null;
+  };
   const runStatusAction = async (action: "stop" | "wake" | "unsettle" | "dismiss") => {
     const permitted =
       action === "wake" || action === "unsettle" ? canTriageThread : props.canOperateThread;
     if (statusPending || !permitted) return;
     const request: BackgroundWorkStopRequest = {
       threadKey: selectedThreadKey,
-      taskIds:
-        action === "stop"
-          ? props.selectedThread.pendingBackgroundTasks.map((task) => task.taskId)
-          : [],
+      taskIds: action === "stop" ? visibleBackgroundTasks.map((task) => task.taskId) : [],
       retryAt: null,
     };
     props.setStatusRequests((current) => ({ ...current, [request.threadKey]: request }));
@@ -717,7 +771,9 @@ function ThreadDetailBody(
       Date.parse(snoozedUntil) === Date.parse(recovery.resetAt);
     const result =
       action === "stop"
-        ? await interruptThreadTurn(target)
+        ? helperStops !== null
+          ? await stopHelpers(helperStops)
+          : await interruptThreadTurn(target)
         : action === "wake"
           ? recoveryOwnsSnooze
             ? await updateMetadata({
@@ -744,12 +800,12 @@ function ThreadDetailBody(
         : {
             ...current,
             [request.threadKey]:
-              action === "stop" && result._tag !== "Failure"
+              action === "stop" && result?._tag !== "Failure"
                 ? { ...request, retryAt: Date.now() + BACKGROUND_WORK_STOP_RETRY_AFTER_MS }
                 : undefined,
           },
     );
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    if (result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
         gt("Could not update thread"),
@@ -772,10 +828,7 @@ function ThreadDetailBody(
     }
     setGoalCommandPending(false);
   };
-  const pendingBackgroundWork = presentPendingBackgroundWork(
-    props.selectedThread.pendingBackgroundTasks,
-    messages,
-  );
+  const pendingBackgroundWork = presentPendingBackgroundWork(visibleBackgroundTasks, messages);
   const extensionStatus = props.extensionStatuses?.length
     ? {
         label: `Pi · ${props.extensionStatuses.map((status) => status.text).join(" · ")}`,
@@ -800,8 +853,15 @@ function ThreadDetailBody(
         });
       },
       action: {
-        label: statusPending ? gt("Stopping...") : gt("Stop", { $context: "verb, button" }),
-        accessibilityLabel: gt("Stop background work"),
+        label: statusPending
+          ? gt("Stopping...")
+          : botChat && helperStops === null
+            ? gt("Stop all")
+            : gt("Stop", { $context: "verb, button" }),
+        accessibilityLabel:
+          botChat && helperStops === null
+            ? gt("Stop all background work on this thread")
+            : gt("Stop background work"),
         disabled: !props.canOperateThread || statusPending,
         onPress: () => void runStatusAction("stop"),
       },
@@ -848,9 +908,7 @@ function ThreadDetailBody(
       },
     };
   })();
-  const statusLines = [botChat ? null : backgroundLine, lifecycleLine].filter(
-    (line) => line !== null,
-  );
+  const statusLines = [backgroundLine, lifecycleLine].filter((line) => line !== null);
   const floatingStatus = ((): FloatingWorkingStatus | null => {
     const connectionStatus = connectionFloatingStatus(
       {
@@ -1577,62 +1635,71 @@ function ThreadDetailBody(
           >
             <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
               <ColumnWidth width={columnWidth}>
-                <ThreadFeed
-                  botChat={botChat}
-                  toolCallVisibility={botChat ? "zen" : toolCallVisibility}
+                <OptionalBotChatScope
+                  enabled={botChat}
                   environmentId={props.environmentId}
                   threadId={props.selectedThread.id}
-                  detailRef={props.selectedThreadDetailRef}
-                  workspaceRoot={props.threadCwd}
-                  feed={props.selectedThreadFeed}
-                  pendingHandoff={botChat ? null : props.pendingHandoff}
-                  statusLines={statusLines}
-                  worktreeSetup={props.worktreeSetup}
-                  preparingWorktree={
-                    props.creationState?.kind === "preparing" &&
-                    props.creationState.preparingWorktree &&
-                    !props.worktreeSetup
-                  }
-                  queuedMessages={props.queuedMessages}
-                  dispatchingMessageId={props.dispatchingMessageId}
-                  // A native subagent has no composer to edit a pending message in;
-                  // Cancel on the edit banner would discard it.
-                  onEditPendingMessage={
-                    isProviderSubagent || pendingMessageEditBlocked
-                      ? null
-                      : handleEditPendingMessage
-                  }
-                  contentPresentation={props.contentPresentation}
-                  threadTitle={props.selectedThread.title}
-                  latestRun={props.activityRun}
-                  activeWorkStartedAt={props.activeWorkStartedAt}
-                  runlessWorkActive={props.runlessWorkActive ?? false}
-                  listRef={listRef}
-                  freeze={freeze}
-                  anchorMessageId={anchorMessageId}
-                  jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
-                  onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
-                  contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
-                  keyboardOffset={composerKeyboardOffset}
-                  sendingWithKeyboard={sendingWithKeyboard}
-                  fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
-                  contentBottomInset={
-                    questionInFlow
-                      ? 0
-                      : estimatedOverlayHeight +
-                        (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP)
-                  }
-                  contentMaxWidth={contentMaxWidth}
-                  historyControls={props.historyControls}
-                  contentSideInsets={deriveContentSideInsets(nativeMetrics)}
-                  layoutVariant={layoutVariant}
-                  usesAutomaticContentInsets={props.usesAutomaticContentInsets}
-                  onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
-                  onIsAtEndChange={setIsAtEnd}
-                  skills={selectedProviderSkills}
-                  onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
-                  onUseArtifactTemplate={handleUseArtifactTemplate}
-                />
+                  bot={props.bot ?? null}
+                  bots={props.bots ?? EMPTY_BOTS}
+                  working={props.activeWorkStartedAt !== null}
+                >
+                  <ThreadFeed
+                    botChat={botChat}
+                    toolCallVisibility={botChat ? "zen" : toolCallVisibility}
+                    environmentId={props.environmentId}
+                    threadId={props.selectedThread.id}
+                    detailRef={props.selectedThreadDetailRef}
+                    workspaceRoot={props.threadCwd}
+                    feed={props.selectedThreadFeed}
+                    pendingHandoff={botChat ? null : props.pendingHandoff}
+                    statusLines={statusLines}
+                    worktreeSetup={props.worktreeSetup}
+                    preparingWorktree={
+                      props.creationState?.kind === "preparing" &&
+                      props.creationState.preparingWorktree &&
+                      !props.worktreeSetup
+                    }
+                    queuedMessages={props.queuedMessages}
+                    dispatchingMessageId={props.dispatchingMessageId}
+                    // A native subagent has no composer to edit a pending message in;
+                    // Cancel on the edit banner would discard it.
+                    onEditPendingMessage={
+                      isProviderSubagent || pendingMessageEditBlocked
+                        ? null
+                        : handleEditPendingMessage
+                    }
+                    contentPresentation={props.contentPresentation}
+                    threadTitle={props.selectedThread.title}
+                    latestRun={props.activityRun}
+                    activeWorkStartedAt={props.activeWorkStartedAt}
+                    runlessWorkActive={props.runlessWorkActive ?? false}
+                    listRef={listRef}
+                    freeze={freeze}
+                    anchorMessageId={anchorMessageId}
+                    jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
+                    onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
+                    contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
+                    keyboardOffset={composerKeyboardOffset}
+                    sendingWithKeyboard={sendingWithKeyboard}
+                    fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
+                    contentBottomInset={
+                      questionInFlow
+                        ? 0
+                        : estimatedOverlayHeight +
+                          (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP)
+                    }
+                    contentMaxWidth={contentMaxWidth}
+                    historyControls={props.historyControls}
+                    contentSideInsets={deriveContentSideInsets(nativeMetrics)}
+                    layoutVariant={layoutVariant}
+                    usesAutomaticContentInsets={props.usesAutomaticContentInsets}
+                    onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
+                    onIsAtEndChange={setIsAtEnd}
+                    skills={selectedProviderSkills}
+                    onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
+                    onUseArtifactTemplate={handleUseArtifactTemplate}
+                  />
+                </OptionalBotChatScope>
               </ColumnWidth>
             </WorkspaceMutationIdProvider>
           </RenderErrorBoundary>

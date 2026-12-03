@@ -5,10 +5,13 @@ export interface NativeMarkdownTextStyle {
   readonly strongColor: string;
   readonly mutedColor: string;
   readonly linkColor: string;
+  /** Underline ordinary links; links that became pills, chips or icon rows stay bare. */
+  readonly linkUnderline?: boolean;
   readonly inlineCodeColor: string;
   readonly codeColor: string;
   readonly codeBackgroundColor: string;
   readonly codeBlockBackgroundColor: string;
+  readonly tableHeaderBackgroundColor?: string;
   readonly fileTextColor: string;
   readonly quoteMarkerColor: string;
   readonly dividerColor: string;

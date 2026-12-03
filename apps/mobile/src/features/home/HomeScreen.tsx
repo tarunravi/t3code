@@ -108,7 +108,7 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
-import { HomeBotsSection } from "../bots/HomeBotsSection";
+import { HomeBotsSection, HomeSectionHeader } from "../bots/HomeBotsSection";
 import { useBotRoster } from "../../state/bots";
 
 interface HomeScreenProps {
@@ -743,11 +743,17 @@ export function HomeScreen(props: HomeScreenProps) {
         />
       ) : null}
       {visibleBots.length > 0 ? (
-        <HomeBotsSection
-          bots={visibleBots}
-          environments={props.environments}
-          selectedThreadKey={selectedThreadKey}
-        />
+        <>
+          <HomeBotsSection
+            bots={visibleBots}
+            environments={props.environments}
+            selectedThreadKey={selectedThreadKey}
+          />
+          {/* With bots above, the thread list gets its own title so the two read as sections. */}
+          <View className="px-3 pb-1">
+            <HomeSectionHeader title={gt("Threads")} />
+          </View>
+        </>
       ) : null}
     </>
   );

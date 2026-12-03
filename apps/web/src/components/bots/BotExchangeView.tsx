@@ -6,7 +6,7 @@ import { cn } from "~/lib/utils";
 
 import ChatMarkdown from "../ChatMarkdown";
 import { BotMascot, botNameColor } from "./BotMascot.tsx";
-import type { BotChatStepState, BotExchange } from "./botChat.logic.ts";
+import type { BotExchange, SideMessage } from "@t3tools/client-runtime/state/bot-chat";
 import type { BotCard } from "./botRegistry.ts";
 
 /** A bot as the exchange views show it; a bot the registry no longer lists keeps its name. */
@@ -18,20 +18,6 @@ export interface BotFace {
 
 export const faceOf = (card: BotCard | null, fallbackName: string): BotFace =>
   card ?? { name: fallbackName, shape: "hex", color: "gray" };
-
-/** The bot an exchange went to: by id once the server answered, else by the name the caller used. */
-export function botForExchange(bots: readonly BotCard[], exchange: BotExchange): BotCard | null {
-  if (exchange.targetId !== null) {
-    const byId = bots.find((bot) => bot.id === exchange.targetId);
-    if (byId !== undefined) return byId;
-  }
-  const wanted = (exchange.targetHandle ?? exchange.target).replace(/^@+/u, "").toLowerCase();
-  return (
-    bots.find((bot) => bot.handle.toLowerCase() === wanted) ??
-    bots.find((bot) => bot.name.toLowerCase() === wanted) ??
-    null
-  );
-}
 
 function BotName(props: { readonly bot: BotFace; readonly className?: string }) {
   const color = botNameColor(props.bot.color);
@@ -106,35 +92,6 @@ export function InboundMessage(props: {
       </div>
     </div>
   );
-}
-
-/** One message in a side conversation: written by the first or the second bot. */
-export interface SideMessage {
-  readonly id: string;
-  readonly from: "first" | "second";
-  readonly text: string | null;
-  readonly note: string | null;
-  readonly state: BotChatStepState;
-}
-
-/** The sender's exchanges with one bot, as alternating messages. */
-export function sideMessagesFromExchanges(exchanges: readonly BotExchange[]): SideMessage[] {
-  return exchanges.flatMap((exchange) => [
-    {
-      id: `${exchange.id}:sent`,
-      from: "first" as const,
-      text: exchange.message,
-      note: null,
-      state: "done" as const,
-    },
-    {
-      id: `${exchange.id}:reply`,
-      from: "second" as const,
-      text: exchange.reply,
-      note: exchange.note,
-      state: exchange.state,
-    },
-  ]);
 }
 
 function SideBubble(props: {

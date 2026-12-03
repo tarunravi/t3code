@@ -3,7 +3,17 @@ import * as DateTime from "effect/DateTime";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildBotChatEntries, helperNames, sameBot, workedSeconds } from "./botChat.logic.ts";
+import {
+  botExchange,
+  botForExchange,
+  buildBotChatEntries,
+  helperNames,
+  isMessageBotItem,
+  receivedSideMessages,
+  sameBot,
+  sentSideConversation,
+  workedSeconds,
+} from "./botChat.ts";
 
 const base = (id: string, status: OrchestrationV2TurnItem["status"] = "completed") => ({
   id,
@@ -111,7 +121,9 @@ describe("buildBotChatEntries", () => {
       reply("a0", "  "),
       reply("a1", "", true),
     ]);
-    expect(entries).toEqual([{ kind: "bot", id: "a1", itemId: "a1", text: "", streaming: true }]);
+    expect(entries).toEqual([
+      { kind: "bot", id: "a1", itemId: "a1", runId: "run-1", text: "", streaming: true },
+    ]);
   });
 
   it("times a run of tool calls from the first start to the last finish", () => {
@@ -263,5 +275,197 @@ describe("buildBotChatEntries", () => {
       senderThreadId: "bot-main:lumi",
     });
     expect(entries[1]).toMatchObject({ kind: "user", text: "thanks" });
+  });
+});
+
+const messageBot = (id: string, bot: string, message: string, reply: string | null) => ({
+  ...base(id, reply === null ? "running" : "completed"),
+  type: "dynamic_tool",
+  toolName: "mcp__t3-code__message_bot",
+  input: { bot, message },
+  output:
+    reply === null
+      ? null
+      : {
+          botMessage: {
+            status: "replied",
+            bot: { id: `bot-${bot}`, handle: bot, name: bot },
+            reply,
+          },
+        },
+});
+
+describe("bot exchanges", () => {
+  it("recognizes message_bot calls under any server prefix", () => {
+    const item = messageBot("m1", "kai", "hi", "hey") as unknown as OrchestrationV2TurnItem;
+    expect(isMessageBotItem(item)).toBe(true);
+    expect(isMessageBotItem({ ...item, toolName: "read_file" } as OrchestrationV2TurnItem)).toBe(
+      false,
+    );
+    expect(botExchange(user("u1", "hi") as unknown as OrchestrationV2TurnItem)).toBeNull();
+  });
+
+  it("finds the target bot by id, then by handle or name", () => {
+    const bots = [
+      { id: "bot-kai", handle: "kai", name: "Kai" },
+      { id: "bot-lumi", handle: "lumi", name: "Lumi" },
+    ];
+    const answered = botExchange(
+      messageBot("m1", "kai", "hi", "hey") as unknown as OrchestrationV2TurnItem,
+    )!;
+    expect(botForExchange(bots, answered)?.name).toBe("Kai");
+    const pending = botExchange(
+      messageBot("m2", "@Lumi", "hi", null) as unknown as OrchestrationV2TurnItem,
+    )!;
+    expect(botForExchange(bots, pending)?.name).toBe("Lumi");
+    const unknown = botExchange(
+      messageBot("m3", "Grok", "hi", null) as unknown as OrchestrationV2TurnItem,
+    )!;
+    expect(botForExchange(bots, unknown)).toBeNull();
+  });
+
+  it("gathers every exchange with the same bot into one side conversation", () => {
+    const entries = entriesOf([
+      messageBot("m1", "kai", "Build green?", "Yes."),
+      user("u1", "thanks"),
+      messageBot("m2", "lumi", "Lunch?", "Sure."),
+      messageBot("m3", "kai", "Deploy?", null),
+    ]);
+    const side = sentSideConversation(entries, "m3");
+    expect(side?.anchor.target).toBe("kai");
+    expect(side?.messages.map((message) => [message.from, message.text, message.state])).toEqual([
+      ["first", "Build green?", "done"],
+      ["second", "Yes.", "done"],
+      ["first", "Deploy?", "done"],
+      ["second", null, "running"],
+    ]);
+    expect(sentSideConversation(entries, "missing")).toBeNull();
+  });
+
+  it("pairs each message another bot sent with the reply that followed", () => {
+    const inbound = (id: string, text: string, senderThreadId: string, runId = "run-1") => ({
+      ...user(id, text),
+      runId,
+      createdBy: "agent",
+      senderThreadId,
+    });
+    const entries = entriesOf([
+      inbound("i1", "FYI the Sparks are offline.", "bot-main:grok"),
+      reply("a1", "Noted."),
+      { ...user("u1", "what was that?"), runId: "run-2" },
+      { ...reply("a2", "Grok told me the Sparks are offline."), runId: "run-2" },
+      inbound("i2", "Ping from someone else", "bot-main:kai", "run-3"),
+      inbound("i3", "Back online.", "bot-main:grok", "run-4"),
+    ]);
+    const fromGrok = (threadId: string) => threadId === "bot-main:grok";
+    expect(
+      receivedSideMessages(entries, fromGrok, true).map((message) => [
+        message.from,
+        message.text,
+        message.state,
+      ]),
+    ).toEqual([
+      ["first", "FYI the Sparks are offline.", "done"],
+      ["second", "Noted.", "done"],
+      ["first", "Back online.", "done"],
+      ["second", null, "running"],
+    ]);
+    expect(receivedSideMessages(entries, fromGrok, false)).toHaveLength(3);
+  });
+
+  it("answers with the answering run's last word, not commentary said on the way", () => {
+    const entries = entriesOf([
+      {
+        ...user("i1", "Is the build green?"),
+        runId: "run-1",
+        createdBy: "agent",
+        senderThreadId: "bot-main:kai",
+      },
+      { ...reply("a1", "Let me check."), runId: "run-1" },
+      { ...reply("a2", "Green across the board."), runId: "run-1" },
+    ]);
+    expect(
+      receivedSideMessages(entries, (threadId) => threadId === "bot-main:kai", false).map(
+        (message) => [message.from, message.text, message.state],
+      ),
+    ).toEqual([
+      ["first", "Is the build green?", "done"],
+      ["second", "Green across the board.", "done"],
+    ]);
+  });
+
+  it("doesn't take another turn's message as the reply", () => {
+    const entries = entriesOf([
+      {
+        ...user("i1", "Ping."),
+        runId: "run-1",
+        createdBy: "agent",
+        senderThreadId: "bot-main:kai",
+      },
+      { ...user("u1", "hi"), runId: "run-2" },
+      { ...reply("a1", "Hi!"), runId: "run-2" },
+    ]);
+    const fromKai = (threadId: string) => threadId === "bot-main:kai";
+    expect(
+      receivedSideMessages(entries, fromKai, false).map((message) => [
+        message.from,
+        message.text,
+        message.state,
+      ]),
+    ).toEqual([["first", "Ping.", "done"]]);
+    expect(
+      receivedSideMessages(entries, fromKai, true).map((message) => [
+        message.from,
+        message.text,
+        message.state,
+      ]),
+    ).toEqual([
+      ["first", "Ping.", "done"],
+      ["second", null, "running"],
+    ]);
+  });
+
+  it("shows the answering run's failure where the reply would be", () => {
+    const entries = entriesOf([
+      {
+        ...user("i1", "Ping."),
+        runId: "run-1",
+        createdBy: "agent",
+        senderThreadId: "bot-main:kai",
+      },
+      {
+        ...base("e1"),
+        type: "error",
+        failure: { message: "The turn crashed." },
+      },
+    ]);
+    expect(
+      receivedSideMessages(entries, (threadId) => threadId === "bot-main:kai", false).map(
+        (message) => [message.from, message.text, message.note, message.state],
+      ),
+    ).toEqual([
+      ["first", "Ping.", null, "done"],
+      ["second", null, "The turn crashed.", "failed"],
+    ]);
+  });
+
+  it("still guesses the next bot message when the inbound entry carries no run", () => {
+    const entries = entriesOf([
+      {
+        ...user("i1", "Ping."),
+        runId: null,
+        createdBy: "agent",
+        senderThreadId: "bot-main:kai",
+      },
+      { ...reply("a1", "Pong."), runId: "run-9" },
+    ]);
+    expect(
+      receivedSideMessages(entries, (threadId) => threadId === "bot-main:kai", false).map(
+        (message) => [message.from, message.text, message.state],
+      ),
+    ).toEqual([
+      ["first", "Ping.", "done"],
+      ["second", "Pong.", "done"],
+    ]);
   });
 });

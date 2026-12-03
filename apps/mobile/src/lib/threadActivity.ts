@@ -5,6 +5,7 @@ import type {
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { isMessageBotItem } from "@t3tools/client-runtime/state/bot-chat";
 import {
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
@@ -1606,6 +1607,8 @@ const visibleActivityGroups = new WeakMap<
 function zenKeepsActivity(activity: ThreadFeedActivity, botChat: boolean): boolean {
   const item = activity.projectedItem.item;
   if (botChat) {
+    // Helpers and messages to other bots are part of the conversation; other tools stay folded out.
+    if (item.type === "subagent" || isMessageBotItem(item)) return true;
     switch (item.type) {
       case "compaction":
       case "handoff":
@@ -1647,6 +1650,46 @@ function activityGroupForVisibility(
         : { ...entry, activities };
   visibleActivityGroups.set(entry, { visibility, botChat, group });
   return group;
+}
+
+/** Whether every activity in a group is a `message_bot` call. */
+export function isBotExchangeActivityGroup(
+  entry: Pick<ThreadFeedActivityGroup, "activities">,
+): boolean {
+  return (
+    entry.activities.length > 0 &&
+    entry.activities.every((activity) => isMessageBotItem(activity.projectedItem.item))
+  );
+}
+
+const botExchangeRuns = new WeakMap<ThreadFeedActivityGroup, ThreadFeedActivityGroup[]>();
+
+/**
+ * A group cut into consecutive runs of `message_bot` calls and other activities, so each run
+ * of bot messages renders as its own rows. The first run keeps the group's id.
+ */
+function splitBotExchangeRuns(entry: ThreadFeedActivityGroup): ThreadFeedActivityGroup[] {
+  const cached = botExchangeRuns.get(entry);
+  if (cached !== undefined) return cached;
+  const runs: ThreadFeedActivity[][] = [];
+  let previous: boolean | null = null;
+  for (const activity of entry.activities) {
+    const exchange = isMessageBotItem(activity.projectedItem.item);
+    if (exchange === previous) runs.at(-1)!.push(activity);
+    else runs.push([activity]);
+    previous = exchange;
+  }
+  const groups =
+    runs.length <= 1
+      ? [entry]
+      : runs.map((activities, index) => ({
+          ...entry,
+          id: index === 0 ? entry.id : activities[0]!.id,
+          createdAt: activities[0]!.createdAt,
+          activities,
+        }));
+  botExchangeRuns.set(entry, groups);
+  return groups;
 }
 
 function isSteerMessage(message: ThreadFeedMessage): boolean {
@@ -1738,6 +1781,20 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): string | null 
   return null;
 }
 
+function liveBotStatus(feed: ReadonlyArray<ThreadFeedEntry>, runId: RunId | null): string | null {
+  for (let index = feed.length - 1; index >= 0; index -= 1) {
+    const entry = feed[index]!;
+    if (startsResponse(entry)) return null;
+    if (entry.type !== "message" || entry.message.runId !== runId) continue;
+    const item = entry.message.projectedItem?.item;
+    if (item?.type !== "assistant_message" || item.phase !== "commentary" || item.streaming)
+      continue;
+    const label = liveThoughtLine(item.text);
+    if (label !== "") return truncate(label, 80);
+  }
+  return null;
+}
+
 export interface ThreadFeedDisplay {
   readonly botChat?: boolean;
   readonly toolCallVisibility: ToolCallVisibility;
@@ -1819,6 +1876,14 @@ export function deriveThreadFeedPresentation(
     if (entry.type === "activity-group" && toolCallVisibility !== "showAll") {
       const shown = activityGroupForVisibility(entry, toolCallVisibility, botChat);
       if (shown === null) continue;
+      if (botChat) {
+        // A bot chat shows its messages to other bots as their own lines, apart from other work.
+        for (const group of splitBotExchangeRuns(shown)) {
+          retainedFeed.push(group);
+          retainedFeedIndices.push(index);
+        }
+        continue;
+      }
       entry = shown;
     } else if (
       zenAnswerIds !== null &&
@@ -1989,6 +2054,7 @@ export function deriveThreadFeedPresentation(
         isActiveTailGroup,
         resolve,
         locale,
+        botChat,
       );
     }
   }
@@ -2014,16 +2080,20 @@ export function deriveThreadFeedPresentation(
     )
   ) {
     const waitingOn =
-      botChat || activeRunId === null ? 0 : runningSubagentsAtRunTail(feed, activeRunId);
+      activeRunId === null
+        ? 0
+        : runningSubagentsAtRunTail(botChat ? sourceFeed : feed, activeRunId);
     result.push(
       thinkingRow(
         activeWorkStartedAt,
         activeRunId,
         waitingOn > 0
           ? waitingOnSubagentsLabel(waitingOn, resolve)
-          : zen && !botChat
-            ? liveAnswerPreview(feed)
-            : null,
+          : botChat
+            ? liveBotStatus(feed, activeRunId)
+            : zen
+              ? liveAnswerPreview(feed)
+              : null,
         botChat
           ? undefined
           : latestRun?.providerStartingLabelMsg === undefined
@@ -2092,6 +2162,7 @@ function isWorkLogFeedRow(row: ThreadFeedEntry | undefined): boolean {
       (row.type === "activity-group" &&
         !isContextCompactionActivityGroup(row) &&
         !isContextHandoffActivityGroup(row) &&
+        !isBotExchangeActivityGroup(row) &&
         row.activities.every(
           (activity) =>
             !activity.prominent &&
@@ -2188,6 +2259,7 @@ function appendPresentedFeedEntry(
   activeTail: boolean,
   resolve: MessageResolver,
   locale: string | undefined,
+  botChat: boolean,
 ): void {
   if (entry.type !== "activity-group") {
     result.push(entry);
@@ -2197,7 +2269,8 @@ function appendPresentedFeedEntry(
     isContextCompactionActivityGroup(entry) ||
     isContextHandoffActivityGroup(entry) ||
     isUserInputActivityGroup(entry) ||
-    entry.activities[0]?.projectedItem.item.type === "subagent"
+    entry.activities[0]?.projectedItem.item.type === "subagent" ||
+    (botChat && isBotExchangeActivityGroup(entry))
   ) {
     result.push(entry);
     return;

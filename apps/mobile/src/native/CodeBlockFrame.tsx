@@ -2,8 +2,16 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../components/ui/AppSymbol";
-import { themeColorWithAlpha } from "../lib/mobileTheme";
+import { flattenThemeColor, themeColorWithAlpha, themeColorWithContrast } from "../lib/mobileTheme";
 import type { NativeMarkdownTextStyle } from "./SelectableMarkdownText.types";
+
+function codeHeaderColor(style: NativeMarkdownTextStyle, minimum: number): string {
+  const background = style.codeBlockBackgroundColor;
+  const muted = themeColorWithAlpha(style.codeColor, 0.6);
+  return /^#[\da-f]{6}$/i.test(background)
+    ? themeColorWithContrast(flattenThemeColor(muted, background), background, minimum)
+    : muted;
+}
 
 /**
  * The native code block's border and header, for a fence drawn in React once it closes.
@@ -33,10 +41,11 @@ export function CodeBlockFrame(props: {
         ]}
       >
         <Text
+          numberOfLines={1}
           style={[
             styles.label,
             {
-              color: themeColorWithAlpha(textStyle.codeColor, 0.6),
+              color: codeHeaderColor(textStyle, 4.5),
               fontSize: textStyle.fontSize * 0.9 * 0.85,
             },
           ]}
@@ -62,17 +71,13 @@ export function CodeBlockHeaderButton(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.label}
-      hitSlop={10}
+      style={styles.action}
       onPress={props.onPress}
     >
       <SymbolView
         name={props.icon}
         size={14}
-        tintColor={
-          props.active
-            ? props.textStyle.codeColor
-            : themeColorWithAlpha(props.textStyle.codeColor, 0.6)
-        }
+        tintColor={props.active ? props.textStyle.codeColor : codeHeaderColor(props.textStyle, 3)}
         type="monochrome"
       />
     </Pressable>
@@ -86,13 +91,14 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   header: {
-    minHeight: 32,
-    paddingHorizontal: 12,
+    minHeight: 44,
+    paddingStart: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  label: { fontWeight: "500" },
-  actions: { flexDirection: "row", alignItems: "center", gap: 14 },
+  label: { flexShrink: 1, fontWeight: "500" },
+  actions: { flexDirection: "row", alignItems: "center" },
+  action: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
 });

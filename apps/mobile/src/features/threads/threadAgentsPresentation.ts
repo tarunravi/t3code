@@ -14,9 +14,12 @@ import {
 import { REASONING_EFFORT_OPTION_IDS } from "@t3tools/client-runtime/state/thread-execution";
 import type {
   EnvironmentId,
+  NodeId,
+  OrchestrationV2PendingBackgroundTask,
   OrchestrationV2Subagent,
   ServerProvider,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import { msg } from "gt-react-native";
@@ -237,6 +240,44 @@ export function workflowMemberDetail(
     detail: subagentCardDetail(subagentDetailPreview(member)),
     error: member.status === "failed" ? subagentCardDetail(member.error) : null,
   };
+}
+
+type PendingTaskSubagent = Pick<OrchestrationV2Subagent, "id" | "childThreadId" | "nativeTaskRef">;
+
+/**
+ * The subagent record a pending background task belongs to. Pending work keys a task by its
+ * turn item's native id (or the item id when there is none), so the join goes through the turn
+ * items first; provider-declared tasks also match a native task id or child thread directly.
+ */
+export function subagentForPendingTask<Subagent extends PendingTaskSubagent>(
+  turnItems: ReadonlyArray<{
+    readonly id: TurnItemId;
+    readonly nativeItemRef?: { readonly nativeId: string | null } | null;
+    readonly subagentId?: NodeId | undefined;
+  }>,
+  subagents: ReadonlyArray<Subagent>,
+  task: Pick<
+    OrchestrationV2PendingBackgroundTask,
+    "kind" | "taskId" | "itemId" | "nativeItemId"
+  > & { readonly childThreadId?: ThreadId | undefined },
+): Subagent | undefined {
+  if (task.kind !== "subagent") return undefined;
+  const itemKey = task.nativeItemId ?? task.taskId;
+  const turnItem = turnItems.findLast((candidate) =>
+    task.itemId === undefined
+      ? (candidate.nativeItemRef?.nativeId || candidate.id) === itemKey
+      : candidate.id === task.itemId,
+  );
+  if (turnItem?.subagentId !== undefined) {
+    const match = subagents.find((subagent) => subagent.id === turnItem.subagentId);
+    if (match !== undefined) return match;
+  }
+  return subagents.find(
+    (subagent) =>
+      subagent.id === task.taskId ||
+      subagent.nativeTaskRef?.nativeId === task.taskId ||
+      (task.childThreadId !== undefined && subagent.childThreadId === task.childThreadId),
+  );
 }
 
 export function resolveSubagentStopTarget(

@@ -1,9 +1,10 @@
-import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import * as DateTime from "effect/DateTime";
 import {
   PROVIDER_DISPLAY_NAMES,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2TurnItem,
+  type RunId,
 } from "@t3tools/contracts";
 
 /** Whether a step is still going, finished, or ended badly. */
@@ -47,13 +48,20 @@ export interface BotExchange {
 }
 
 export type BotChatEntry =
-  | { readonly kind: "user"; readonly id: string; readonly text: string }
+  | {
+      readonly kind: "user";
+      readonly id: string;
+      readonly text: string;
+      readonly runId: RunId | null;
+    }
   /** A message another thread's agent sent; the view credits it when that thread is a bot's. */
   | {
       readonly kind: "inbound";
       readonly id: string;
       readonly text: string;
       readonly senderThreadId: string;
+      /** The run that answers the message, once the thread assigns one. */
+      readonly runId: RunId | null;
     }
   | { readonly kind: "messaged"; readonly id: string; readonly exchange: BotExchange }
   | {
@@ -62,6 +70,7 @@ export type BotChatEntry =
       readonly itemId: string;
       readonly text: string;
       readonly streaming: boolean;
+      readonly runId: RunId | null;
     }
   | {
       readonly kind: "tools";
@@ -77,6 +86,7 @@ export type BotChatEntry =
       readonly id: string;
       readonly text: string;
       readonly tone: "info" | "error";
+      readonly runId: RunId | null;
     };
 
 /** A one-line result is cut here; the detail keeps the whole thing. */
@@ -300,11 +310,14 @@ function messageBotResult(output: unknown): Record<string, unknown> | null {
   }
 }
 
+/** Whether an item is a `message_bot` call, whatever server prefix its tool name carries. */
+export function isMessageBotItem(item: OrchestrationV2TurnItem): boolean {
+  return item.type === "dynamic_tool" && MESSAGE_BOT_TOOL.test(item.toolName ?? item.title ?? "");
+}
+
 /** A `message_bot` call as an exchange, or null for any other item. */
-function botExchange(item: OrchestrationV2TurnItem): BotExchange | null {
-  if (item.type !== "dynamic_tool") return null;
-  const name = item.toolName ?? item.title ?? "";
-  if (!MESSAGE_BOT_TOOL.test(name)) return null;
+export function botExchange(item: OrchestrationV2TurnItem): BotExchange | null {
+  if (item.type !== "dynamic_tool" || !isMessageBotItem(item)) return null;
   const input = record(item.input);
   const result = messageBotResult(item.output);
   const bot = record(result?.bot);
@@ -416,8 +429,9 @@ export function buildBotChatEntries(
                 id: item.id,
                 text: item.text,
                 senderThreadId: item.senderThreadId,
+                runId: item.runId,
               }
-            : { kind: "user", id: item.id, text: item.text },
+            : { kind: "user", id: item.id, text: item.text, runId: item.runId },
         );
         break;
       case "assistant_message":
@@ -428,6 +442,7 @@ export function buildBotChatEntries(
             itemId: item.id,
             text: item.text,
             streaming: item.streaming,
+            runId: item.runId,
           });
         }
         break;
@@ -447,7 +462,13 @@ export function buildBotChatEntries(
         break;
       }
       case "error":
-        entries.push({ kind: "notice", id: item.id, text: item.failure.message, tone: "error" });
+        entries.push({
+          kind: "notice",
+          id: item.id,
+          text: item.failure.message,
+          tone: "error",
+          runId: item.runId,
+        });
         break;
       case "system_notice":
         entries.push({
@@ -455,6 +476,7 @@ export function buildBotChatEntries(
           id: item.id,
           text: item.message,
           tone: item.level === "error" ? "error" : "info",
+          runId: item.runId,
         });
         break;
       default:
@@ -467,4 +489,164 @@ export function buildBotChatEntries(
 /** Distinct helper names, in order of first appearance; `fallback` names an unnamed one. */
 export function helperNames(helpers: readonly BotChatHelper[], fallback: string): string[] {
   return [...new Set(helpers.map((helper) => helper.name ?? fallback))];
+}
+
+/** What the exchange views need to find a bot: the registry's id, handle and name. */
+export interface BotIdentity {
+  readonly id: string;
+  readonly handle: string;
+  readonly name: string;
+}
+
+/** The bot an exchange went to: by id once the server answered, else by the name the caller used. */
+export function botForExchange<Bot extends BotIdentity>(
+  bots: readonly Bot[],
+  exchange: BotExchange,
+): Bot | null {
+  if (exchange.targetId !== null) {
+    const byId = bots.find((bot) => bot.id === exchange.targetId);
+    if (byId !== undefined) return byId;
+  }
+  const wanted = (exchange.targetHandle ?? exchange.target).replace(/^@+/u, "").toLowerCase();
+  return (
+    bots.find((bot) => bot.handle.toLowerCase() === wanted) ??
+    bots.find((bot) => bot.name.toLowerCase() === wanted) ??
+    null
+  );
+}
+
+/** One message in a side conversation: written by the first or the second bot. */
+export interface SideMessage {
+  readonly id: string;
+  readonly from: "first" | "second";
+  readonly text: string | null;
+  readonly note: string | null;
+  readonly state: BotChatStepState;
+}
+
+/** The sender's exchanges with one bot, as alternating messages. */
+function sideMessagesFromExchanges(exchanges: readonly BotExchange[]): SideMessage[] {
+  return exchanges.flatMap((exchange) => [
+    {
+      id: `${exchange.id}:sent`,
+      from: "first" as const,
+      text: exchange.message,
+      note: null,
+      state: "done" as const,
+    },
+    {
+      id: `${exchange.id}:reply`,
+      from: "second" as const,
+      text: exchange.reply,
+      note: exchange.note,
+      state: exchange.state,
+    },
+  ]);
+}
+
+/**
+ * A conversation this chat's bot started: every exchange from this chat with
+ * the bot the anchor exchange went to. This bot writes first.
+ */
+export function sentSideConversation(
+  entries: readonly BotChatEntry[],
+  exchangeId: string,
+): { readonly anchor: BotExchange; readonly messages: SideMessage[] } | null {
+  const exchanges = entries.flatMap((entry) => (entry.kind === "messaged" ? [entry.exchange] : []));
+  const anchor = exchanges.find((exchange) => exchange.id === exchangeId);
+  if (anchor === undefined) return null;
+  return {
+    anchor,
+    messages: sideMessagesFromExchanges(exchanges.filter((other) => sameBot(anchor, other))),
+  };
+}
+
+/**
+ * A conversation another bot started: each message it sent this chat and the reply that
+ * followed — the answering run's last word, so commentary it said on the way never stands in
+ * for the real answer. Entries with no run id keep the old positional guess.
+ */
+export function receivedSideMessages(
+  entries: readonly BotChatEntry[],
+  fromSender: (senderThreadId: string) => boolean,
+  working: boolean,
+): SideMessage[] {
+  // Each run's last word and last failure: the reply a run-matched message gets.
+  const lastBotByRun = new Map<
+    RunId,
+    { index: number; entry: Extract<BotChatEntry, { kind: "bot" }> }
+  >();
+  const lastErrorByRun = new Map<
+    RunId,
+    { index: number; entry: Extract<BotChatEntry, { kind: "notice" }> }
+  >();
+  entries.forEach((entry, index) => {
+    if (!("runId" in entry) || entry.runId === null) return;
+    if (entry.kind === "bot") lastBotByRun.set(entry.runId, { index, entry });
+    else if (entry.kind === "notice" && entry.tone === "error") {
+      lastErrorByRun.set(entry.runId, { index, entry });
+    }
+  });
+
+  const messages: SideMessage[] = [];
+  // The latest message still owed a reply — positionally for entries with no run, by run for
+  // the rest. Only matters while it is the last thing said: the working marker hangs off it.
+  let unansweredId: string | null = null;
+  let guessingNextBotMessage = false;
+  const replyFor = (entry: Extract<BotChatEntry, { kind: "bot" }>): SideMessage => ({
+    id: entry.id,
+    from: "second",
+    text: entry.text,
+    note: null,
+    state: entry.streaming ? "running" : "done",
+  });
+  for (const entry of entries) {
+    if (entry.kind === "inbound" && fromSender(entry.senderThreadId)) {
+      messages.push({ id: entry.id, from: "first", text: entry.text, note: null, state: "done" });
+      guessingNextBotMessage = false;
+      if (entry.runId === null) {
+        guessingNextBotMessage = true;
+        unansweredId = entry.id;
+        continue;
+      }
+      const bot = lastBotByRun.get(entry.runId);
+      const error = lastErrorByRun.get(entry.runId);
+      if (error !== undefined && (bot === undefined || error.index > bot.index)) {
+        messages.push({
+          id: error.entry.id,
+          from: "second",
+          text: null,
+          note: error.entry.text,
+          state: "failed",
+        });
+        unansweredId = null;
+      } else if (bot !== undefined) {
+        messages.push(replyFor(bot.entry));
+        unansweredId = null;
+      } else {
+        unansweredId = entry.id;
+      }
+      continue;
+    }
+    if (!guessingNextBotMessage) continue;
+    if (entry.kind === "bot") {
+      messages.push(replyFor(entry));
+      unansweredId = null;
+      guessingNextBotMessage = false;
+    } else if (entry.kind === "user" || entry.kind === "inbound") {
+      // The reply moment passed with no bot word; the message stays unanswered.
+      unansweredId = null;
+      guessingNextBotMessage = false;
+    }
+  }
+  if (unansweredId !== null && working && messages.at(-1)?.id === unansweredId) {
+    messages.push({
+      id: `${unansweredId}:reply`,
+      from: "second",
+      text: null,
+      note: null,
+      state: "running",
+    });
+  }
+  return messages;
 }
