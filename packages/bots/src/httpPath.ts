@@ -1,5 +1,6 @@
 export type BotHttpRoute =
   | { readonly kind: "list" }
+  | { readonly kind: "spaces" }
   | { readonly kind: "bot"; readonly handle: string }
   | { readonly kind: "avatar"; readonly handle: string; readonly relativePath: string }
   | { readonly kind: "mcp"; readonly handle: string }
@@ -7,6 +8,13 @@ export type BotHttpRoute =
   | { readonly kind: "speech"; readonly handle: string }
   | { readonly kind: "transcribe"; readonly handle: string }
   | { readonly kind: "computer"; readonly handle: string; readonly action: BotComputerHttpAction }
+  | {
+      readonly kind: "computer-viewer";
+      readonly handle: string;
+      readonly sid: string;
+      /** Path under the viewer mount, "" for the mount root. */
+      readonly rest: string;
+    }
   | { readonly kind: "avatar-error"; readonly handle: string };
 
 /** Phase-1 `/api/bots/:bot/computer/*` actions the parser recognizes. */
@@ -19,7 +27,11 @@ export type BotComputerHttpAction =
   | "shell"
   | "request_takeover"
   | "takeover"
-  | "handback";
+  | "handback"
+  | "cancel-takeover"
+  | "power"
+  | "reset"
+  | "viewer-ticket";
 
 const COMPUTER_ACTIONS = new Set<BotComputerHttpAction>([
   "attach",
@@ -31,6 +43,10 @@ const COMPUTER_ACTIONS = new Set<BotComputerHttpAction>([
   "request_takeover",
   "takeover",
   "handback",
+  "cancel-takeover",
+  "power",
+  "reset",
+  "viewer-ticket",
 ]);
 
 const HANDLE = /^[a-z0-9][a-z0-9-_]{0,31}$/;
@@ -53,6 +69,20 @@ export function parseBotHttpPath(pathname: string): BotHttpRoute | null {
   }
   if (path.includes("\\") || path.includes("\0")) return null;
   if (path === "/api/bots" || path === "/api/bots/") return { kind: "list" };
+  if (path === "/api/bots/spaces" || path === "/api/bots/spaces/") return { kind: "spaces" };
+  const viewer =
+    /^\/api\/bots\/([^/]+)\/computer\/viewer\/s\/([A-Za-z0-9_-]{16,256})(?:\/(.*))?$/u.exec(path);
+  if (viewer?.[1] !== undefined && viewer[2] !== undefined) {
+    if (!HANDLE.test(viewer[1])) return null;
+    const rest = viewer[3] ?? "";
+    if (
+      rest !== "" &&
+      rest.split("/").some((part) => part === "" || part === "." || part === "..")
+    ) {
+      return null;
+    }
+    return { kind: "computer-viewer", handle: viewer[1], sid: viewer[2], rest };
+  }
   const one = /^\/api\/bots\/([^/]+)\/?$/u.exec(path);
   if (one?.[1] !== undefined) return HANDLE.test(one[1]) ? { kind: "bot", handle: one[1] } : null;
   const avatar = /^\/api\/bots\/([^/]+)\/avatar\/(.+)$/u.exec(path);

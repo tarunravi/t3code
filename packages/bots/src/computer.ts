@@ -362,6 +362,67 @@ export const BotComputerRequestTakeoverInput = Schema.Struct({
 });
 export type BotComputerRequestTakeoverInput = typeof BotComputerRequestTakeoverInput.Type;
 
+// ─── HTTP control-plane inputs (/api/bots/:handle/computer/*) ────────────────
+
+export const BotComputerPowerInput = Schema.Struct({
+  action: Schema.Literals(["start", "stop"]),
+});
+export type BotComputerPowerInput = typeof BotComputerPowerInput.Type;
+
+export const BotComputerResetInput = Schema.Struct({
+  confirm: Schema.Boolean,
+});
+export type BotComputerResetInput = typeof BotComputerResetInput.Type;
+
+export const BotComputerTakeoverInput = Schema.Struct({
+  threadId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+});
+export type BotComputerTakeoverInput = typeof BotComputerTakeoverInput.Type;
+
+export const BotComputerHandbackInput = Schema.Struct({
+  note: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_000))),
+});
+export type BotComputerHandbackInput = typeof BotComputerHandbackInput.Type;
+
+export const BotComputerCancelTakeoverInput = Schema.Struct({
+  note: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_000))),
+});
+export type BotComputerCancelTakeoverInput = typeof BotComputerCancelTakeoverInput.Type;
+
+export const BotComputerViewerMode = Schema.Literals(["watch", "control"]);
+export type BotComputerViewerMode = typeof BotComputerViewerMode.Type;
+
+export const BotComputerViewerTicketInput = Schema.Struct({
+  /** "watch" (default) mints a view-only upstream ticket; "control" needs the takeover lock. */
+  mode: Schema.optionalKey(BotComputerViewerMode),
+});
+export type BotComputerViewerTicketInput = typeof BotComputerViewerTicketInput.Type;
+
+/**
+ * What a minted viewer session hands the client. `url` + `hash` build the
+ * iframe/WebView src (`url#hash`); the cua ticket never appears in either.
+ */
+export const BotComputerViewerTicket = Schema.Struct({
+  viewerSessionId: Schema.String,
+  /** Same-origin proxy path, e.g. `/api/bots/<handle>/computer/viewer/s/<sid>/`. */
+  url: Schema.String,
+  /** Fragment for the viewer page; carries the sid as the ticket placeholder. */
+  hash: Schema.String,
+  mode: BotComputerViewerMode,
+  expiresAtUnix: Schema.Int,
+});
+export type BotComputerViewerTicket = typeof BotComputerViewerTicket.Type;
+
+/** The compact computer status embedded in bot cards — cheap reads only. */
+export const BotComputerSummary = Schema.Struct({
+  controlState: BotComputerControlState,
+  spaceId: Schema.NullOr(BotComputerSpaceId),
+  spaceName: Schema.optionalKey(Schema.String),
+  pendingTakeover: Schema.Boolean,
+  viewerActive: Schema.Boolean,
+});
+export type BotComputerSummary = typeof BotComputerSummary.Type;
+
 // ─── HTTP/body parsing (settings.ts conventions: explicit errors, no throw) ─
 
 export type BotComputerParseResult<T> =
@@ -383,6 +444,18 @@ export const parseBotComputerAttachInput = (input: unknown) =>
 export const parseBotComputerCreateInput = (input: unknown) =>
   parseWith(BotComputerCreateInput, input);
 export const parseBotComputerAction = (input: unknown) => parseWith(BotComputerAction, input);
+export const parseBotComputerPowerInput = (input: unknown) =>
+  parseWith(BotComputerPowerInput, input);
+export const parseBotComputerResetInput = (input: unknown) =>
+  parseWith(BotComputerResetInput, input);
+export const parseBotComputerTakeoverInput = (input: unknown) =>
+  parseWith(BotComputerTakeoverInput, input);
+export const parseBotComputerHandbackInput = (input: unknown) =>
+  parseWith(BotComputerHandbackInput, input);
+export const parseBotComputerCancelTakeoverInput = (input: unknown) =>
+  parseWith(BotComputerCancelTakeoverInput, input);
+export const parseBotComputerViewerTicketInput = (input: unknown) =>
+  parseWith(BotComputerViewerTicketInput, input);
 
 /** Labels T3 stamps on every Space it creates; `listSpaces` filters on them. */
 export const BOT_COMPUTER_MANAGED_LABEL = "t3.managed";

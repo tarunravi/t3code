@@ -1,4 +1,15 @@
 import { avatarModelPath } from "@t3tools/bots/avatarModel";
+import {
+  parseBotComputerAttachInput,
+  parseBotComputerCancelTakeoverInput,
+  parseBotComputerHandbackInput,
+  parseBotComputerPowerInput,
+  parseBotComputerResetInput,
+  parseBotComputerTakeoverInput,
+  parseBotComputerViewerTicketInput,
+  type BotComputerSpacePolicyError,
+  type BotComputerToolError,
+} from "@t3tools/bots/computer";
 import { parseBotHttpPath } from "@t3tools/bots/httpPath";
 import { normalizeColor, normalizeShape } from "@t3tools/bots/look";
 import { botPetEnabled, parseBotSettingsPatch, parseNewBotInput } from "@t3tools/bots/settings";
@@ -6,6 +17,7 @@ import { botVoice, MAX_SPOKEN_CHARS, MAX_VOICE_INPUT_BYTES, spokenText } from "@
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthPreviewOperateScope,
   AuthSettingsWriteScope,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
@@ -21,6 +33,8 @@ import * as BotRuntime from "./BotRuntime.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotStore from "./BotStore.ts";
 import * as BotVoice from "./BotVoice.ts";
+import * as BotComputerService from "./computer/BotComputerService.ts";
+import * as BotComputerViewerProxy from "./computer/BotComputerViewerProxy.ts";
 
 /** The bot card, with the model its threads run on now and the one the bot defaults give it. */
 export const presentBot = Effect.fn("BotHttp.presentBot")(function* (bot: BotStore.StoredBot) {
@@ -35,6 +49,24 @@ export const presentBot = Effect.fn("BotHttp.presentBot")(function* (bot: BotSto
     effectiveModel: { instanceId: effective.instanceId, model: effective.model },
     /** What the bot runs on without a model of its own. */
     defaultModel: { instanceId: fallback.instanceId, model: fallback.model },
+    computer: yield* computerSummary(bot),
+  };
+});
+
+/** Cheap computer status for the card: the stored binding, never an adapter call. */
+const computerSummary = Effect.fn("BotHttp.computerSummary")(function* (bot: BotStore.StoredBot) {
+  const store = yield* BotStore.BotStore;
+  // The MCP bots toolkit shares presentBot but has no proxy ambient; viewer
+  // state is best-effort on the card.
+  const proxy = yield* Effect.serviceOption(BotComputerViewerProxy.BotComputerViewerProxy);
+  const binding = yield* store.computer(bot.id);
+  if (binding === null) return null;
+  return {
+    controlState: binding.controlState,
+    spaceId: binding.spaceId,
+    spaceName: binding.spaceName,
+    pendingTakeover: binding.pendingTakeover !== null,
+    viewerActive: proxy._tag === "Some" ? yield* proxy.value.hasActiveViewers(bot.id) : false,
   };
 });
 
@@ -86,14 +118,20 @@ const unauthorized = HttpServerResponse.text("Unauthorized", { status: 401, head
 
 const handle = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
+  const url = request.url.startsWith("/") ? request.url : new URL(request.url).pathname;
+  const pathname = url.split("?", 1)[0] ?? url;
+  const route = parseBotHttpPath(pathname);
+  // The viewer mount authenticates itself: media requests carry wsTickets the
+  // cookie check below would reject before the proxy ever saw them.
+  if (route?.kind === "computer-viewer") {
+    const proxy = yield* BotComputerViewerProxy.BotComputerViewerProxy;
+    return yield* proxy.handle(route);
+  }
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
   if (session._tag === "None" || !session.value.scopes.includes(AuthOrchestrationReadScope)) {
     return unauthorized;
   }
-  const url = request.url.startsWith("/") ? request.url : new URL(request.url).pathname;
-  const pathname = url.split("?", 1)[0] ?? url;
-  const route = parseBotHttpPath(pathname);
   if (route === null)
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   const store = yield* BotStore.BotStore;
@@ -109,6 +147,13 @@ const handle = Effect.gen(function* () {
       { bots: yield* Effect.forEach(bots, presentBot) },
       { headers: NO_STORE },
     );
+  }
+  if (route.kind === "spaces") {
+    const computers = yield* BotComputerService.BotComputerService;
+    return yield* HttpServerResponse.json(
+      { spaces: yield* computers.spaces },
+      { headers: NO_STORE },
+    ).pipe(Effect.catch(computerErrorResponse));
   }
   const bot = yield* store.getByHandle(route.handle);
   if (bot === null) {
@@ -139,8 +184,11 @@ const handle = Effect.gen(function* () {
     );
   }
   if (route.kind === "computer") {
-    // The viewer proxy ships in Slice 3; nothing serves this route yet.
-    return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+    if (route.action !== "status") {
+      return HttpServerResponse.text("Use POST.", { status: 405, headers: NO_STORE });
+    }
+    const computers = yield* BotComputerService.BotComputerService;
+    return yield* computerSnapshotResponse(bot, computers.snapshot(bot));
   }
   const absolute = yield* BotAvatarFiles.resolveAvatarFile({
     handle: bot.handle,
@@ -160,8 +208,171 @@ const handle = Effect.gen(function* () {
   });
 });
 
+// ─── Computer control plane (Slice 3) ────────────────────────────────────────
+
+const computerErrorStatus = (tag: string) =>
+  tag === "BotComputerUnavailableError"
+    ? 503
+    : tag === "BotComputerSpacePolicyError"
+      ? 403
+      : tag === "BotComputerNotReadyError" ||
+          tag === "BotComputerStaleGenerationError" ||
+          tag === "BotComputerOwnedElsewhereError" ||
+          tag === "BotComputerSpaceNotFoundError" ||
+          tag === "BotComputerAmbiguousSpaceError"
+        ? 409
+        : tag === "BotStoreError"
+          ? 500
+          : 502;
+
+const computerErrorResponse = (error: unknown) => {
+  const tagged = error as { _tag?: string; reason?: string; operation?: string };
+  const tag = tagged._tag ?? "Error";
+  return HttpServerResponse.json(
+    { error: tagged.reason ?? tagged.operation ?? tag, code: tag },
+    { status: computerErrorStatus(tag), headers: NO_STORE },
+  );
+};
+
+// The error union BotComputerService methods raise.
+type ComputerServiceError =
+  | BotStore.BotStoreError
+  | BotComputerToolError
+  | BotComputerSpacePolicyError;
+
+/** Snapshots carry live `viewerActive` from the registry; the service reports false. */
+const computerSnapshotResponse = Effect.fn("BotHttp.computerSnapshotResponse")(function* (
+  bot: BotStore.StoredBot,
+  snapshotEffect: Effect.Effect<Record<string, unknown>, ComputerServiceError>,
+) {
+  const proxy = yield* BotComputerViewerProxy.BotComputerViewerProxy;
+  const snapshot = yield* snapshotEffect;
+  return yield* HttpServerResponse.json(
+    { snapshot: { ...snapshot, viewerActive: yield* proxy.hasActiveViewers(bot.id) } },
+    { headers: NO_STORE },
+  );
+}, Effect.catch(computerErrorResponse));
+
+const parseBody = Effect.fn("BotHttp.parseBody")(function* <T>(
+  request: HttpServerRequest.HttpServerRequest,
+  parse: (input: unknown) => { ok: true; value: T } | { ok: false; error: string },
+) {
+  const body = yield* request.json.pipe(Effect.orElseSucceed(() => undefined));
+  const parsed = parse(body);
+  if (!parsed.ok) {
+    return {
+      error: yield* HttpServerResponse.json(
+        { error: parsed.error },
+        { status: 400, headers: NO_STORE },
+      ),
+    };
+  }
+  return { value: parsed.value };
+});
+
 /**
- * `PATCH /api/bots/<handle>` changes settings. `DELETE` archives the bot.
+ * `POST /api/bots/<handle>/computer/<action>`: attach/power/reset are settings
+ * writes; takeover, handback and cancel need preview operate; viewer-ticket
+ * reads. The ticket the client gets back never contains cua material.
+ */
+const computerPost = Effect.fn("BotHttp.computerPost")(function* (
+  bot: BotStore.StoredBot,
+  action:
+    | "attach"
+    | "power"
+    | "reset"
+    | "takeover"
+    | "handback"
+    | "cancel-takeover"
+    | "viewer-ticket",
+  session: EnvironmentAuth.AuthenticatedSession,
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const computers = yield* BotComputerService.BotComputerService;
+  const proxy = yield* BotComputerViewerProxy.BotComputerViewerProxy;
+  const requireScope = (scope: string) =>
+    session.scopes.includes(scope as never) ? Effect.void : Effect.succeed(unauthorized);
+  const withSnapshot = (effect: Effect.Effect<Record<string, unknown>, ComputerServiceError>) =>
+    computerSnapshotResponse(bot, effect);
+
+  if (action === "attach" || action === "power" || action === "reset") {
+    const denied = yield* requireScope(AuthSettingsWriteScope);
+    if (denied !== undefined) return denied;
+    if (action === "attach") {
+      const parsed = yield* parseBody(request, parseBotComputerAttachInput);
+      if ("error" in parsed) return parsed.error;
+      const { bot: _ignored, ...input } = parsed.value;
+      return yield* withSnapshot(computers.attach(bot, input));
+    }
+    if (action === "power") {
+      const parsed = yield* parseBody(request, parseBotComputerPowerInput);
+      if ("error" in parsed) return parsed.error;
+      const response = yield* withSnapshot(computers.power(bot, parsed.value.action));
+      yield* proxy.revokeForBot(bot.id);
+      return response;
+    }
+    const parsed = yield* parseBody(request, parseBotComputerResetInput);
+    if ("error" in parsed) return parsed.error;
+    const response = yield* withSnapshot(computers.reset(bot, parsed.value));
+    yield* proxy.revokeForBot(bot.id);
+    return response;
+  }
+  if (action === "takeover" || action === "handback" || action === "cancel-takeover") {
+    const denied = yield* requireScope(AuthPreviewOperateScope);
+    if (denied !== undefined) return denied;
+    if (action === "takeover") {
+      const parsed = yield* parseBody(request, parseBotComputerTakeoverInput);
+      if ("error" in parsed) return parsed.error;
+      const snapshot = yield* computers.takeControl(bot, parsed.value).pipe(
+        Effect.map((snap) => ({ ok: true as const, snap })),
+        Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+      );
+      if (!snapshot.ok) return yield* computerErrorResponse(snapshot.error);
+      yield* proxy.markTakeoverOwner(bot.id, session.sessionId);
+      const viewer = yield* proxy.mint({ bot, session, mode: "control" }).pipe(
+        Effect.map((ticket) => ({ ok: true as const, ticket })),
+        Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+      );
+      if (!viewer.ok) return yield* computerErrorResponse(viewer.error);
+      return yield* HttpServerResponse.json(
+        {
+          snapshot: { ...snapshot.snap, viewerActive: yield* proxy.hasActiveViewers(bot.id) },
+          viewer: viewer.ticket,
+        },
+        { headers: NO_STORE },
+      );
+    }
+    if (action === "handback") {
+      const parsed = yield* parseBody(request, parseBotComputerHandbackInput);
+      if ("error" in parsed) return parsed.error;
+      const response = yield* withSnapshot(computers.handBack(bot, parsed.value));
+      yield* proxy.revokeForBot(bot.id);
+      return response;
+    }
+    const parsed = yield* parseBody(request, parseBotComputerCancelTakeoverInput);
+    if ("error" in parsed) return parsed.error;
+    const response = yield* withSnapshot(computers.cancelTakeover(bot, parsed.value));
+    yield* proxy.revokeForBot(bot.id);
+    return response;
+  }
+  // viewer-ticket: read scope for watch; control additionally needs the
+  // caller's own takeover, which the registry enforces on mint.
+  const denied = yield* requireScope(AuthOrchestrationReadScope);
+  if (denied !== undefined) return denied;
+  const parsed = yield* parseBody(request, parseBotComputerViewerTicketInput);
+  if ("error" in parsed) return parsed.error;
+  const mode = parsed.value.mode ?? "watch";
+  if (mode === "control") {
+    const deniedControl = yield* requireScope(AuthPreviewOperateScope);
+    if (deniedControl !== undefined) return deniedControl;
+  }
+  const viewer = yield* proxy.mint({ bot, session, mode });
+  return yield* HttpServerResponse.json({ viewer }, { headers: NO_STORE });
+}, Effect.catch(computerErrorResponse));
+
+/**
+ * `PATCH /api/bots/<handle>` changes settings. `DELETE` archives the bot, or
+ * detaches its computer binding for `DELETE /api/bots/<handle>/computer`.
  * Both require the settings write scope.
  */
 const botSettings = Effect.fn("BotHttp.botSettings")(function* (method: "PATCH" | "DELETE") {
@@ -173,6 +384,23 @@ const botSettings = Effect.fn("BotHttp.botSettings")(function* (method: "PATCH" 
   }
   const url = request.url.startsWith("/") ? request.url : new URL(request.url).pathname;
   const route = parseBotHttpPath(url.split("?", 1)[0] ?? url);
+  if (route?.kind === "computer") {
+    if (method !== "DELETE" || route.action !== "status") {
+      return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+    }
+    const store = yield* BotStore.BotStore;
+    const bot = yield* store.getByHandle(route.handle);
+    if (bot === null)
+      return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+    const computers = yield* BotComputerService.BotComputerService;
+    const detached = yield* computers.detach(bot).pipe(
+      Effect.map(() => ({ ok: true as const })),
+      Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+    );
+    if (!detached.ok) return yield* computerErrorResponse(detached.error);
+    yield* (yield* BotComputerViewerProxy.BotComputerViewerProxy).revokeForBot(bot.id);
+    return HttpServerResponse.empty({ status: 204, headers: NO_STORE });
+  }
   if (route?.kind !== "bot") {
     return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
   }
@@ -332,9 +560,20 @@ const reportAvatarError = Effect.fn("BotHttp.reportAvatarError")(function* (
   return HttpServerResponse.empty({ status: 204, headers: NO_STORE });
 });
 
+const COMPUTER_POST_ACTIONS = new Set([
+  "attach",
+  "power",
+  "reset",
+  "takeover",
+  "handback",
+  "cancel-takeover",
+  "viewer-ticket",
+] as const);
+
 /**
  * `POST /api/bots/<handle>/threads` starts another thread for that bot;
- * `/speech` and `/transcribe` are the bot's voice.
+ * `/speech` and `/transcribe` are the bot's voice; `/computer/*` is its
+ * control plane with per-action scopes.
  */
 const createThread = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -342,10 +581,27 @@ const createThread = Effect.gen(function* () {
   const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
   const url = request.url.startsWith("/") ? request.url : new URL(request.url).pathname;
   const route = parseBotHttpPath(url.split("?", 1)[0] ?? url);
+  if (session._tag === "None") {
+    return unauthorized;
+  }
+  if (route?.kind === "computer") {
+    if (!COMPUTER_POST_ACTIONS.has(route.action as never)) {
+      return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+    }
+    const store = yield* BotStore.BotStore;
+    const bot = yield* store.getByHandle(route.handle);
+    if (bot === null)
+      return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+    return yield* computerPost(
+      bot,
+      route.action as Parameters<typeof computerPost>[1],
+      session.value,
+    );
+  }
   // Reporting an avatar failure needs only the read scope that loading the avatar needs.
   const scope =
     route?.kind === "avatar-error" ? AuthOrchestrationReadScope : AuthOrchestrationOperateScope;
-  if (session._tag === "None" || !session.value.scopes.includes(scope)) {
+  if (!session.value.scopes.includes(scope)) {
     return unauthorized;
   }
   if (

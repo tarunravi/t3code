@@ -54,6 +54,14 @@ export const make = Effect.gen(function* () {
   const calls = yield* Ref.make<ReadonlyArray<FakeCall>>([]);
   const record = (call: FakeCall) => Ref.update(calls, (list) => [...list, call]);
 
+  // Every request the proxy forwarded to the upstream viewer, for header
+  // assertions: client credentials must be stripped, the cua ticket injected.
+  const viewerRequests: Array<{
+    readonly kind: "http" | "upgrade";
+    readonly url: string;
+    readonly headers: NodeHttp.IncomingHttpHeaders;
+  }> = [];
+
   // A loopback HTTP+WS server stands in for `cua sb view`: a static page and a
   // WebSocket that accepts the upgrade, so the Slice-3 proxy can be tested end
   // to end without cua. Started lazily; released with the service scope.
@@ -62,15 +70,27 @@ export const make = Effect.gen(function* () {
     const existing = yield* Ref.get(viewerServer);
     if (existing !== null) return existing.port;
     const server = NodeHttp.createServer((req, res) => {
+      viewerRequests.push({ kind: "http", url: req.url ?? "", headers: { ...req.headers } });
       if ((req.url ?? "").startsWith("/viewer/")) {
-        res.writeHead(200, { "content-type": "text/html" });
+        res.writeHead(200, {
+          "content-type": "text/html",
+          // The real viewer sets its own state; the proxy must strip all of it.
+          "set-cookie": "cua-session=secret; HttpOnly",
+          "clear-site-data": '"cookies"',
+        });
         res.end(FAKE_VIEWER_PAGE);
         return;
       }
       res.writeHead(404);
       res.end("not found");
     });
+    const upgradeSockets = new Set<NodeNet.Socket>();
     server.on("upgrade", (req: NodeHttp.IncomingMessage, socket: NodeNet.Socket) => {
+      // Upgraded sockets leave the server's connection tracking, so
+      // `closeAllConnections` skips them — destroy them ourselves at release.
+      upgradeSockets.add(socket);
+      socket.once("close", () => upgradeSockets.delete(socket));
+      viewerRequests.push({ kind: "upgrade", url: req.url ?? "", headers: { ...req.headers } });
       const key = req.headers["sec-websocket-key"] ?? "";
       const accept = NodeCrypto.createHash("sha1")
         .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
@@ -78,6 +98,8 @@ export const make = Effect.gen(function* () {
       socket.write(
         `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
       );
+      // One upstream→client frame ("ok") so tests can await a pumped message.
+      socket.write(Uint8Array.from([0x81, 0x02, 0x6f, 0x6b]));
     });
     const port = yield* Effect.acquireRelease(
       Effect.callback<number>((resume) => {
@@ -90,6 +112,10 @@ export const make = Effect.gen(function* () {
       }),
       () =>
         Effect.callback<void>((resume) => {
+          // `close` waits for keep-alive sockets; `closeAllConnections` drops
+          // them, but upgraded sockets are ours to destroy.
+          for (const socket of upgradeSockets) socket.destroy();
+          server.closeAllConnections();
           server.close(() => resume(Effect.void));
         }),
     ).pipe(Effect.provideService(Scope.Scope, serviceScope));
@@ -194,7 +220,11 @@ export const make = Effect.gen(function* () {
     readonly ttlSeconds: number;
   }) {
     yield* spaceOrNotFound(input.spaceId);
-    yield* record({ method: "getViewerUpstream", spaceId: input.spaceId });
+    yield* record({
+      method: "getViewerUpstream",
+      spaceId: input.spaceId,
+      detail: input.viewOnly ? "view" : "control",
+    });
     const port = yield* viewerPort;
     return {
       url: `http://127.0.0.1:${port}/viewer/#ticket=fake.${input.spaceId}.${input.viewOnly ? "view" : "control"}`,
@@ -247,7 +277,7 @@ export const make = Effect.gen(function* () {
     act,
     shell,
   });
-  return { service, spaces, calls };
+  return { service, spaces, calls, viewerRequests };
 });
 
 export const layer: Layer.Layer<CuaSpaceAdapter.CuaSpaceAdapter> = Layer.effect(

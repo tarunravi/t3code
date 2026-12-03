@@ -1559,14 +1559,16 @@ const layerBotsToolkit = toolkitRegistration(BotsToolkit, BotsHandlers.layer).pi
 
 // Bot computers share the bots toolkit's gate (botOwnerThreadsOnly); the
 // screenshot takes the image-tool registration path like device_screenshot.
-const layerBotComputerService = BotComputerService.layer.pipe(
+// Exported rather than provided here: server.ts shares this one instance
+// between the toolkit and the HTTP control plane, or generation fencing splits.
+export const layerBotComputerService = BotComputerService.layer.pipe(
   Layer.provide(CuaSpaceAdapterLive.layer),
 );
 
 const layerBotComputerToolkit = Layer.mergeAll(
   toolkitRegistration(BotComputerToolkit, BotComputerHandlers.layer),
   imageToolRegistration(registerBotComputerScreenshot(), BotComputerHandlers.layerScreenshot),
-).pipe(Layer.provide(layerBotComputerService));
+);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,

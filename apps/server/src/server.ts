@@ -198,6 +198,7 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as BotHttp from "./bots/http.ts";
+import * as BotComputerViewerProxy from "./bots/computer/BotComputerViewerProxy.ts";
 import * as BotRuntime from "./bots/BotRuntime.ts";
 import * as GuestHttp from "./guest/http.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
@@ -1456,6 +1457,13 @@ const layerMakeServer = Layer.unwrap(
 
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
+      // One bot-computer service across the MCP toolkit and the HTTP control
+      // plane; separate instances would diverge the generation fencing.
+      Layer.provideMerge(
+        BotComputerViewerProxy.layer.pipe(
+          Layer.provideMerge(McpHttpServer.layerBotComputerService),
+        ),
+      ),
       Layer.provideMerge(layerRuntimeServices),
       Layer.provideMerge(
         McpSessionRegistry.layer.pipe(

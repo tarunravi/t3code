@@ -22,14 +22,21 @@ import * as HttpServer from "effect/http/HttpServer";
 import type * as NetAddress from "effect/net/NetAddress";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotDatabase from "./BotDatabase.ts";
 import * as BotMemory from "./BotMemory.ts";
 import * as BotStore from "./BotStore.ts";
+import * as BotComputerService from "./computer/BotComputerService.ts";
+import * as BotComputerViewerProxy from "./computer/BotComputerViewerProxy.ts";
+import * as CuaSpaceAdapter from "./computer/CuaSpaceAdapter.ts";
+import * as FakeCuaSpaceAdapter from "./computer/FakeCuaSpaceAdapter.ts";
 import * as BotHttp from "./http.ts";
+import { FetchHttpClient } from "effect/http";
 
 interface PresentedBot {
   readonly handle: string;
@@ -88,6 +95,7 @@ const serveBots = (
   store: Layer.Layer<BotStore.BotStore, never, BotDatabase.BotDatabase> = BotStore.layer,
 ) =>
   Effect.gen(function* () {
+    const cua = yield* FakeCuaSpaceAdapter.make;
     const deps = Layer.mergeAll(
       store.pipe(Layer.provide(BotDatabase.layerAt(":memory:"))),
       BotMemory.layer,
@@ -104,6 +112,23 @@ const serveBots = (
         authenticateHttpRequest: () =>
           Effect.succeed({ scopes } as unknown as EnvironmentAuth.AuthenticatedSession),
       }),
+      // The bot-computer control plane shares one service + proxy instance.
+      BotComputerViewerProxy.layer.pipe(
+        Layer.provideMerge(BotComputerService.layer),
+        Layer.provide(
+          Layer.mergeAll(
+            store.pipe(Layer.provide(BotDatabase.layerAt(":memory:"))),
+            Layer.succeed(CuaSpaceAdapter.CuaSpaceAdapter, cua.service),
+            Layer.mock(SessionStore.SessionStore)({
+              cookieName: "t3_session",
+              legacyCookieName: undefined,
+              awaitInvalidation: () => Effect.never,
+            }),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+            FetchHttpClient.layer,
+          ),
+        ),
+      ),
     ).pipe(Layer.provideMerge(NodeServices.layer));
     yield* Layer.build(
       HttpRouter.serve(BotHttp.layer, { disableLogger: true, disableListenLog: true }).pipe(

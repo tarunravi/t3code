@@ -1,6 +1,18 @@
 import { MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
 import { msg } from "gt-i18n";
 import {
+  BotComputerAttachInput,
+  BotComputerCancelTakeoverInput,
+  BotComputerHandbackInput,
+  BotComputerPowerInput,
+  BotComputerResetInput,
+  BotComputerSnapshot,
+  BotComputerSpaceSummary,
+  BotComputerTakeoverInput,
+  BotComputerViewerTicket,
+  BotComputerViewerTicketInput,
+} from "@t3tools/bots/computer";
+import {
   BotId,
   EnvironmentHttpApi,
   EnvironmentHttpCommonError,
@@ -175,6 +187,87 @@ const EnvironmentBotsHttpApi = HttpApiGroup.make("bots")
       headers: botAuthHeaders,
       params: BotHandleParams,
       success: HttpApiSchema.NoContent,
+    }),
+  )
+  // Bot computers: the viewer session's `url#hash` is an opaque proxy mount;
+  // the cua ticket never leaves the server.
+  .add(
+    HttpApiEndpoint.get("computerSpaces", "/api/bots/spaces", {
+      headers: botAuthHeaders,
+      success: Schema.Struct({ spaces: Schema.Array(BotComputerSpaceSummary) }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("computerStatus", "/api/bots/:handle/computer", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      success: Schema.Struct({ snapshot: BotComputerSnapshot }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("computerAttach", "/api/bots/:handle/computer/attach", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      payload: BotComputerAttachInput,
+      success: Schema.Struct({ snapshot: BotComputerSnapshot }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("computerDetach", "/api/bots/:handle/computer", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      success: HttpApiSchema.NoContent,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("computerPower", "/api/bots/:handle/computer/power", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      payload: BotComputerPowerInput,
+      success: Schema.Struct({ snapshot: BotComputerSnapshot }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("computerReset", "/api/bots/:handle/computer/reset", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      payload: BotComputerResetInput,
+      success: Schema.Struct({ snapshot: BotComputerSnapshot }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("computerTakeover", "/api/bots/:handle/computer/takeover", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      payload: BotComputerTakeoverInput,
+      success: Schema.Struct({
+        snapshot: BotComputerSnapshot,
+        viewer: BotComputerViewerTicket,
+      }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("computerHandback", "/api/bots/:handle/computer/handback", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      payload: BotComputerHandbackInput,
+      success: Schema.Struct({ snapshot: BotComputerSnapshot }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("computerCancelTakeover", "/api/bots/:handle/computer/cancel-takeover", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      payload: BotComputerCancelTakeoverInput,
+      success: Schema.Struct({ snapshot: BotComputerSnapshot }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("computerViewerTicket", "/api/bots/:handle/computer/viewer-ticket", {
+      headers: botAuthHeaders,
+      params: BotHandleParams,
+      payload: BotComputerViewerTicketInput,
+      success: Schema.Struct({ viewer: BotComputerViewerTicket }),
     }),
   );
 

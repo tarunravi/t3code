@@ -694,6 +694,7 @@
   },
   "dependencies": {
     "@pierre/diffs": "catalog:",
+    "@t3tools/bots": "workspace:*",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/issue-tracker-linear": "workspace:*",
     "@t3tools/provider-acp-registry": "workspace:*",
