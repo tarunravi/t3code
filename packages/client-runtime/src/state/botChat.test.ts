@@ -121,7 +121,7 @@ describe("buildBotChatEntries", () => {
       reply("a0", "  "),
       reply("a1", "", true),
     ]);
-    expect(entries).toEqual([
+    expect(entries).toMatchObject([
       { kind: "bot", id: "a1", itemId: "a1", runId: "run-1", text: "", streaming: true },
     ]);
   });
@@ -373,7 +373,7 @@ describe("bot exchanges", () => {
     expect(receivedSideMessages(entries, fromGrok, false)).toHaveLength(3);
   });
 
-  it("answers with the answering run's last word, not commentary said on the way", () => {
+  it("uses the answering run's final answer even when more commentary follows", () => {
     const entries = entriesOf([
       {
         ...user("i1", "Is the build green?"),
@@ -381,8 +381,10 @@ describe("bot exchanges", () => {
         createdBy: "agent",
         senderThreadId: "bot-main:kai",
       },
-      { ...reply("a1", "Let me check."), runId: "run-1" },
-      { ...reply("a2", "Green across the board."), runId: "run-1" },
+      { ...reply("a1", "Let me check."), phase: "commentary" },
+      { ...reply("a2", "Green across the board."), phase: "final_answer" },
+      { ...reply("a3", "One more update."), phase: "commentary" },
+      { ...reply("a4", "A background notification."), delivery: "async" },
     ]);
     expect(
       receivedSideMessages(entries, (threadId) => threadId === "bot-main:kai", false).map(
@@ -391,6 +393,18 @@ describe("bot exchanges", () => {
     ).toEqual([
       ["first", "Is the build green?", "done"],
       ["second", "Green across the board.", "done"],
+    ]);
+  });
+
+  it("keeps a received message unanswered when its run has only intermediate text", () => {
+    const entries = entriesOf([
+      { ...user("i1", "Ping."), createdBy: "agent", senderThreadId: "bot-main:kai" },
+      { ...reply("a1", "Checking."), phase: "commentary" },
+      { ...reply("a2", "So far…"), phase: "partial_answer" },
+    ]);
+    const fromKai = (threadId: string) => threadId === "bot-main:kai";
+    expect(receivedSideMessages(entries, fromKai, false).map((message) => message.text)).toEqual([
+      "Ping.",
     ]);
   });
 

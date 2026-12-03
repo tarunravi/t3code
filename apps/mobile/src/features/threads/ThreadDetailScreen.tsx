@@ -720,7 +720,7 @@ function ThreadDetailBody(
   });
   // Bot chats list only helpers on this row, so Stop ends those helpers when every one maps to
   // a stop target of its own. When one cannot be stopped alone the row keeps the thread-wide
-  // stop — and the button says "Stop all" so the wider reach is not a surprise.
+  // stop, which can also interrupt the active turn.
   const helperStops = ((): ReadonlyArray<
     NonNullable<ReturnType<typeof resolveSubagentStopTarget>>
   > | null => {
@@ -856,11 +856,11 @@ function ThreadDetailBody(
         label: statusPending
           ? gt("Stopping...")
           : botChat && helperStops === null
-            ? gt("Stop all")
+            ? gt("Stop thread")
             : gt("Stop", { $context: "verb, button" }),
         accessibilityLabel:
           botChat && helperStops === null
-            ? gt("Stop all background work on this thread")
+            ? gt("Stop all work on this thread")
             : gt("Stop background work"),
         disabled: !props.canOperateThread || statusPending,
         onPress: () => void runStatusAction("stop"),

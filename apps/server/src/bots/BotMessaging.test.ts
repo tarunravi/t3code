@@ -30,7 +30,14 @@ interface Sent {
 interface World {
   readonly threads: Map<string, { readonly botId: BotId | undefined }>;
   readonly sent: Sent[];
-  reply: { readonly status: "completed" | "failed" | "waiting"; readonly text: string } | "timeout";
+  reply:
+    | {
+        readonly status: "completed" | "failed" | "waiting";
+        readonly text: string;
+        readonly phase?: "commentary" | "final_answer";
+        readonly continuationRunId?: RunId;
+      }
+    | "timeout";
 }
 
 const makeWorld = (): World => ({ threads: new Map(), sent: [], reply: "timeout" });
@@ -77,20 +84,30 @@ const fakeOrchestration = (world: World) =>
             ? { threadId: input.threadId, run: { id: input.runId } as never, timedOut: true }
             : {
                 threadId: input.threadId,
-                run: { id: input.runId, status: world.reply.status } as never,
+                run: {
+                  id: world.reply.continuationRunId ?? input.runId,
+                  status: world.reply.status,
+                } as never,
                 timedOut: false,
               },
         ),
-      getThreadRecords: (_threadId, _fields, filter) =>
-        Effect.succeed({
-          messages:
-            world.reply === "timeout"
-              ? []
-              : [
-                  { role: "assistant", runId: filter?.messageRunIds?.[0], text: "Thinking." },
-                  { role: "assistant", runId: filter?.messageRunIds?.[0], text: world.reply.text },
-                ],
-        } as never),
+      getThreadRecords: (_threadId, _fields, filter) => {
+        const runId = filter?.turnItemRunId ?? filter?.messageRunIds?.[0];
+        const reply = world.reply;
+        const turnItems =
+          reply === "timeout"
+            ? []
+            : [
+                ...(reply.continuationRunId === undefined || reply.continuationRunId === runId
+                  ? [{ text: reply.text, phase: reply.phase }]
+                  : []),
+                { text: "One more update.", phase: "commentary" },
+              ].map((item) => ({ ...item, type: "assistant_message", streaming: false, runId }));
+        return Effect.succeed({
+          turnItems,
+          messages: turnItems.map((item) => ({ role: "assistant", text: item.text, runId })),
+        } as never);
+      },
     }),
   );
 
@@ -148,7 +165,12 @@ const failureOf = <A, E extends { readonly reason: string; readonly message: str
 describe("message_bot", () => {
   it.effect("delivers the message as a turn in the target's thread and returns its reply", () => {
     const world = makeWorld();
-    world.reply = { status: "completed", text: "Kai here: the build is green." };
+    world.reply = {
+      status: "completed",
+      text: "Kai here: the build is green.",
+      phase: "final_answer",
+      continuationRunId: RunId.make("continued-run"),
+    };
     return Effect.gen(function* () {
       const { lumi, kai } = yield* seed(world);
       const result = yield* messageBot({
@@ -293,13 +315,14 @@ describe("message_bot", () => {
       assert.include(timedOut.note ?? "", "don't send the message again");
       assert.strictEqual((yield* store.getHandoff(timedOut.handoffId))?.status, "timed_out");
 
-      world.reply = { status: "failed", text: "Partial" };
+      world.reply = { status: "failed", text: "Partial", phase: "commentary" };
       const failed = yield* messageBot({
         callerThreadId: ThreadId.make("thread-lumi"),
         target: "kai",
         message: "Failing question",
       });
       assert.strictEqual(failed.status, "failed");
+      assert.strictEqual(failed.reply, null);
       assert.strictEqual(
         (yield* store.getHandoff(failed.handoffId))?.error,
         "Kai's turn ended failed.",

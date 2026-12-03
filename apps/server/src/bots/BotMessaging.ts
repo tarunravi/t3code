@@ -243,17 +243,23 @@ export const messageBot = Effect.fn("BotMessaging.messageBot")(function* (input:
     });
   }
 
-  const records = yield* threads
-    .getThreadRecords(targetThreadId, ["messages"], {
-      messageRunIds: [runId],
-      messageRoles: ["assistant"],
+  const { turnItems } = yield* threads
+    .getThreadRecords(targetThreadId, ["turnItems"], {
+      turnItemRunId: run.id,
+      turnItemTypes: ["assistant_message"],
     })
-    .pipe(Effect.orElseSucceed(() => ({ messages: [] })));
-  const reply =
-    records.messages
-      .filter((message) => message.role === "assistant" && message.text.trim() !== "")
-      .at(-1)
-      ?.text.trim() ?? null;
+    .pipe(Effect.orElseSucceed(() => ({ turnItems: [] })));
+  let reply: string | null = null;
+  for (const item of turnItems.toReversed()) {
+    if (item.type !== "assistant_message" || item.delivery === "async" || item.streaming) continue;
+    const text = item.text.trim();
+    if (text === "") continue;
+    if (item.phase === "final_answer") {
+      reply = text;
+      break;
+    }
+    if (item.phase === undefined) reply ??= text;
+  }
 
   if (run.status !== "completed") {
     const error = `${target.name}'s turn ended ${run.status.replace("_", " ")}.`;

@@ -71,6 +71,7 @@ export type BotChatEntry =
       readonly text: string;
       readonly streaming: boolean;
       readonly runId: RunId | null;
+      readonly replyPhase: "final_answer" | "unphased" | null;
     }
   | {
       readonly kind: "tools";
@@ -443,6 +444,14 @@ export function buildBotChatEntries(
             text: item.text,
             streaming: item.streaming,
             runId: item.runId,
+            replyPhase:
+              item.delivery === "async"
+                ? null
+                : item.phase === undefined
+                  ? "unphased"
+                  : item.phase === "final_answer"
+                    ? "final_answer"
+                    : null,
           });
         }
         break;
@@ -562,16 +571,14 @@ export function sentSideConversation(
 }
 
 /**
- * A conversation another bot started: each message it sent this chat and the reply that
- * followed — the answering run's last word, so commentary it said on the way never stands in
- * for the real answer. Entries with no run id keep the old positional guess.
+ * A conversation another bot started: each message and the answering run's final reply.
+ * Providers without message phases use the last eligible message from the run.
  */
 export function receivedSideMessages(
   entries: readonly BotChatEntry[],
   fromSender: (senderThreadId: string) => boolean,
   working: boolean,
 ): SideMessage[] {
-  // Each run's last word and last failure: the reply a run-matched message gets.
   const lastBotByRun = new Map<
     RunId,
     { index: number; entry: Extract<BotChatEntry, { kind: "bot" }> }
@@ -582,8 +589,12 @@ export function receivedSideMessages(
   >();
   entries.forEach((entry, index) => {
     if (!("runId" in entry) || entry.runId === null) return;
-    if (entry.kind === "bot") lastBotByRun.set(entry.runId, { index, entry });
-    else if (entry.kind === "notice" && entry.tone === "error") {
+    if (entry.kind === "bot" && entry.replyPhase !== null) {
+      const previous = lastBotByRun.get(entry.runId);
+      if (entry.replyPhase === "final_answer" || previous?.entry.replyPhase !== "final_answer") {
+        lastBotByRun.set(entry.runId, { index, entry });
+      }
+    } else if (entry.kind === "notice" && entry.tone === "error") {
       lastErrorByRun.set(entry.runId, { index, entry });
     }
   });
@@ -629,7 +640,7 @@ export function receivedSideMessages(
       continue;
     }
     if (!guessingNextBotMessage) continue;
-    if (entry.kind === "bot") {
+    if (entry.kind === "bot" && entry.replyPhase !== null) {
       messages.push(replyFor(entry));
       unansweredId = null;
       guessingNextBotMessage = false;
