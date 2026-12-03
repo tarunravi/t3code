@@ -17,6 +17,8 @@ The public App Store Connect API cannot attach an App Group to an App ID. Do thi
 
 The Admin API key can create certificates and update provisioning profiles, but it cannot perform the App Group association in step 3. The preflight uses only documented read endpoints: bundle IDs, capabilities, and profile contents.
 
+Xcode cloud-managed signing mints a new development certificate on the ephemeral runner and orphans it when the runner dies; Apple caps certificates per type, so enough runs break the archive step. The lane snapshots existing development certificates before the archive and deletes run-scoped additions afterward (`asc-dev-cert-guard.mjs`), warning rather than failing if deletion does not complete. Certificates other machines created before the snapshot are never touched; if a hard-killed run still leaks one, delete it in the Apple portal.
+
 ## Repository secrets and variables
 
 Add these repository secrets in `tarunravi/t3code`:
