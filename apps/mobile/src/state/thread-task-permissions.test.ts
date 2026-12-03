@@ -90,6 +90,7 @@ const state = vi.hoisted(() => ({
     interactionMode: "default",
     runtime: null,
     latestRun: null as unknown,
+    source: {},
   },
 }));
 
