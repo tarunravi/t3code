@@ -11,6 +11,7 @@ import {
   paceRemainingPercent,
   remainingPercent,
   type LimitAccount,
+  type LimitPool,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import {
@@ -30,12 +31,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
-import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
+import {
+  antigravityPoolInsertIndex,
+  antigravityProbeFailureSections,
+  emailInitials,
+  isAntigravityProbeFailure,
+  limitAccountDisplayName,
+  limitAccountInstanceId,
+  poolHeadingParts,
+  visibleUsageLimitPools,
+} from "./usageLimitsPooledPresentation";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 
 const PACE_LABEL = {
@@ -43,19 +53,6 @@ const PACE_LABEL = {
   on: msg("On pace"),
   under: msg("Under pace"),
 } as const;
-
-function accountName(account: LimitAccount, resolve: MessageResolver) {
-  if (account.displayName) return account.displayName;
-  if (!account.email) return providerClients.get(account.driver)?.label ?? account.driver;
-  return (
-    emailInitials(account.email) || resolve(msg("Account", { $context: "fallback account name" }))
-  );
-}
-
-function emailInitials(email: string) {
-  const [local = "", domain = ""] = email.split("@");
-  return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase();
-}
 
 function accountHue(email: string) {
   let hash = 0;
@@ -242,17 +239,35 @@ function PoolWindowCard({
       onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
     >
       {pool.columns.map((member, index) => {
-        if (!member.window)
+        if (!member.window) {
+          if (pool.kind === "monthly" && member.account.limits.zeroSpendCap) {
+            return (
+              <View
+                key={member.account.key}
+                className={
+                  wide
+                    ? "h-9 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border-subtle px-2"
+                    : "h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1 overflow-hidden rounded-md border border-dashed border-border-subtle px-1.5"
+                }
+              >
+                <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                  {gt("$0 cap")}
+                </Text>
+              </View>
+            );
+          }
           return (
             <View
               key={member.account.key}
               className={wide ? "h-9 min-w-0 flex-1" : "h-7 min-w-0 flex-1"}
             />
           );
+        }
         const { account, window } = member;
         const timeLeft = paceRemainingPercent(window, now);
         const credits = account.limits.resetCredits?.availableCount ?? 0;
         const resetsIn = resetLabels(window, now, m)?.compact;
+        const displayName = limitAccountDisplayName(account, m);
         return (
           <Pressable
             key={account.key}
@@ -261,14 +276,14 @@ function PoolWindowCard({
               timeLeft === null
                 ? gt("Segment {index}, {account}, {remaining}% left", {
                     index: index + 1,
-                    account: accountName(account, m),
+                    account: displayName,
                     remaining: remainingPercent(window),
                   })
                 : gt(
                     "Segment {index}, {account}, {remaining}% left, {timeLeft}% of the window left",
                     {
                       index: index + 1,
-                      account: accountName(account, m),
+                      account: displayName,
                       remaining: remainingPercent(window),
                       timeLeft,
                     },
@@ -300,7 +315,7 @@ function PoolWindowCard({
                       numberOfLines={1}
                       className="min-w-0 shrink text-xs font-t3-medium text-foreground"
                     >
-                      {accountName(account, m)}
+                      {displayName}
                     </Text>
                   )}
                   <Text className="text-sm font-t3-bold tabular-nums text-foreground">
@@ -358,6 +373,7 @@ function PoolWindowCard({
         const credits = account.limits.resetCredits?.availableCount ?? 0;
         const reset = resetLabels(window, now, m);
         const resetsIn = reset?.full;
+        const displayName = limitAccountDisplayName(account, m);
         return (
           <Pressable
             key={account.key}
@@ -368,7 +384,7 @@ function PoolWindowCard({
                     "Segment {index}, {account}, {remaining}% left, {resetsIn}, {credits, plural, one {{credits} reset credit banked} other {{credits} reset credits banked}}",
                     {
                       index: index + 1,
-                      account: accountName(account, m),
+                      account: displayName,
                       remaining: remainingPercent(window),
                       resetsIn,
                       credits,
@@ -377,7 +393,7 @@ function PoolWindowCard({
                 : resetsIn
                   ? gt("Segment {index}, {account}, {remaining}% left, {resetsIn}", {
                       index: index + 1,
-                      account: accountName(account, m),
+                      account: displayName,
                       remaining: remainingPercent(window),
                       resetsIn,
                     })
@@ -386,14 +402,14 @@ function PoolWindowCard({
                         "Segment {index}, {account}, {remaining}% left, {credits, plural, one {{credits} reset credit banked} other {{credits} reset credits banked}}",
                         {
                           index: index + 1,
-                          account: accountName(account, m),
+                          account: displayName,
                           remaining: remainingPercent(window),
                           credits,
                         },
                       )
                     : gt("Segment {index}, {account}, {remaining}% left", {
                         index: index + 1,
-                        account: accountName(account, m),
+                        account: displayName,
                         remaining: remainingPercent(window),
                       })
             }
@@ -415,7 +431,7 @@ function PoolWindowCard({
               numberOfLines={1}
               className="min-w-0 flex-1 text-sm font-t3-medium text-foreground"
             >
-              {accountName(account, m)}
+              {displayName}
             </Text>
             <Text className="text-sm font-t3-medium tabular-nums text-foreground">
               {remainingPercent(window)}%
@@ -468,6 +484,85 @@ function PoolWindowCard({
   );
 }
 
+function PoolHeading({
+  driver,
+  displayName,
+  email,
+  instanceId,
+  summaryCount,
+}: {
+  readonly driver: LimitPool["driver"];
+  readonly displayName?: string | null | undefined;
+  readonly email?: string | undefined;
+  readonly instanceId?: string | undefined;
+  readonly summaryCount?: number | undefined;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { label, accountLabel } = poolHeadingParts(
+    { driver, displayName, email, instanceId, summaryCount },
+    m,
+  );
+  return (
+    <View className="flex-row items-center gap-2 px-1">
+      <ProviderIcon provider={driver} size={18} />
+      <Text className="text-base font-t3-medium text-foreground">{label}</Text>
+      {summaryCount !== undefined ? (
+        <Text className="shrink text-base text-foreground-muted" numberOfLines={1}>
+          {gt("All accounts · {count}", {
+            count: summaryCount,
+            $context: "limits summed over every account of a provider",
+          })}
+        </Text>
+      ) : null}
+      {accountLabel ? (
+        <Text className="shrink text-base text-foreground-muted" numberOfLines={1}>
+          {accountLabel}
+        </Text>
+      ) : null}
+      {email ? <AccountChip email={email} /> : null}
+    </View>
+  );
+}
+
+function LimitNoticeBanner({
+  notices,
+  failedLabels = [],
+}: {
+  readonly notices: readonly string[];
+  readonly failedLabels?: readonly string[];
+}) {
+  return (
+    <View
+      accessible
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      className="flex-row items-start gap-2 rounded-xl border border-warning-border bg-warning px-3.5 py-3"
+    >
+      <SymbolView
+        name="exclamationmark.triangle"
+        size={16}
+        tintColorClassName="accent-warning-foreground"
+      />
+      <View className="min-w-0 flex-1 gap-0.5">
+        {notices.map((notice) => (
+          <Text key={notice} className="text-sm font-t3-medium text-warning-foreground">
+            {notice}
+          </Text>
+        ))}
+        {failedLabels.length > 0 ? (
+          <Text className="text-sm font-t3-medium text-warning-foreground">
+            <T>
+              <Var>{failedLabels.join(", ")}</Var> could not refresh limits. Showing the last known
+              values.
+            </T>
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 export function UsageLimitsSection({
   now,
   failedLabels,
@@ -487,16 +582,73 @@ export function UsageLimitsSection({
     selectedEnvironmentIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
-  const pools = collectLimitPools(collectLimitAccounts(selected), now);
+  const allPools = collectLimitPools(collectLimitAccounts(selected), now);
+  const pools = visibleUsageLimitPools(allPools);
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
-  const notices = collectLimitNotices(selected, m);
+  const antigravityNotices = antigravityProbeFailureSections(selected, m);
+  const antigravityInsertAt = antigravityPoolInsertIndex(pools);
+  const notices = collectLimitNotices(
+    selected,
+    m,
+    (provider) => !isAntigravityProbeFailure(provider),
+  );
   const externalLinks = collectExternalUsageLinks(selected, m);
   const colors = useProviderColors();
   const gt = useGT();
+  const poolSections = pools.map((pool) => {
+    const windows = displayLimitWindows(pool);
+    return (
+      <Fragment key={pool.key}>
+        <View className="gap-3">
+          <PoolHeading
+            driver={pool.driver}
+            displayName={pool.account?.displayName}
+            email={pool.account?.email}
+            instanceId={pool.account ? limitAccountInstanceId(pool.account) : undefined}
+            summaryCount={pool.summary ? pool.accounts.length : undefined}
+          />
+          {windows.map((window) => {
+            const details =
+              pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+            return (
+              <PoolWindowCard
+                key={`${window.kind}:${window.id}`}
+                pool={window}
+                color={colors[usageProviderKind(pool.driver) ?? "codex"]}
+                now={now}
+                environmentIds={
+                  selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
+                }
+                label={details?.label}
+                description={details?.description}
+                wide={wide}
+              />
+            );
+          })}
+        </View>
+      </Fragment>
+    );
+  });
+  const antigravitySections = antigravityNotices.map((section) => (
+    <View key={section.key} className="gap-3">
+      <PoolHeading
+        driver={section.driver}
+        displayName={section.displayName}
+        email={section.email}
+        instanceId={section.instanceId}
+      />
+      <LimitNoticeBanner notices={[section.notice]} />
+    </View>
+  ));
+  const sections = [
+    ...poolSections.slice(0, antigravityInsertAt),
+    ...antigravitySections,
+    ...poolSections.slice(antigravityInsertAt),
+  ];
   return (
     <View className="gap-6">
-      {pools.length === 0 &&
+      {sections.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
@@ -529,53 +681,7 @@ export function UsageLimitsSection({
           ))}
         </View>
       ))}
-      {pools.map((pool) => {
-        const windows = displayLimitWindows(pool);
-        const driverLabel = providerClients.get(pool.driver)?.label ?? pool.driver;
-        const ownName = pool.account?.displayName;
-        const label = pool.driver === "acpRegistry" && ownName ? ownName : driverLabel;
-        const accountLabel =
-          ownName && ownName.toLowerCase() !== label.toLowerCase()
-            ? ownName
-            : pool.account?.email
-              ? emailInitials(pool.account.email)
-              : null;
-        return (
-          <Fragment key={pool.key}>
-            <View className="gap-3">
-              <View className="flex-row items-center gap-2 px-1">
-                <ProviderIcon provider={pool.driver} size={18} />
-                <Text className="text-base font-t3-medium text-foreground">{label}</Text>
-                {accountLabel ? (
-                  <Text className="shrink text-base text-foreground-muted" numberOfLines={1}>
-                    {accountLabel}
-                  </Text>
-                ) : null}
-              </View>
-              {windows.map((window) => {
-                const details =
-                  pool.driver === "cursor"
-                    ? cursorUsageWindowDetails(window.id, pool, m)
-                    : undefined;
-                return (
-                  <PoolWindowCard
-                    key={`${window.kind}:${window.id}`}
-                    pool={window}
-                    color={colors[usageProviderKind(pool.driver) ?? "codex"]}
-                    now={now}
-                    environmentIds={
-                      selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
-                    }
-                    label={details?.label}
-                    description={details?.description}
-                    wide={wide}
-                  />
-                );
-              })}
-            </View>
-          </Fragment>
-        );
-      })}
+      {sections}
       {externalLinks.map((link) => (
         <View key={link.url} className="gap-3 rounded-xl border border-border-subtle p-4">
           <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>
@@ -595,33 +701,7 @@ export function UsageLimitsSection({
         </View>
       ))}
       {notices.length > 0 || failedLabels.length > 0 ? (
-        <View
-          accessible
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          className="flex-row items-start gap-2 rounded-xl border border-warning-border bg-warning px-3.5 py-3"
-        >
-          <SymbolView
-            name="exclamationmark.triangle"
-            size={16}
-            tintColorClassName="accent-warning-foreground"
-          />
-          <View className="min-w-0 flex-1 gap-0.5">
-            {notices.map((notice) => (
-              <Text key={notice} className="text-sm font-t3-medium text-warning-foreground">
-                {notice}
-              </Text>
-            ))}
-            {failedLabels.length > 0 ? (
-              <Text className="text-sm font-t3-medium text-warning-foreground">
-                <T>
-                  <Var>{failedLabels.join(", ")}</Var> could not refresh limits. Showing the last
-                  known values.
-                </T>
-              </Text>
-            ) : null}
-          </View>
-        </View>
+        <LimitNoticeBanner notices={notices} failedLabels={failedLabels} />
       ) : null}
     </View>
   );
@@ -655,6 +735,13 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
   const [revealed, setRevealed] = useState(false);
   const gt = useGT();
+  const m = useMessages();
+  const accountTitle = account
+    ? account.displayName?.trim() ||
+      (account.driver === "antigravity" && !account.email
+        ? limitAccountDisplayName(account, m)
+        : (providerClients.get(account.driver)?.label ?? account.driver))
+    : null;
   return (
     <SettingsScreen title={gt("Account", { $context: "screen title" })}>
       <ScrollView
@@ -671,11 +758,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
             <View className="gap-2">
               <View className="flex-row items-center gap-2">
                 <ProviderIcon provider={account.driver} size={24} />
-                <Text className="flex-1 text-xl font-t3-bold text-foreground">
-                  {account.displayName ??
-                    providerClients.get(account.driver)?.label ??
-                    account.driver}
-                </Text>
+                <Text className="flex-1 text-xl font-t3-bold text-foreground">{accountTitle}</Text>
               </View>
               {account.email ? (
                 <Pressable

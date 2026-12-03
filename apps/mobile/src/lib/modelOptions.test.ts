@@ -1134,4 +1134,26 @@ describe("synchronized mobile model visibility", () => {
       });
     });
   });
+
+  it("matches a logical provider selection even when only a secondary account is enabled", () => {
+    const workId = ProviderInstanceId.make("codex_work");
+    const config = {
+      providers: [
+        {
+          instanceId: workId,
+          driver: "codex",
+          displayName: "Codex - Work",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [{ slug: "gpt-5.6-sol", name: "GPT", isCustom: false, capabilities: null }],
+        },
+      ],
+    } as unknown as ServerConfig;
+
+    const options = buildModelOptions(config, null, undefined, null);
+    const logical = automaticRoutingModelOption(options[0]!);
+    expect(logical.selection).toEqual({ instanceId: "codex", model: "gpt-5.6-sol" });
+    expect(modelOptionForSelection(options, logical.selection)).toBe(options[0]);
+  });
 });

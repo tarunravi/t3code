@@ -59,6 +59,7 @@ import {
   accountUsageRemainingPercent,
   providerAccountListEntries,
   providerAccounts,
+  toggleProviderAccountEnabled,
 } from "./providerAccountGroups";
 
 export function SettingsProviderAccountsRouteScreen() {
@@ -326,6 +327,22 @@ function MultiAccountProviderGroup({
       input: { patch: { accountPools: accountPoolPatch(driver, enabled) } },
     });
   };
+  const writeAccountEnabled = (provider: ServerProvider, enabled: boolean) => {
+    const id = provider.instanceId;
+    if (!canEdit || isManagedSettingPath(policy, `providerInstances.${id}`)) return;
+    void updateSettings({
+      environmentId,
+      input: {
+        patch: {},
+        providerInstanceMutation: toggleProviderAccountEnabled(
+          driver,
+          id,
+          enabled,
+          settings.providerInstances[id],
+        ),
+      },
+    });
+  };
   const writeRoute = (
     model: string,
     instanceId: (typeof billable)[number]["instanceId"] | null,
@@ -335,6 +352,14 @@ function MultiAccountProviderGroup({
       input: { patch: { modelAccounts: { [driver]: { [model]: instanceId } } } },
     });
   };
+  const groupSummary =
+    providers.length > 1 && (supportsAccountPools || accountPoolDefault(driver))
+      ? `${accountCount} · ${gt("Pool accounts")}: ${
+          pooled
+            ? gt("On", { $context: "setting enabled" })
+            : gt("Off", { $context: "setting disabled" })
+        }`
+      : accountCount;
 
   return (
     <View className={divider ? "border-t border-border-subtle" : undefined}>
@@ -350,7 +375,7 @@ function MultiAccountProviderGroup({
             {driverLabel}
           </Text>
           <Text textRole="footnote" className="text-foreground-muted">
-            {accountCount}
+            {groupSummary}
           </Text>
         </View>
         <SymbolView
@@ -390,6 +415,7 @@ function MultiAccountProviderGroup({
               ? applicableUsageWindows(provider, now)
               : [];
             const label = labels.get(id) ?? id;
+            const accountManaged = isManagedSettingPath(policy, `providerInstances.${id}`);
             return (
               <View key={id} className="border-t border-border-subtle">
                 {canManage ? (
@@ -424,9 +450,14 @@ function MultiAccountProviderGroup({
                     </Text>
                   )}
                 </View>
-                {canEdit &&
-                settings.providerInstances[id] &&
-                !isManagedSettingPath(policy, `providerInstances.${id}`) ? (
+                {canEdit && !accountManaged ? (
+                  <SettingsSwitchRow
+                    label={gt("Enabled")}
+                    value={provider.enabled}
+                    onValueChange={(enabled) => writeAccountEnabled(provider, enabled)}
+                  />
+                ) : null}
+                {canEdit && settings.providerInstances[id] && !accountManaged ? (
                   <SettingsActionRow
                     icon="trash"
                     label={
@@ -518,6 +549,13 @@ function MultiAccountProviderGroup({
                     ...model.accounts.map((account) => ({
                       id: `account:${account.instanceId}`,
                       title: account.label,
+                      ...(account.compatible === false
+                        ? {
+                            subtitle: gt("Unavailable", {
+                              $context: "account cannot run this model",
+                            }),
+                          }
+                        : {}),
                       state:
                         model.instanceId === account.instanceId
                           ? ("on" as const)
@@ -533,7 +571,9 @@ function MultiAccountProviderGroup({
                     const account = model.accounts.find(
                       (candidate) => `account:${candidate.instanceId}` === id,
                     );
-                    if (account) writeRoute(model.slug, account.instanceId);
+                    if (account && account.compatible !== false) {
+                      writeRoute(model.slug, account.instanceId);
+                    }
                   };
                   return (
                     <View key={model.slug} className="border-t border-border-subtle">

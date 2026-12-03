@@ -7,6 +7,7 @@ import {
   defaultInstanceIdForDriver,
   MULTI_ACCOUNT_DRIVERS,
   type ProviderDriverKind,
+  type ProviderInstanceConfig,
   ProviderInstanceId,
   type ProviderInstanceMutation,
   type ServerProvider,
@@ -177,6 +178,23 @@ export function createProviderAccount(
       enabled: true,
       displayName: `${driverLabel} - ${label}`,
       ...(driver === "codex" ? { config: { enabled: true, setupMode: "managed" } } : {}),
+    },
+  };
+}
+
+export function toggleProviderAccountEnabled(
+  driver: ProviderDriverKind,
+  instanceId: ProviderInstanceId,
+  enabled: boolean,
+  existing?: ProviderInstanceConfig,
+): ProviderInstanceMutation {
+  return {
+    operation: "upsert",
+    instanceId,
+    instance: {
+      ...(existing ?? { driver }),
+      driver,
+      enabled,
     },
   };
 }

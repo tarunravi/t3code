@@ -409,6 +409,9 @@ export function modelOptionForSelection(
       (entry) => entry.selection.instanceId === selection.instanceId,
     );
     if (account) return account;
+    if (option.accountOptions !== undefined && option.providerKey === selection.instanceId) {
+      return option;
+    }
   }
   return undefined;
 }

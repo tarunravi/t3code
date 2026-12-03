@@ -8,6 +8,7 @@ import {
   createProviderAccount,
   providerAccountListEntries,
   providerAccounts,
+  toggleProviderAccountEnabled,
 } from "./providerAccountGroups";
 
 const codex = ProviderDriverKind.make("codex");
@@ -177,5 +178,40 @@ describe("accountUsageRemainingPercent", () => {
     expect(
       accountUsageRemainingPercent(unavailable, Date.parse("2026-01-02T12:00:00Z")),
     ).toBeNull();
+  });
+});
+
+describe("toggleProviderAccountEnabled", () => {
+  it("preserves existing instance config when toggling an account on or off", () => {
+    expect(
+      toggleProviderAccountEnabled(codex, workId, false, {
+        driver: codex,
+        enabled: true,
+        displayName: "Codex - Work",
+        accentColor: "#3366ff",
+        config: { enabled: true, setupMode: "managed" },
+      }),
+    ).toEqual({
+      operation: "upsert",
+      instanceId: workId,
+      instance: {
+        driver: codex,
+        enabled: false,
+        displayName: "Codex - Work",
+        accentColor: "#3366ff",
+        config: { enabled: true, setupMode: "managed" },
+      },
+    });
+  });
+
+  it("creates an upsert with driver and enabled state when no instance config exists yet", () => {
+    expect(toggleProviderAccountEnabled(codex, personalId, false)).toEqual({
+      operation: "upsert",
+      instanceId: personalId,
+      instance: {
+        driver: codex,
+        enabled: false,
+      },
+    });
   });
 });

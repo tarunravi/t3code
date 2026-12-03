@@ -14,7 +14,11 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import { useSearchToolbarInset } from "../../components/ui/useBarInset";
-import { buildModelOptions, modelOptionForSelection } from "../../lib/modelOptions";
+import {
+  automaticRoutingModelOption,
+  buildModelOptions,
+  modelOptionForSelection,
+} from "../../lib/modelOptions";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { archiveBot, botListAtom, updateBotModel } from "../../state/bots";
 import { useEnvironmentServerConfig } from "../../state/entities";
@@ -249,7 +253,7 @@ function BotModelPicker(props: {
             disabled={props.disabled || item.providerUpdateRequired !== undefined}
             isFirst={index === 0}
             isLast={index === models.length - 1}
-            onPress={() => props.onSelect(item.selection)}
+            onPress={() => props.onSelect(automaticRoutingModelOption(item).selection)}
           />
         )}
       />
