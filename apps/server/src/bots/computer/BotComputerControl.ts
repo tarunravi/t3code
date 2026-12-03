@@ -15,7 +15,12 @@ import * as Ref from "effect/Ref";
  */
 
 export interface BotComputerControlSnapshot {
-  readonly controlState: Exclude<BotComputerControlState, "detached">;
+  /**
+   * `detached` is the dead state: `invalidate` lands here when the binding is
+   * evicted, and nothing but the generation bump of a later invalidate can
+   * move it again.
+   */
+  readonly controlState: BotComputerControlState;
   readonly generation: number;
 }
 
@@ -44,6 +49,12 @@ export interface BotComputerControl {
   >;
   /** Recovery/advance: force the lock back to `ready` (generation++). */
   readonly forceReady: Effect.Effect<BotComputerControlSnapshot>;
+  /**
+   * Permanently kill this lock: `detached`, generation++. Called wherever the
+   * lock is evicted from the live map, so in-flight fenced work started before
+   * a detach/rebind/reset discards instead of delivering.
+   */
+  readonly invalidate: Effect.Effect<void>;
 }
 
 export const makeBotComputerControl = Effect.fn("BotComputerControl.make")(function* (
@@ -75,11 +86,14 @@ export const makeBotComputerControl = Effect.fn("BotComputerControl.make")(funct
 
   /** Atomic guarded transition; `refuse` returns a reason to stay instead. */
   const guarded = (
-    to: BotComputerControlSnapshot["controlState"],
+    to: Exclude<BotComputerControlState, "detached">,
     refuse: (current: BotComputerControlSnapshot) => string | null,
   ) =>
     Ref.modify(state, (current): readonly [Decision, BotComputerControlSnapshot] => {
-      const reason = refuse(current);
+      const reason =
+        current.controlState === "detached"
+          ? "This computer binding was detached; the handle is dead."
+          : refuse(current);
       if (reason !== null) return [{ ok: false, reason }, current];
       const next: BotComputerControlSnapshot = {
         controlState: to,
@@ -99,6 +113,13 @@ export const makeBotComputerControl = Effect.fn("BotComputerControl.make")(funct
     (current): readonly [Decision, BotComputerControlSnapshot] => {
       // Idempotent: a second request while already awaiting changes nothing.
       if (current.controlState === "awaiting_help") return [{ ok: true, next: current }, current];
+      // A dead lock can never ask for help again.
+      if (current.controlState === "detached") {
+        return [
+          { ok: false, reason: "This computer binding was detached; the handle is dead." },
+          current,
+        ];
+      }
       // A human already driving must not lose their epoch to a bot re-asking:
       // handback is what ends human_control, never a bot-side call.
       if (current.controlState === "human_control") {
@@ -148,6 +169,12 @@ export const makeBotComputerControl = Effect.fn("BotComputerControl.make")(funct
     return [next, next];
   });
 
+  const invalidate = Ref.update(state, (current) =>
+    current.controlState === "detached"
+      ? current
+      : { controlState: "detached" as const, generation: current.generation + 1 },
+  );
+
   return {
     snapshot: Ref.get(state),
     fenced,
@@ -157,5 +184,6 @@ export const makeBotComputerControl = Effect.fn("BotComputerControl.make")(funct
     handBack,
     cancelAwaitingHelp,
     forceReady,
+    invalidate,
   };
 });

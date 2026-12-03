@@ -183,6 +183,12 @@ interface PooledMcp {
   ) => Effect.Effect<unknown, BotComputerMcpError>;
 }
 
+/** The pooled entry: `child` is the identity CAS eviction compares on. */
+interface PooledSlot {
+  readonly mcp: PooledMcp;
+  readonly child: ChildProcessSpawner.ChildProcessHandle;
+}
+
 /** `tools/call` resolves `frame.result`, so `raw` is the MCP result object itself. */
 const parseCuaToolResult = (raw: unknown): CuaToolResult => {
   const result = raw as
@@ -226,7 +232,7 @@ const frameErrorMessage = (error: unknown): string =>
 const makeMcpPool = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serviceScope = yield* Effect.scope;
-  const current = yield* Ref.make<Option.Option<PooledMcp>>(Option.none());
+  const current = yield* Ref.make<Option.Option<PooledSlot>>(Option.none());
   const spawnLock = yield* Semaphore.make(1);
   let nextId = 0;
 
@@ -254,6 +260,21 @@ const makeMcpPool = Effect.gen(function* () {
 
     const pending = new Map<number, PendingRequest>();
     const writeMutex = yield* Semaphore.make(1);
+
+    /**
+     * Drop this child from the pool and kill it. A write timeout or a protocol
+     * error means the child is wedged or dead; keeping it would stall every
+     * later call and leak the `cua mcp` process. The slot clear is compare-
+     * and-set on this child, so a replacement that already took over stays.
+     */
+    const evictSelf = Ref.get(current).pipe(
+      Effect.flatMap((slot) =>
+        Option.isSome(slot) && slot.value.child === child
+          ? Ref.set(current, Option.none())
+          : Effect.void,
+      ),
+      Effect.andThen(child.kill().pipe(Effect.ignore)),
+    );
 
     const failAll = (reason: string) =>
       Effect.sync(() => {
@@ -295,13 +316,21 @@ const makeMcpPool = Effect.gen(function* () {
     });
 
     // When stdout closes the child is gone: release the slot so the next call
-    // respawns, and fail anything still in flight.
+    // respawns, and fail anything still in flight. The clear is compare-and-set
+    // on this child so an exit landing after a respawn can't wipe the new one.
     yield* child.stdout.pipe(
       Stream.decodeText(),
       Stream.splitLines,
       Stream.runForEach(routeLine),
       Effect.ensuring(
-        Ref.set(current, Option.none()).pipe(Effect.andThen(failAll("cua mcp exited"))),
+        Ref.get(current).pipe(
+          Effect.flatMap((slot) =>
+            Option.isSome(slot) && slot.value.child === child
+              ? Ref.set(current, Option.none())
+              : Effect.void,
+          ),
+          Effect.andThen(failAll("cua mcp exited")),
+        ),
       ),
       Effect.catchCause((cause) => Effect.logDebug("cua mcp pump ended", { cause })),
       Effect.forkIn(serviceScope),
@@ -314,33 +343,46 @@ const makeMcpPool = Effect.gen(function* () {
     ) => Effect.Effect<unknown, BotComputerMcpError> = Effect.fn("CliCuaSpaceAdapter.mcpRequest")(
       function* (method, params, operation) {
         const id = ++nextId;
+        const line = yield* encodeLine({ jsonrpc: "2.0", id, method, params }, operation);
         const deferred = yield* Deferred.make<unknown, BotComputerMcpError>();
         pending.set(id, { deferred, operation });
-        const line = yield* encodeLine({ jsonrpc: "2.0", id, method, params }, operation);
-        yield* writeMutex.withPermits(1)(
-          Stream.make(line).pipe(
-            Stream.run(child.stdin),
-            Effect.mapError((cause) => mcpError(operation, `stdin write failed: ${cause}`)),
-          ),
-        );
-        return yield* Deferred.await(deferred).pipe(
-          Effect.timeoutOrElse({
-            duration: `${MCP_CALL_TIMEOUT_SECONDS} seconds`,
-            orElse: () => Effect.fail(mcpError(operation, `cua mcp ${method} timed out`)),
-          }),
-          Effect.ensuring(Effect.sync(() => void pending.delete(id))),
-        );
+        return yield* writeMutex
+          .withPermits(1)(
+            Stream.make(line).pipe(
+              Stream.run(child.stdin),
+              Effect.mapError((cause) => mcpError(operation, `stdin write failed: ${cause}`)),
+            ),
+          )
+          .pipe(
+            // The timeout wraps the write too: a child that stopped reading
+            // stdin would otherwise hold writeMutex and deadlock the pool.
+            Effect.andThen(Deferred.await(deferred)),
+            Effect.timeoutOrElse({
+              duration: `${MCP_CALL_TIMEOUT_SECONDS} seconds`,
+              orElse: () => Effect.fail(mcpError(operation, `cua mcp ${method} timed out`)),
+            }),
+            Effect.tapError(() => evictSelf),
+            Effect.ensuring(Effect.sync(() => void pending.delete(id))),
+          );
       },
     );
 
     const write: (frame: unknown) => Effect.Effect<void, BotComputerMcpError> = (frame) =>
       Effect.flatMap(encodeLine(frame, "notify"), (line) =>
-        writeMutex.withPermits(1)(
-          Stream.make(line).pipe(
-            Stream.run(child.stdin),
-            Effect.mapError((cause) => mcpError("notify", `stdin write failed: ${cause}`)),
+        writeMutex
+          .withPermits(1)(
+            Stream.make(line).pipe(
+              Stream.run(child.stdin),
+              Effect.mapError((cause) => mcpError("notify", `stdin write failed: ${cause}`)),
+            ),
+          )
+          .pipe(
+            Effect.timeoutOrElse({
+              duration: `${MCP_CALL_TIMEOUT_SECONDS} seconds`,
+              orElse: () => Effect.fail(mcpError("notify", "cua mcp stdin write timed out")),
+            }),
+            Effect.tapError(() => evictSelf),
           ),
-        ),
       );
 
     const pooled: PooledMcp = { write, request };
@@ -354,10 +396,10 @@ const makeMcpPool = Effect.gen(function* () {
         clientInfo: { name: "t3-code", version: "0" },
       },
       "initialize",
-    ).pipe(Effect.tapError(() => Ref.set(current, Option.none())));
+    ).pipe(Effect.tapError(() => evictSelf));
     yield* write({ jsonrpc: "2.0", method: "notifications/initialized" }).pipe(Effect.ignore);
 
-    yield* Ref.set(current, Option.some(pooled));
+    yield* Ref.set(current, Option.some({ mcp: pooled, child }));
     return pooled;
   });
 
@@ -371,10 +413,13 @@ const makeMcpPool = Effect.gen(function* () {
           spawnLock.withPermits(1)(
             Effect.flatMap(
               Ref.get(current),
-              Option.match({ onNone: () => spawn, onSome: Effect.succeed }),
+              Option.match({
+                onNone: () => spawn,
+                onSome: (slot) => Effect.succeed(slot.mcp),
+              }),
             ),
           ),
-        onSome: Effect.succeed,
+        onSome: (slot) => Effect.succeed(slot.mcp),
       }),
     );
 
@@ -385,20 +430,9 @@ const makeMcpPool = Effect.gen(function* () {
   ) => Effect.Effect<CuaToolResult, BotComputerUnavailableError | BotComputerMcpError> = Effect.fn(
     "CliCuaSpaceAdapter.mcpCall",
   )(function* (tool, args, operation) {
+    // Request failures evict and kill their own child inside `request`.
     const mcp = yield* pooled;
-    const raw = yield* mcp.request("tools/call", { name: tool, arguments: args }, operation).pipe(
-      // A dead pool entry must not be retried on the same child; only clear
-      // the slot when it still holds this child.
-      Effect.tapError(() =>
-        Ref.get(current).pipe(
-          Effect.flatMap((slot) =>
-            Option.isSome(slot) && slot.value === mcp
-              ? Ref.set(current, Option.none())
-              : Effect.void,
-          ),
-        ),
-      ),
-    );
+    const raw = yield* mcp.request("tools/call", { name: tool, arguments: args }, operation);
     return parseCuaToolResult(raw);
   });
 

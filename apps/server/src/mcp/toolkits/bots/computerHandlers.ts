@@ -138,11 +138,12 @@ const screenshotHandlers = {
       const bot = yield* callingBot();
       const service = yield* BotComputerService.BotComputerService;
       const shot = yield* service.observe(bot);
+      const status = yield* service.snapshot(bot);
       const png = Buffer.from(shot.data, "base64");
       const size = pngDimensions(png);
       return {
-        controlState: "ready" as const,
-        generation: 0,
+        controlState: status.controlState,
+        generation: status.generation,
         screenshot: {
           mimeType: "image/png" as const,
           data: shot.data,

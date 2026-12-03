@@ -62,14 +62,13 @@ const BotComputerSpacesTool = Tool.make("bot_computer_spaces", {
 const BotComputerAttachTool = Tool.make("bot_computer_attach", {
   ...shared,
   description:
-    "Attach your computer: join the Space `spaceId` names, or create one when it is absent. Idempotent: calling again while attached returns your status.",
+    "Attach your computer: join the T3-managed Space `spaceId` names, or create one when it is absent. Idempotent: calling again while attached returns your status.",
+  // Image, network, and target stay operator-only: a model choosing them gets
+  // cloud spend (`--on aws`) or lateral movement (`host:<machine>`).
   parameters: Schema.Struct({
     spaceId: BotComputerAttachInput.fields.spaceId,
     createIfMissing: BotComputerAttachInput.fields.createIfMissing,
     displayName: BotComputerAttachInput.fields.displayName,
-    image: BotComputerAttachInput.fields.image,
-    network: BotComputerAttachInput.fields.network,
-    target: BotComputerAttachInput.fields.target,
   }),
   success: BotComputerSnapshot,
 })
@@ -119,7 +118,7 @@ const BotComputerActTool = Tool.make("bot_computer_act", {
 const BotComputerShellTool = Tool.make("bot_computer_shell", {
   ...shared,
   description:
-    "Run a shell command inside your computer (not on this host; your workspace files are not there). Fails while a human controls it.",
+    "Run a shell command inside your computer (not on this host; your workspace files are not there). timeoutSeconds caps at 90. Fails while a human controls it.",
   parameters: Schema.Struct({
     command: BotComputerShellInput.fields.command,
     timeoutSeconds: BotComputerShellInput.fields.timeoutSeconds,

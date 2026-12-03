@@ -1,22 +1,27 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  BOT_COMPUTER_MANAGED_LABEL,
   BotComputerNotReadyError,
   BotComputerOwnedElsewhereError,
   BotComputerSpaceNotFoundError,
   BotComputerSpacePolicyError,
   BotComputerStaleGenerationError,
+  BotComputerUnavailableError,
   type BotComputerPendingTakeover,
 } from "@t3tools/bots/computer";
-import { ThreadId } from "@t3tools/contracts";
+import { ServerSettingsError, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
+import * as ServerSettings from "../../serverSettings.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as BotDatabase from "../BotDatabase.ts";
 import * as BotStore from "../BotStore.ts";
@@ -30,6 +35,7 @@ const isStaleGeneration = Schema.is(BotComputerStaleGenerationError);
 const isSpacePolicy = Schema.is(BotComputerSpacePolicyError);
 const isOwnedElsewhere = Schema.is(BotComputerOwnedElsewhereError);
 const isSpaceNotFound = Schema.is(BotComputerSpaceNotFoundError);
+const isUnavailable = Schema.is(BotComputerUnavailableError);
 
 // ─── BotComputerControl: pure lock semantics, no services ────────────────────
 
@@ -105,59 +111,74 @@ interface Sent {
   readonly commandId: string;
 }
 
-const world = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-computer-" });
-  const sends: Array<Sent> = [];
+type FakeWorld = Effect.Success<typeof FakeCuaSpaceAdapter.make>;
 
-  const storeLayer = BotStore.layer.pipe(
-    Layer.provide(BotDatabase.layerAt(path.join(root, "bots.sqlite"))),
-  );
-  const fake = yield* FakeCuaSpaceAdapter.make;
-  const threadsLayer = Layer.mock(ThreadManagementService.ThreadManagementService)({
-    getThreadShell: (threadId) =>
-      Effect.succeed({ id: threadId, projectId: "bot-project" } as never),
-    sendToThread: (input) =>
-      Effect.sync(() => {
-        sends.push(input as never);
-        return { status: "queued" } as never;
-      }),
-  });
+const makeWorld = (options?: {
+  /** Wrap or replace the fake adapter the service layer is built against. */
+  readonly adapter?: (fake: FakeWorld) => CuaSpaceAdapter.CuaSpaceAdapter["Service"];
+  readonly settingsLayer?: Layer.Layer<ServerSettings.ServerSettingsService, ServerSettingsError>;
+}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-computer-" });
+    const sends: Array<Sent> = [];
 
-  const depsLayer = Layer.mergeAll(
-    storeLayer,
-    Layer.succeed(CuaSpaceAdapter.CuaSpaceAdapter, fake.service),
-    threadsLayer,
-  );
-  // The service layer builds lazily per test so recovery tests can seed first.
-  const serviceLayer = BotComputerService.layer.pipe(Layer.provide(depsLayer));
-  const deps = yield* Layer.build(depsLayer);
-  const store = Context.get(deps, BotStore.BotStore);
-  const buildService = Effect.map(Layer.build(serviceLayer), (context) =>
-    Context.get(context, BotComputerService.BotComputerService),
-  );
-
-  const newBot = (handle: string, threadId?: string) =>
-    Effect.gen(function* () {
-      const bot = yield* store.create({
-        handle,
-        name: handle,
-        rolePrompt: "test",
-        main: false,
-        character: "kai",
-        memoryRoot: path.join(root, handle),
-      });
-      if (threadId !== undefined) {
-        yield* store.update(bot.id, { mainThreadId: ThreadId.make(threadId) });
-      }
-      return (yield* store.get(bot.id))!;
+    const storeLayer = BotStore.layer.pipe(
+      Layer.provide(BotDatabase.layerAt(path.join(root, "bots.sqlite"))),
+    );
+    const fake = yield* FakeCuaSpaceAdapter.make;
+    const threadsLayer = Layer.mock(ThreadManagementService.ThreadManagementService)({
+      getThreadShell: (threadId) =>
+        Effect.succeed({ id: threadId, projectId: "bot-project" } as never),
+      sendToThread: (input) =>
+        Effect.sync(() => {
+          sends.push(input as never);
+          return { status: "queued" } as never;
+        }),
     });
 
-  const calls = Effect.map(Ref.get(fake.calls), (entries) => entries.map((entry) => entry.method));
+    const depsLayer = Layer.mergeAll(
+      storeLayer,
+      Layer.succeed(
+        CuaSpaceAdapter.CuaSpaceAdapter,
+        options?.adapter === undefined ? fake.service : options.adapter(fake),
+      ),
+      threadsLayer,
+      ...(options?.settingsLayer === undefined ? [] : [options.settingsLayer]),
+    );
+    // The service layer builds lazily per test so recovery tests can seed first.
+    const serviceLayer = BotComputerService.layer.pipe(Layer.provide(depsLayer));
+    const deps = yield* Layer.build(depsLayer);
+    const store = Context.get(deps, BotStore.BotStore);
+    const buildService = Effect.map(Layer.build(serviceLayer), (context) =>
+      Context.get(context, BotComputerService.BotComputerService),
+    );
 
-  return { store, buildService, fake, sends, root, newBot, calls };
-});
+    const newBot = (handle: string, threadId?: string) =>
+      Effect.gen(function* () {
+        const bot = yield* store.create({
+          handle,
+          name: handle,
+          rolePrompt: "test",
+          main: false,
+          character: "kai",
+          memoryRoot: path.join(root, handle),
+        });
+        if (threadId !== undefined) {
+          yield* store.update(bot.id, { mainThreadId: ThreadId.make(threadId) });
+        }
+        return (yield* store.get(bot.id))!;
+      });
+
+    const calls = Effect.map(Ref.get(fake.calls), (entries) =>
+      entries.map((entry) => entry.method),
+    );
+
+    return { store, buildService, fake, sends, root, newBot, calls };
+  });
+
+const world = makeWorld();
 
 it.layer(NodeServices.layer)("bot computer service", (it) => {
   it.effect("attach creates a labelled Space and binds; a second attach is idempotent", () =>
@@ -182,7 +203,7 @@ it.layer(NodeServices.layer)("bot computer service", (it) => {
     ),
   );
 
-  it.effect("attach joins an existing Space, starts a stopped one, and guards ownership", () =>
+  it.effect("attach joins only T3-managed Spaces, starts a stopped one, and guards ownership", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const w = yield* world;
@@ -190,17 +211,34 @@ it.layer(NodeServices.layer)("bot computer service", (it) => {
         const kai = yield* w.newBot("kai");
         const lumi = yield* w.newBot("lumi");
 
-        const free = yield* w.fake.service.createSpace({
-          name: "shared",
+        // A Space T3 did not create stays private: listing hides it and
+        // attach refuses it rather than binding a live sign-in to a bot.
+        const foreign = yield* w.fake.service.createSpace({
+          name: "foreign",
           target: "local",
           image: "img",
           network: "internet",
           labels: {},
         });
-        const joined = yield* service.attach(kai, { spaceId: free.id });
-        assert.strictEqual(joined.space?.id, free.id);
+        const refused = yield* service.attach(kai, { spaceId: foreign.id }).pipe(Effect.flip);
+        assert.isTrue(isSpacePolicy(refused));
+        assert.isNull(yield* w.store.computer(kai.id));
 
-        const stolen = yield* service.attach(lumi, { spaceId: free.id }).pipe(Effect.flip);
+        const managed = yield* w.fake.service.createSpace({
+          name: "shared",
+          target: "local",
+          image: "img",
+          network: "internet",
+          labels: { [BOT_COMPUTER_MANAGED_LABEL]: "true" },
+        });
+        const listed = yield* service.spaces;
+        assert.isFalse(listed.some((space) => space.id === foreign.id));
+        assert.isTrue(listed.some((space) => space.id === managed.id));
+
+        const joined = yield* service.attach(kai, { spaceId: managed.id });
+        assert.strictEqual(joined.space?.id, managed.id);
+
+        const stolen = yield* service.attach(lumi, { spaceId: managed.id }).pipe(Effect.flip);
         assert.isTrue(isOwnedElsewhere(stolen));
 
         const missing = yield* service.attach(lumi, { spaceId: "local:nope" }).pipe(Effect.flip);
@@ -211,12 +249,156 @@ it.layer(NodeServices.layer)("bot computer service", (it) => {
           target: "local",
           image: "img",
           network: "internet",
-          labels: {},
+          labels: { [BOT_COMPUTER_MANAGED_LABEL]: "true" },
         });
         yield* w.fake.service.stopSpace(stopped.id);
         const revived = yield* service.attach(lumi, { spaceId: stopped.id });
         assert.strictEqual(revived.space?.powerState, "running");
         assert.include(yield* w.calls, "startSpace");
+      }),
+    ),
+  );
+
+  it.effect("archiving a bot releases its Space for another bot to attach", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const service = yield* w.buildService;
+        const kai = yield* w.newBot("kai");
+        const attached = yield* service.attach(kai);
+        assert.isNotNull(attached.space);
+
+        assert.isTrue(yield* w.store.archive("kai"));
+        assert.isNull(yield* w.store.computer(kai.id));
+        assert.isNull(yield* w.store.computerForSpace(attached.space!.id));
+
+        const lumi = yield* w.newBot("lumi");
+        const rebound = yield* service.attach(lumi, { spaceId: attached.space!.id });
+        assert.strictEqual(rebound.space?.id, attached.space!.id);
+      }),
+    ),
+  );
+
+  it.effect("attach/detach/reset are refused during a live episode and the episode survives", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const service = yield* w.buildService;
+        const bot = yield* w.newBot("kai", "kai-main");
+        const attached = yield* service.attach(bot);
+        yield* service.requestTakeover(bot, { kind: "login", reason: "sign in please" });
+
+        // awaiting_help already protects the request: rebinding refuses early.
+        const earlyAttach = yield* service.attach(bot).pipe(Effect.flip);
+        assert.isTrue(isSpacePolicy(earlyAttach));
+
+        yield* service.takeControl(bot);
+        const attachRefused = yield* service.attach(bot).pipe(Effect.flip);
+        assert.isTrue(isSpacePolicy(attachRefused));
+        const detachRefused = yield* service.detach(bot).pipe(Effect.flip);
+        assert.isTrue(isSpacePolicy(detachRefused));
+        const resetRefused = yield* service.reset(bot, { confirm: true }).pipe(Effect.flip);
+        assert.isTrue(isSpacePolicy(resetRefused));
+
+        // Binding and pending request are intact; the handback still works.
+        const row = yield* w.store.computer(bot.id);
+        assert.strictEqual(row?.spaceId, attached.space?.id);
+        assert.strictEqual(row?.controlState, "human_control");
+        assert.strictEqual(row?.pendingTakeover?.reason, "sign in please");
+
+        const back = yield* service.handBack(bot);
+        assert.strictEqual(back.controlState, "ready");
+        assert.strictEqual(w.sends.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("detach kills the live lock: in-flight fenced work discards", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const screenshotStarted = yield* Deferred.make<void>();
+        const releaseScreenshot = yield* Deferred.make<void>();
+        const w = yield* makeWorld({
+          adapter: (fake) =>
+            CuaSpaceAdapter.CuaSpaceAdapter.of({
+              ...fake.service,
+              screenshot: (spaceId) =>
+                Deferred.succeed(screenshotStarted, void 0).pipe(
+                  Effect.andThen(Deferred.await(releaseScreenshot)),
+                  Effect.andThen(fake.service.screenshot(spaceId)),
+                ),
+            }),
+        });
+        const service = yield* w.buildService;
+        const bot = yield* w.newBot("kai");
+        yield* service.attach(bot);
+
+        const inFlight = yield* service.observe(bot).pipe(Effect.flip, Effect.forkChild());
+        yield* Deferred.await(screenshotStarted);
+        yield* service.detach(bot);
+        yield* Deferred.succeed(releaseScreenshot, void 0);
+
+        const error = yield* Fiber.join(inFlight);
+        assert.isTrue(isStaleGeneration(error));
+      }),
+    ),
+  );
+
+  it.effect("two consecutive proactive note episodes each deliver a continuation", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const service = yield* w.buildService;
+        const bot = yield* w.newBot("kai", "kai-main");
+        yield* service.attach(bot);
+
+        yield* service.takeControl(bot);
+        yield* service.handBack(bot, { note: "first done" });
+        yield* service.takeControl(bot);
+        yield* service.handBack(bot, { note: "second done" });
+
+        assert.strictEqual(w.sends.length, 2);
+        assert.include(w.sends[0]?.text, "first done");
+        assert.include(w.sends[1]?.text, "second done");
+        assert.notStrictEqual(w.sends[0]?.commandId, w.sends[1]?.commandId);
+      }),
+    ),
+  );
+
+  it.effect("bots.computer.enabled=false makes every computer call unavailable", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* makeWorld({
+          settingsLayer: ServerSettings.layerTest({ bots: { computer: { enabled: false } } }),
+        });
+        const service = yield* w.buildService;
+        const bot = yield* w.newBot("kai");
+
+        const attached = yield* service.attach(bot).pipe(Effect.flip);
+        assert.isTrue(isUnavailable(attached));
+        const acted = yield* service.act(bot, [{ type: "click", x: 1, y: 2 }]).pipe(Effect.flip);
+        assert.isTrue(isUnavailable(acted));
+        const spaces = yield* service.spaces.pipe(Effect.flip);
+        assert.isTrue(isUnavailable(spaces));
+        const status = yield* service.snapshot(bot).pipe(Effect.flip);
+        assert.isTrue(isUnavailable(status));
+      }),
+    ),
+  );
+
+  it.effect("reset rebuilds the Space on the binding's own image and network", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const service = yield* w.buildService;
+        const bot = yield* w.newBot("kai");
+        const attached = yield* service.attach(bot, { network: "none", image: "img-none" });
+        assert.strictEqual(attached.space?.network, "none");
+
+        const rebuilt = yield* service.reset(bot, { confirm: true });
+        assert.strictEqual(rebuilt.space?.network, "none");
+        assert.strictEqual(rebuilt.space?.image, "img-none");
+        assert.strictEqual((yield* w.store.computer(bot.id))?.network, "none");
       }),
     ),
   );

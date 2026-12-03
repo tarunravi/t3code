@@ -115,6 +115,8 @@ export interface StoredBotComputer {
   readonly spaceName: string;
   readonly hostTarget: string;
   readonly image: string | null;
+  /** The Space's own network preset, so `reset` recreates what attach created. */
+  readonly network: string | null;
   readonly controlState: Exclude<BotComputerControlState, "detached">;
   readonly pendingTakeover: BotComputerPendingTakeover | null;
   /** Thread the human drove from; recorded so a handback continuation can quote it. */
@@ -129,6 +131,7 @@ interface BotComputerRow {
   readonly space_name: string;
   readonly host_target: string;
   readonly image: string | null;
+  readonly network?: string | null;
   readonly control_state: string;
   readonly takeover_request_id: string | null;
   readonly takeover_reason: string | null;
@@ -146,6 +149,7 @@ const computerFromRow = (row: BotComputerRow): StoredBotComputer => ({
   spaceName: row.space_name,
   hostTarget: row.host_target,
   image: row.image,
+  network: row.network ?? null,
   controlState: (row.control_state === "awaiting_help" || row.control_state === "human_control"
     ? row.control_state
     : "ready") as Exclude<BotComputerControlState, "detached">,
@@ -301,6 +305,7 @@ export class BotStore extends Context.Service<
       readonly spaceName: string;
       readonly hostTarget: string;
       readonly image?: string | null;
+      readonly network?: string | null;
     }) => Effect.Effect<void, BotStoreError>;
     /** Detach: removes the binding only; the Space keeps running. */
     readonly unbindComputer: (botId: BotId) => Effect.Effect<void, BotStoreError>;
@@ -454,6 +459,9 @@ const make = Effect.gen(function* () {
       if (bot === null) return false;
       const now = yield* nowIso();
       yield* write({ ...bot, main: false, archivedAt: now, updatedAt: now });
+      // An archived bot must not hold a computer: its Space frees up for a
+      // live bot to reattach instead of answering OwnedElsewhere forever.
+      yield* unbindComputer(bot.id);
       if (bot.main) {
         const remaining = yield* list();
         const next = remaining[0];
@@ -687,21 +695,24 @@ const make = Effect.gen(function* () {
     readonly spaceName: string;
     readonly hostTarget: string;
     readonly image?: string | null;
+    readonly network?: string | null;
   }) {
     const now = yield* nowIso();
     yield* sql`
         INSERT INTO bot_computers
-          (bot_id, space_id, space_name, host_target, image, control_state,
+          (bot_id, space_id, space_name, host_target, image, network, control_state,
            takeover_request_id, takeover_reason, takeover_kind, takeover_url,
            takeover_requested_at, takeover_thread_id, continuation_queued, updated_at)
         VALUES
           (${input.botId}, ${input.spaceId}, ${input.spaceName}, ${input.hostTarget},
-           ${input.image ?? null}, 'ready', NULL, NULL, NULL, NULL, NULL, NULL, 0, ${now})
+           ${input.image ?? null}, ${input.network ?? null}, 'ready',
+           NULL, NULL, NULL, NULL, NULL, NULL, 0, ${now})
         ON CONFLICT(bot_id) DO UPDATE SET
           space_id = ${input.spaceId},
           space_name = ${input.spaceName},
           host_target = ${input.hostTarget},
           image = ${input.image ?? null},
+          network = ${input.network ?? null},
           control_state = 'ready',
           takeover_request_id = NULL,
           takeover_reason = NULL,

@@ -40,11 +40,14 @@ type ServiceError = BotStore.BotStoreError | BotComputerToolError | BotComputerS
 
 const isSpacePolicyError = Schema.is(BotComputerSpacePolicyError);
 
+/** Bots list and rejoin only Spaces T3 created; personal Spaces stay private. */
+const MANAGED_SPACE_LABELS = { [BOT_COMPUTER_MANAGED_LABEL]: "true" } as const;
+
 export class BotComputerService extends Context.Service<
   BotComputerService,
   {
     readonly availability: Effect.Effect<CuaSpaceAdapter.CuaSpaceAvailability>;
-    /** Every Space the daemon reports, for the attach/rejoin picker. */
+    /** T3-managed Spaces only, for the attach/rejoin picker. */
     readonly spaces: Effect.Effect<ReadonlyArray<BotComputerSpaceSummary>, ServiceError>;
     readonly snapshot: (bot: Bot) => Effect.Effect<BotComputerSnapshot, ServiceError>;
     /** Idempotent: an existing binding returns the current snapshot. */
@@ -194,6 +197,41 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * Evict the bot's lock and kill it (`detached`, generation++): fenced work
+   * still in flight on the old binding must discard, never deliver.
+   */
+  const evictControl = Effect.fn("BotComputerService.evictControl")(function* (botId: BotId) {
+    const present = (yield* Ref.get(controls)).get(botId);
+    if (present === undefined) return;
+    yield* present.invalidate;
+    yield* Ref.update(controls, (current) => {
+      if (current.get(botId) !== present) return current;
+      const next = new Map(current);
+      next.delete(botId);
+      return next;
+    });
+  });
+
+  /**
+   * attach/detach/reset rebind the computer; while a help episode is live they
+   * would destroy its pending request and strand the human's handback.
+   */
+  const requireReadyControl = Effect.fn("BotComputerService.requireReadyControl")(function* (
+    bot: Bot,
+    binding: BotStore.StoredBotComputer,
+  ) {
+    const control = yield* controlFor(bot, binding);
+    const lock = yield* control.snapshot;
+    if (lock.controlState !== "ready") {
+      return yield* new BotComputerSpacePolicyError({
+        spaceId: binding.spaceId,
+        reason: `Your computer is ${lock.controlState.replace("_", " ")}; attach, detach, and reset wait for the human's handback.`,
+      });
+    }
+    return control;
+  });
+
   const spaceSummaryFor = (binding: BotStore.StoredBotComputer) =>
     adapter.listSpaces().pipe(
       Effect.map((spaces) => spaces.find((space) => space.id === binding.spaceId) ?? null),
@@ -201,6 +239,7 @@ const make = Effect.gen(function* () {
     );
 
   const snapshot = Effect.fn("BotComputerService.snapshot")(function* (bot: Bot) {
+    yield* requireEnabled;
     const settings = yield* computerSettings;
     const availability = yield* adapter.isAvailable;
     const binding = yield* store.computer(bot.id);
@@ -260,12 +299,16 @@ const make = Effect.gen(function* () {
   ) {
     yield* requireAvailable;
     const existing = yield* store.computer(bot.id);
+    if (existing !== null) {
+      yield* requireReadyControl(bot, existing);
+    }
     if (existing !== null && (input?.spaceId === undefined || input.spaceId === existing.spaceId)) {
       return yield* snapshot(bot);
     }
     const settings = yield* computerSettings;
     const target = resolveTarget(input?.target, settings);
     let space: BotComputerSpaceSummary;
+    let createdHere = false;
     if (input?.spaceId !== undefined) {
       const owner = yield* store.computerForSpace(input.spaceId);
       if (owner !== null && owner.botId !== bot.id) {
@@ -274,9 +317,18 @@ const make = Effect.gen(function* () {
           ownerThreadId: owner.botId,
         });
       }
-      const candidates = yield* adapter.listSpaces();
+      const candidates = yield* adapter.listSpaces({ labels: MANAGED_SPACE_LABELS });
       const found = candidates.find((candidate) => candidate.id === input.spaceId);
       if (found === undefined) {
+        const existsElsewhere = (yield* adapter.listSpaces()).some(
+          (candidate) => candidate.id === input.spaceId,
+        );
+        if (existsElsewhere) {
+          return yield* new BotComputerSpacePolicyError({
+            spaceId: input.spaceId,
+            reason: "That Space is not managed by T3; a bot can only attach to Spaces T3 created.",
+          });
+        }
         return yield* new BotComputerSpaceNotFoundError({ spaceId: input.spaceId });
       }
       space = found;
@@ -292,6 +344,7 @@ const make = Effect.gen(function* () {
           spaceId: "(no spaceId given and createIfMissing is false)",
         });
       }
+      createdHere = true;
       space = yield* adapter.createSpace({
         name: `bot-${bot.handle}-${Buffer.from(SecureRandom.randomBytesUnsafe(3)).toString("hex")}`,
         target,
@@ -306,34 +359,40 @@ const make = Effect.gen(function* () {
         },
       });
     }
-    yield* store.bindComputer({
-      botId: bot.id,
-      spaceId: space.id,
-      spaceName: space.displayName,
-      hostTarget: target,
-      image: space.image,
-    });
-    yield* Ref.update(controls, (current) => {
-      const next = new Map(current);
-      next.delete(bot.id);
-      return next;
-    });
+    yield* evictControl(bot.id);
+    yield* store
+      .bindComputer({
+        botId: bot.id,
+        spaceId: space.id,
+        spaceName: space.displayName,
+        hostTarget: target,
+        image: space.image,
+        network: space.network ?? null,
+      })
+      .pipe(
+        // A Space created for this attach must not leak when the bind fails.
+        Effect.tapError(() =>
+          createdHere ? adapter.deleteSpace(space.id).pipe(Effect.ignore) : Effect.void,
+        ),
+      );
     return yield* snapshot(bot);
   });
 
   const detach = Effect.fn("BotComputerService.detach")(function* (bot: Bot) {
+    yield* requireEnabled;
+    const binding = yield* store.computer(bot.id);
+    if (binding !== null) {
+      yield* requireReadyControl(bot, binding);
+    }
     yield* store.unbindComputer(bot.id);
-    yield* Ref.update(controls, (current) => {
-      const next = new Map(current);
-      next.delete(bot.id);
-      return next;
-    });
+    yield* evictControl(bot.id);
   });
 
   const power = Effect.fn("BotComputerService.power")(function* (
     bot: Bot,
     action: "start" | "stop",
   ) {
+    yield* requireEnabled;
     const binding = yield* bindingFor(bot);
     yield* (action === "start" ? adapter.startSpace : adapter.stopSpace)(binding.spaceId);
     return yield* snapshot(bot);
@@ -343,6 +402,7 @@ const make = Effect.gen(function* () {
     bot: Bot,
     input: { readonly confirm: boolean },
   ) {
+    yield* requireEnabled;
     if (input.confirm !== true) {
       return yield* new BotComputerSpacePolicyError({
         spaceId: "",
@@ -351,6 +411,7 @@ const make = Effect.gen(function* () {
     }
     yield* requireAvailable;
     const binding = yield* bindingFor(bot);
+    yield* requireReadyControl(bot, binding);
     const settings = yield* computerSettings;
     yield* adapter
       .deleteSpace(binding.spaceId)
@@ -361,7 +422,7 @@ const make = Effect.gen(function* () {
       name: `${binding.spaceName.replace(/-[0-9a-f]{6}$/u, "") || binding.spaceName}-${Buffer.from(SecureRandom.randomBytesUnsafe(3)).toString("hex")}`,
       target: binding.hostTarget,
       image: binding.image ?? settings?.defaultImage ?? "ghcr.io/trycua/linux:24.04",
-      network: settings?.defaultNetwork ?? "internet",
+      network: binding.network ?? settings?.defaultNetwork ?? "internet",
       labels: {
         [BOT_COMPUTER_MANAGED_LABEL]: "true",
         [BOT_COMPUTER_BOT_ID_LABEL]: bot.id,
@@ -369,18 +430,17 @@ const make = Effect.gen(function* () {
         [BOT_COMPUTER_BOT_NAME_LABEL]: bot.name,
       },
     });
-    yield* store.bindComputer({
-      botId: bot.id,
-      spaceId: space.id,
-      spaceName: space.displayName,
-      hostTarget: binding.hostTarget,
-      image: space.image,
-    });
-    yield* Ref.update(controls, (current) => {
-      const next = new Map(current);
-      next.delete(bot.id);
-      return next;
-    });
+    yield* evictControl(bot.id);
+    yield* store
+      .bindComputer({
+        botId: bot.id,
+        spaceId: space.id,
+        spaceName: space.displayName,
+        hostTarget: binding.hostTarget,
+        image: space.image,
+        network: space.network ?? binding.network,
+      })
+      .pipe(Effect.tapError(() => adapter.deleteSpace(space.id).pipe(Effect.ignore)));
     return yield* snapshot(bot);
   });
 
@@ -404,6 +464,7 @@ const make = Effect.gen(function* () {
     );
 
   const observe = Effect.fn("BotComputerService.observe")(function* (bot: Bot) {
+    yield* requireEnabled;
     const { binding, control } = yield* fencedBinding(bot);
     return yield* withSpaceId(binding.spaceId, control.fenced(adapter.screenshot(binding.spaceId)));
   });
@@ -413,6 +474,7 @@ const make = Effect.gen(function* () {
     actions: ReadonlyArray<BotComputerAction>,
     safety?: { readonly description?: string },
   ) {
+    yield* requireEnabled;
     const { binding, control } = yield* fencedBinding(bot);
     const results: BotComputerActionResult[] = [];
     for (const action of actions) {
@@ -431,6 +493,7 @@ const make = Effect.gen(function* () {
     command: string,
     timeoutSeconds?: number,
   ) {
+    yield* requireEnabled;
     const { binding, control } = yield* fencedBinding(bot);
     return yield* withSpaceId(
       binding.spaceId,
@@ -442,6 +505,7 @@ const make = Effect.gen(function* () {
     bot: Bot,
     input: { readonly kind: string; readonly reason: string; readonly url?: string },
   ) {
+    yield* requireEnabled;
     const { binding, control } = yield* fencedBinding(bot);
     yield* withSpaceId(binding.spaceId, control.requestHelp);
     const pending: BotComputerPendingTakeover = {
@@ -465,8 +529,12 @@ const make = Effect.gen(function* () {
     bot: Bot,
     input?: { readonly threadId?: string },
   ) {
+    yield* requireEnabled;
     const { binding, control } = yield* fencedBinding(bot);
     yield* withSpaceId(binding.spaceId, control.takeControl);
+    // A new episode re-arms the one-shot continuation: without this a
+    // human-initiated handback note silently drops after a claimed episode.
+    yield* store.resetComputerContinuation(bot.id);
     // Keep any pendingTakeover row — handback consults it to decide whether to resume.
     yield* store.setComputerTakeover(
       bot.id,
@@ -482,8 +550,6 @@ const make = Effect.gen(function* () {
     note: string | undefined,
     pending: BotComputerPendingTakeover | null,
   ) {
-    const claimed = yield* store.claimComputerContinuation(bot.id);
-    if (!claimed) return false;
     const threadId = bot.mainThreadId;
     if (threadId === null) {
       yield* Effect.logWarning("Bot has no thread; computer handback could not resume it.", {
@@ -501,14 +567,16 @@ const make = Effect.gen(function* () {
       });
       return false;
     }
-    const requestId = pending?.requestId ?? "proactive";
+    // A requested episode dedupes on its requestId; a proactive one needs a
+    // fresh id per episode or the orchestrator receipt replay eats the resend.
+    const requestId = pending?.requestId ?? SecureRandom.uuidV4Unsafe();
     const text =
       note !== undefined
         ? `You have your computer back. The human's note: “${note}”. Resume what you were doing.`
         : pending !== null
           ? `You have your computer back; your ${pending.kind} request (“${pending.reason}”) is resolved. Resume what you were doing.`
           : "You have your computer back. Resume what you were doing.";
-    yield* threads
+    const sent = yield* threads
       .sendToThread({
         projectId: shell.projectId,
         commandId: CommandId.make(`bot-computer-resume:${bot.id}:${requestId}`),
@@ -522,22 +590,37 @@ const make = Effect.gen(function* () {
         creationSource: "server",
       })
       .pipe(
-        // Exactly-one wins over retry: the flag stays set, so a later handback
-        // cannot send a duplicate. Losing the resume is logged loudly instead.
-        Effect.catch((error) =>
+        Effect.as(true),
+        Effect.tapError((error) =>
           Effect.logWarning("Bot computer continuation could not be sent.", {
             botId: bot.id,
             error,
           }),
         ),
+        Effect.orElseSucceed(() => false),
       );
-    return true;
+    // Exactly-once is claimed only after the send lands: a transient failure
+    // leaves the episode's continuation deliverable by a later handback, and
+    // the deterministic commandId dedupes any actual re-send.
+    if (sent) {
+      yield* store.claimComputerContinuation(bot.id).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Bot computer continuation flag could not be set.", {
+            botId: bot.id,
+            error,
+          }),
+        ),
+        Effect.ignore,
+      );
+    }
+    return sent;
   });
 
   const handBack = Effect.fn("BotComputerService.handBack")(function* (
     bot: Bot,
     input?: { readonly note?: string },
   ) {
+    yield* requireEnabled;
     const { binding, control } = yield* fencedBinding(bot);
     const before = yield* store.computer(bot.id);
     const pending = before?.pendingTakeover ?? null;
@@ -562,6 +645,7 @@ const make = Effect.gen(function* () {
     bot: Bot,
     input?: { readonly note?: string },
   ) {
+    yield* requireEnabled;
     const { binding, control } = yield* fencedBinding(bot);
     yield* withSpaceId(binding.spaceId, control.cancelAwaitingHelp);
     yield* persistState(bot.id, binding)("ready");
@@ -577,6 +661,7 @@ const make = Effect.gen(function* () {
     bot: Bot,
     input: { readonly viewOnly: boolean; readonly ttlSeconds: number },
   ) {
+    yield* requireEnabled;
     const binding = yield* bindingFor(bot);
     return yield* adapter.getViewerUpstream({
       spaceId: binding.spaceId,
@@ -585,7 +670,10 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const spaces = adapter.listSpaces();
+  const spaces = Effect.andThen(
+    requireEnabled,
+    adapter.listSpaces({ labels: MANAGED_SPACE_LABELS }),
+  );
 
   // Boot recovery: persisted `human_control` with a pending request returns to
   // `awaiting_help` (the human walked away mid-help); without one, to `ready`.

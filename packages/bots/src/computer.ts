@@ -348,7 +348,7 @@ export const BotComputerShellInput = Schema.Struct({
   bot: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
   command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)),
   timeoutSeconds: Schema.optionalKey(
-    Schema.Finite.check(Schema.isBetween({ minimum: 1, maximum: 600 })),
+    Schema.Finite.check(Schema.isBetween({ minimum: 1, maximum: 90 })),
   ),
 });
 export type BotComputerShellInput = typeof BotComputerShellInput.Type;

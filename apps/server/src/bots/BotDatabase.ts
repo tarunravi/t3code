@@ -109,6 +109,15 @@ const bootstrap = Effect.fn("BotDatabase.bootstrap")(function* (sql: SqlClient.S
   yield* sql`
       CREATE UNIQUE INDEX IF NOT EXISTS bot_computers_space_id ON bot_computers (space_id)
     `;
+  // `network` landed after the table: reset recreates the Space on it.
+  const computerColumns = new Set(
+    (yield* sql<{ readonly name: string }>`PRAGMA table_info(bot_computers)`).map(
+      (column) => column.name,
+    ),
+  );
+  if (!computerColumns.has("network")) {
+    yield* sql.unsafe(`ALTER TABLE bot_computers ADD COLUMN network TEXT`);
+  }
 });
 
 const bootstrapped = Layer.effect(

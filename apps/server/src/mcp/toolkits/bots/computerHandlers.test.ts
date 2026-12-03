@@ -3,9 +3,11 @@ import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as BotDatabase from "../../../bots/BotDatabase.ts";
@@ -134,6 +136,26 @@ const session = Effect.fn("botComputerTestSession")(function* (
 });
 
 it.layer(NodeServices.layer)("bot computer MCP tools", (it) => {
+  it("bot_computer_attach drops the operator-only target/image/network params", () => {
+    // Cloud spend and host:<machine> lateral movement stay operator-only:
+    // the model-facing schema must not carry them at all.
+    const params = BotComputerToolkit.tools.bot_computer_attach.parametersSchema;
+    expect(Object.keys(params.fields)).not.toContain("target");
+    expect(Object.keys(params.fields)).not.toContain("image");
+    expect(Object.keys(params.fields)).not.toContain("network");
+
+    const decoded = Schema.decodeUnknownExit(params)({
+      spaceId: "local:x",
+      target: "aws",
+      image: "img",
+      network: "none",
+    });
+    expect(Exit.isSuccess(decoded)).toBe(true);
+    if (Exit.isSuccess(decoded)) {
+      expect(decoded.value).toEqual({ spaceId: "local:x" });
+    }
+  });
+
   it.effect("a bot's own thread attaches, observes state, and acts", () =>
     Effect.scoped(
       Effect.gen(function* () {
