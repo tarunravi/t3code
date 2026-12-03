@@ -22,6 +22,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -242,11 +243,16 @@ const makeMcpPool = Effect.gen(function* () {
       ["mcp", "--permissions", "computer:all"],
       {},
     );
+    // stdin is one long-lived stream fed from a queue: `Stream.run(child.stdin)`
+    // closes the pipe after a single write, which would end the MCP server after
+    // the handshake frame. Frames go in as single offers; eviction shuts the
+    // queue down, ending the stream so the child sees EOF.
+    const stdinQueue = yield* Queue.unbounded<Uint8Array>();
     const child = yield* spawner
       .spawn(
         ChildProcess.make(resolved.command, resolved.args, {
           shell: resolved.shell,
-          stdin: "pipe",
+          stdin: { stream: Stream.fromQueue(stdinQueue) },
           forceKillAfter: FORCE_KILL_AFTER,
         }),
       )
@@ -273,6 +279,7 @@ const makeMcpPool = Effect.gen(function* () {
           ? Ref.set(current, Option.none())
           : Effect.void,
       ),
+      Effect.andThen(Queue.shutdown(stdinQueue).pipe(Effect.ignore)),
       Effect.andThen(child.kill().pipe(Effect.ignore)),
     );
 
@@ -348,9 +355,13 @@ const makeMcpPool = Effect.gen(function* () {
         pending.set(id, { deferred, operation });
         return yield* writeMutex
           .withPermits(1)(
-            Stream.make(line).pipe(
-              Stream.run(child.stdin),
-              Effect.mapError((cause) => mcpError(operation, `stdin write failed: ${cause}`)),
+            Queue.offer(stdinQueue, line).pipe(
+              Effect.flatMap((offered) =>
+                offered ? Effect.void : Effect.fail(mcpError(operation, "cua mcp stdin is closed")),
+              ),
+              Effect.mapError((cause) =>
+                isMcpError(cause) ? cause : mcpError(operation, `stdin write failed: ${cause}`),
+              ),
             ),
           )
           .pipe(
@@ -371,9 +382,13 @@ const makeMcpPool = Effect.gen(function* () {
       Effect.flatMap(encodeLine(frame, "notify"), (line) =>
         writeMutex
           .withPermits(1)(
-            Stream.make(line).pipe(
-              Stream.run(child.stdin),
-              Effect.mapError((cause) => mcpError("notify", `stdin write failed: ${cause}`)),
+            Queue.offer(stdinQueue, line).pipe(
+              Effect.flatMap((offered) =>
+                offered ? Effect.void : Effect.fail(mcpError("notify", "cua mcp stdin is closed")),
+              ),
+              Effect.mapError((cause) =>
+                isMcpError(cause) ? cause : mcpError("notify", `stdin write failed: ${cause}`),
+              ),
             ),
           )
           .pipe(
