@@ -11,6 +11,10 @@
       "types": "./src/avatarModel.ts",
       "import": "./src/avatarModel.ts"
     },
+    "./computer": {
+      "types": "./src/computer.ts",
+      "import": "./src/computer.ts"
+    },
     "./hatch": {
       "types": "./src/hatch.ts",
       "import": "./src/hatch.ts"

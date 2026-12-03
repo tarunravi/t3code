@@ -85,6 +85,30 @@ const bootstrap = Effect.fn("BotDatabase.bootstrap")(function* (sql: SqlClient.S
         updated_at TEXT NOT NULL
       )
     `;
+  // One persistent Cua Space per bot; the Space itself is never auto-stopped
+  // and the binding, not the Space, is what `detach` removes.
+  yield* sql`
+      CREATE TABLE IF NOT EXISTS bot_computers (
+        bot_id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        space_name TEXT NOT NULL,
+        host_target TEXT NOT NULL,
+        image TEXT,
+        control_state TEXT NOT NULL,
+        takeover_request_id TEXT,
+        takeover_reason TEXT,
+        takeover_kind TEXT,
+        takeover_url TEXT,
+        takeover_requested_at TEXT,
+        takeover_thread_id TEXT,
+        continuation_queued INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )
+    `;
+  // One Space serves one bot; a second attach to the same Space is refused.
+  yield* sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS bot_computers_space_id ON bot_computers (space_id)
+    `;
 });
 
 const bootstrapped = Layer.effect(

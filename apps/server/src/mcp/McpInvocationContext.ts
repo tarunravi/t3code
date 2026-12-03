@@ -234,6 +234,12 @@ export const botThreadsOnly = (): boolean => {
   return scope?.thread !== undefined && scope.capabilities.has("bot");
 };
 
+/**
+ * `botThreadsOnly`, minus threads running as a delegated subagent: Phase 1
+ * gives computers only to bots a user talks to directly, never to helpers.
+ */
+export const botOwnerThreadsOnly = (): boolean => botThreadsOnly() && hiddenFromSubagents();
+
 /** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */
 export const hiddenFromThreads = (): boolean => {
   const fiber = Fiber.getCurrent();

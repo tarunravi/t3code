@@ -6,7 +6,32 @@ export type BotHttpRoute =
   | { readonly kind: "threads"; readonly handle: string }
   | { readonly kind: "speech"; readonly handle: string }
   | { readonly kind: "transcribe"; readonly handle: string }
+  | { readonly kind: "computer"; readonly handle: string; readonly action: BotComputerHttpAction }
   | { readonly kind: "avatar-error"; readonly handle: string };
+
+/** Phase-1 `/api/bots/:bot/computer/*` actions the parser recognizes. */
+export type BotComputerHttpAction =
+  | "attach"
+  | "status"
+  | "spaces"
+  | "screenshot"
+  | "act"
+  | "shell"
+  | "request_takeover"
+  | "takeover"
+  | "handback";
+
+const COMPUTER_ACTIONS = new Set<BotComputerHttpAction>([
+  "attach",
+  "status",
+  "spaces",
+  "screenshot",
+  "act",
+  "shell",
+  "request_takeover",
+  "takeover",
+  "handback",
+]);
 
 const HANDLE = /^[a-z0-9][a-z0-9-_]{0,31}$/;
 
@@ -41,6 +66,12 @@ export function parseBotHttpPath(pathname: string): BotHttpRoute | null {
   if (action?.[1] !== undefined && HANDLE.test(action[1])) {
     const kind = action[2] as "threads" | "speech" | "transcribe" | "avatar-error";
     return { kind, handle: action[1] };
+  }
+  const computer = /^\/api\/bots\/([^/]+)\/computer(?:\/([^/]+))?\/?$/u.exec(path);
+  if (computer?.[1] !== undefined && HANDLE.test(computer[1])) {
+    const action = computer[2] === undefined ? "status" : computer[2];
+    if (!COMPUTER_ACTIONS.has(action as BotComputerHttpAction)) return null;
+    return { kind: "computer", handle: computer[1], action: action as BotComputerHttpAction };
   }
   return null;
 }

@@ -49,6 +49,28 @@ const make = Effect.gen(function* () {
     return `Delegate subagent work only to these provider instance/model pairs: ${list || "none"}.`;
   });
 
+  /**
+   * Tells the bot it owns a persistent computer when the feature is enabled.
+   * Delegated helper threads never see the tools (botOwnerThreadsOnly), so the
+   * note names the boundary instead of promising them anything.
+   */
+  const computerNote = Effect.fn("BotTurnContext.computerNote")(function* () {
+    if (settingsService._tag === "None") return null;
+    const settings = yield* settingsService.value.getSettings.pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    if (settings?.bots.computer.enabled !== true) return null;
+    return (
+      "In this conversation you have a persistent computer (a Cua Space) through the " +
+      "`bot_computer_*` tools: `bot_computer_attach` joins or creates it, `bot_computer_status` " +
+      "and `bot_computer_spaces` report it, `bot_computer_screenshot` shows its screen, " +
+      "`bot_computer_act` drives input, `bot_computer_shell` runs commands inside it, and " +
+      "`bot_computer_request_takeover` asks the user to take over. The Space does NOT contain " +
+      "this host's files: nothing from your workspace is inside it. It persists between turns " +
+      "with its disk and sign-ins, and delegated helper threads cannot use it."
+    );
+  });
+
   const botFor = Effect.fn("BotTurnContext.botFor")(function* (
     thread: Pick<OrchestrationV2AppThread, "id" | "managedByBotId">,
   ) {
@@ -69,6 +91,7 @@ const make = Effect.gen(function* () {
       ? `This bot is sealed. Use only these tools: ${(bot.toolAllowlist ?? []).join(", ") || "none"}.`
       : null;
     const subagents = yield* subagentModelsNote();
+    const computer = yield* computerNote();
     const others = (yield* store.list().pipe(Effect.orElseSucceed(() => [])))
       .filter((other) => other.id !== bot.id)
       .map((other) => `${other.name} (@${other.handle})`);
@@ -86,7 +109,7 @@ const make = Effect.gen(function* () {
       {
         key: `bot_persona_${bot.id}`,
         updatedAt: bot.updatedAt,
-        text: [body, sealed, subagents, tools, BOT_COMMUNICATION_INSTRUCTIONS]
+        text: [body, sealed, subagents, computer, tools, BOT_COMMUNICATION_INSTRUCTIONS]
           .filter((part) => part !== null)
           .join("\n\n"),
       },

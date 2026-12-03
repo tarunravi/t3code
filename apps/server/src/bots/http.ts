@@ -138,6 +138,10 @@ const handle = Effect.gen(function* () {
       { headers: NO_STORE },
     );
   }
+  if (route.kind === "computer") {
+    // The viewer proxy ships in Slice 3; nothing serves this route yet.
+    return HttpServerResponse.text("Not Found", { status: 404, headers: NO_STORE });
+  }
   const absolute = yield* BotAvatarFiles.resolveAvatarFile({
     handle: bot.handle,
     character: bot.character,

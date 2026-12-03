@@ -76,6 +76,15 @@ import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
 import * as BotsHandlers from "./toolkits/bots/handlers.ts";
 import { BotsToolkit } from "./toolkits/bots/tools.ts";
+import * as BotComputerHandlers from "./toolkits/bots/computerHandlers.ts";
+import {
+  BotComputerScreenshotTool,
+  BotComputerScreenshotToolkit,
+  BotComputerToolkit,
+} from "./toolkits/bots/computerTools.ts";
+import * as BotComputerService from "../bots/computer/BotComputerService.ts";
+import * as CuaSpaceAdapterLive from "../bots/computer/CuaSpaceAdapterLive.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
@@ -1020,6 +1029,33 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
   );
 });
 
+const registerBotComputerScreenshot = Effect.fn("McpHttpServer.registerBotComputerScreenshot")(
+  function* () {
+    const computers = yield* BotComputerService.BotComputerService;
+    const store = yield* BotStore.BotStore;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const built = yield* decodeAsAdvertised(BotComputerScreenshotToolkit);
+    yield* registerImageTool(
+      BotComputerScreenshotTool,
+      (payload) =>
+        built
+          .handle("bot_computer_screenshot", payload)
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+      (effect) =>
+        effect.pipe(
+          Effect.provideService(BotComputerService.BotComputerService, computers),
+          Effect.provideService(BotStore.BotStore, store),
+          Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+        ),
+      "screenshot",
+      (error) =>
+        isOrchestratorMcpFailure(error)
+          ? error.message
+          : (parameterValidationMessage(error) ?? "Bot computer screenshot failed."),
+    );
+  },
+);
+
 const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isDeviceToolError = Schema.is(DeviceToolError);
 
@@ -1521,6 +1557,17 @@ const layerBotsToolkit = toolkitRegistration(BotsToolkit, BotsHandlers.layer).pi
   Layer.provide(OrchestratorMcpService.layer),
 );
 
+// Bot computers share the bots toolkit's gate (botOwnerThreadsOnly); the
+// screenshot takes the image-tool registration path like device_screenshot.
+const layerBotComputerService = BotComputerService.layer.pipe(
+  Layer.provide(CuaSpaceAdapterLive.layer),
+);
+
+const layerBotComputerToolkit = Layer.mergeAll(
+  toolkitRegistration(BotComputerToolkit, BotComputerHandlers.layer),
+  imageToolRegistration(registerBotComputerScreenshot(), BotComputerHandlers.layerScreenshot),
+).pipe(Layer.provide(layerBotComputerService));
+
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1628,6 +1675,7 @@ export const layerTools = Layer.mergeAll(
   layerHtmlToolkit,
   layerMessageToolkit,
   layerBotsToolkit,
+  layerBotComputerToolkit,
 );
 
 const enabledWhenFallbackClient = {

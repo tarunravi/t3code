@@ -70,7 +70,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AnalyticsService)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(BotMemory)({}),
-  Layer.mock(BotStore)({}),
+  Layer.mock(BotStore)({ listComputers: () => Effect.succeed([]) }),
   Layer.mock(BotTurnContext)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),

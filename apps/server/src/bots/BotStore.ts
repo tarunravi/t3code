@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 
 import { admitTokens } from "@t3tools/bots/policy";
 import { BOT_CHARACTER_IDS } from "@t3tools/bots/settings";
+import type { BotComputerControlState, BotComputerPendingTakeover } from "@t3tools/bots/computer";
 import { BotId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -106,6 +107,66 @@ interface HandoffRow {
   readonly created_at: string;
   readonly completed_at: string | null;
 }
+
+/** A `bot_computers` row: the durable bot↔Space binding and takeover state. */
+export interface StoredBotComputer {
+  readonly botId: BotId;
+  readonly spaceId: string;
+  readonly spaceName: string;
+  readonly hostTarget: string;
+  readonly image: string | null;
+  readonly controlState: Exclude<BotComputerControlState, "detached">;
+  readonly pendingTakeover: BotComputerPendingTakeover | null;
+  /** Thread the human drove from; recorded so a handback continuation can quote it. */
+  readonly takeoverThreadId: string | null;
+  readonly continuationQueued: boolean;
+  readonly updatedAt: string;
+}
+
+interface BotComputerRow {
+  readonly bot_id: string;
+  readonly space_id: string;
+  readonly space_name: string;
+  readonly host_target: string;
+  readonly image: string | null;
+  readonly control_state: string;
+  readonly takeover_request_id: string | null;
+  readonly takeover_reason: string | null;
+  readonly takeover_kind: string | null;
+  readonly takeover_url: string | null;
+  readonly takeover_requested_at: string | null;
+  readonly takeover_thread_id: string | null;
+  readonly continuation_queued: number;
+  readonly updated_at: string;
+}
+
+const computerFromRow = (row: BotComputerRow): StoredBotComputer => ({
+  botId: BotId.make(row.bot_id),
+  spaceId: row.space_id,
+  spaceName: row.space_name,
+  hostTarget: row.host_target,
+  image: row.image,
+  controlState: (row.control_state === "awaiting_help" || row.control_state === "human_control"
+    ? row.control_state
+    : "ready") as Exclude<BotComputerControlState, "detached">,
+  pendingTakeover:
+    row.takeover_request_id === null || row.takeover_reason === null
+      ? null
+      : {
+          requestId: row.takeover_request_id,
+          kind: (["login", "2fa", "captcha", "payment", "other"] as const).includes(
+            row.takeover_kind as "login",
+          )
+            ? (row.takeover_kind as BotComputerPendingTakeover["kind"])
+            : "other",
+          reason: row.takeover_reason,
+          ...(row.takeover_url === null ? {} : { url: row.takeover_url }),
+          requestedAt: row.takeover_requested_at ?? row.updated_at,
+        },
+  takeoverThreadId: row.takeover_thread_id,
+  continuationQueued: row.continuation_queued !== 0,
+  updatedAt: row.updated_at,
+});
 
 const HANDOFF_STATUSES: ReadonlySet<string> = new Set([
   "pending",
@@ -225,6 +286,41 @@ export class BotStore extends Context.Service<
       day: string,
       adding: number,
     ) => Effect.Effect<{ readonly ok: boolean; readonly used: number }, BotStoreError>;
+    /** The bot's bound computer, if any. */
+    readonly computer: (botId: BotId) => Effect.Effect<StoredBotComputer | null, BotStoreError>;
+    /** Reverse lookup: which bot a Space is bound to (one Space serves one bot). */
+    readonly computerForSpace: (
+      spaceId: string,
+    ) => Effect.Effect<StoredBotComputer | null, BotStoreError>;
+    /** Every binding; startup recovery rebuilds in-memory locks from it. */
+    readonly listComputers: () => Effect.Effect<ReadonlyArray<StoredBotComputer>, BotStoreError>;
+    /** Create or replace the binding. `pendingTakeover`/`continuationQueued` reset on rebind. */
+    readonly bindComputer: (input: {
+      readonly botId: BotId;
+      readonly spaceId: string;
+      readonly spaceName: string;
+      readonly hostTarget: string;
+      readonly image?: string | null;
+    }) => Effect.Effect<void, BotStoreError>;
+    /** Detach: removes the binding only; the Space keeps running. */
+    readonly unbindComputer: (botId: BotId) => Effect.Effect<void, BotStoreError>;
+    readonly setComputerControlState: (
+      botId: BotId,
+      controlState: Exclude<BotComputerControlState, "detached">,
+    ) => Effect.Effect<void, BotStoreError>;
+    /** Set or clear the pending help request (`null` clears every takeover_* column). */
+    readonly setComputerTakeover: (
+      botId: BotId,
+      pending: BotComputerPendingTakeover | null,
+      threadId?: string | null,
+    ) => Effect.Effect<void, BotStoreError>;
+    /**
+     * Atomic CAS `continuation_queued` 0→1. Exactly one caller wins, so a
+     * handback can enqueue the resume message once no matter how often retried.
+     */
+    readonly claimComputerContinuation: (botId: BotId) => Effect.Effect<boolean, BotStoreError>;
+    /** A new control episode re-arms the one-shot continuation. */
+    readonly resetComputerContinuation: (botId: BotId) => Effect.Effect<void, BotStoreError>;
   }
 >()("t3/bots/BotStore") {}
 
@@ -562,6 +658,117 @@ const make = Effect.gen(function* () {
     return { ok: true, used: next };
   });
 
+  const computer = Effect.fn("BotStore.computer")(function* (botId: BotId) {
+    const rows = yield* sql<BotComputerRow>`
+        SELECT * FROM bot_computers WHERE bot_id = ${botId}
+      `.pipe(Effect.mapError(fail("read a computer binding")));
+    const first = rows[0];
+    return first === undefined ? null : computerFromRow(first);
+  });
+
+  const computerForSpace = Effect.fn("BotStore.computerForSpace")(function* (spaceId: string) {
+    const rows = yield* sql<BotComputerRow>`
+        SELECT * FROM bot_computers WHERE space_id = ${spaceId}
+      `.pipe(Effect.mapError(fail("read a computer binding")));
+    const first = rows[0];
+    return first === undefined ? null : computerFromRow(first);
+  });
+
+  const listComputers = Effect.fn("BotStore.listComputers")(function* () {
+    const rows = yield* sql<BotComputerRow>`SELECT * FROM bot_computers`.pipe(
+      Effect.mapError(fail("list computer bindings")),
+    );
+    return rows.map(computerFromRow);
+  });
+
+  const bindComputer = Effect.fn("BotStore.bindComputer")(function* (input: {
+    readonly botId: BotId;
+    readonly spaceId: string;
+    readonly spaceName: string;
+    readonly hostTarget: string;
+    readonly image?: string | null;
+  }) {
+    const now = yield* nowIso();
+    yield* sql`
+        INSERT INTO bot_computers
+          (bot_id, space_id, space_name, host_target, image, control_state,
+           takeover_request_id, takeover_reason, takeover_kind, takeover_url,
+           takeover_requested_at, takeover_thread_id, continuation_queued, updated_at)
+        VALUES
+          (${input.botId}, ${input.spaceId}, ${input.spaceName}, ${input.hostTarget},
+           ${input.image ?? null}, 'ready', NULL, NULL, NULL, NULL, NULL, NULL, 0, ${now})
+        ON CONFLICT(bot_id) DO UPDATE SET
+          space_id = ${input.spaceId},
+          space_name = ${input.spaceName},
+          host_target = ${input.hostTarget},
+          image = ${input.image ?? null},
+          control_state = 'ready',
+          takeover_request_id = NULL,
+          takeover_reason = NULL,
+          takeover_kind = NULL,
+          takeover_url = NULL,
+          takeover_requested_at = NULL,
+          takeover_thread_id = NULL,
+          continuation_queued = 0,
+          updated_at = ${now}
+      `.pipe(Effect.mapError(fail("bind a computer")));
+  });
+
+  const unbindComputer = Effect.fn("BotStore.unbindComputer")(function* (botId: BotId) {
+    yield* sql`DELETE FROM bot_computers WHERE bot_id = ${botId}`.pipe(
+      Effect.mapError(fail("unbind a computer")),
+    );
+  });
+
+  const setComputerControlState = Effect.fn("BotStore.setComputerControlState")(function* (
+    botId: BotId,
+    controlState: Exclude<BotComputerControlState, "detached">,
+  ) {
+    const now = yield* nowIso();
+    yield* sql`
+        UPDATE bot_computers SET control_state = ${controlState}, updated_at = ${now}
+        WHERE bot_id = ${botId}
+      `.pipe(Effect.mapError(fail("update computer state")));
+  });
+
+  const setComputerTakeover = Effect.fn("BotStore.setComputerTakeover")(function* (
+    botId: BotId,
+    pending: BotComputerPendingTakeover | null,
+    threadId?: string | null,
+  ) {
+    const now = yield* nowIso();
+    yield* sql`
+        UPDATE bot_computers SET
+          takeover_request_id = ${pending?.requestId ?? null},
+          takeover_reason = ${pending?.reason ?? null},
+          takeover_kind = ${pending?.kind ?? null},
+          takeover_url = ${pending?.url ?? null},
+          takeover_requested_at = ${pending?.requestedAt ?? null},
+          takeover_thread_id = ${threadId ?? null},
+          updated_at = ${now}
+        WHERE bot_id = ${botId}
+      `.pipe(Effect.mapError(fail("update a computer takeover")));
+  });
+
+  const claimComputerContinuation = Effect.fn("BotStore.claimComputerContinuation")(function* (
+    botId: BotId,
+  ) {
+    const rows = yield* sql<{ readonly bot_id: string }>`
+        UPDATE bot_computers SET continuation_queued = 1
+        WHERE bot_id = ${botId} AND continuation_queued = 0
+        RETURNING bot_id
+      `.pipe(Effect.mapError(fail("queue a computer continuation")));
+    return rows.length > 0;
+  });
+
+  const resetComputerContinuation = Effect.fn("BotStore.resetComputerContinuation")(function* (
+    botId: BotId,
+  ) {
+    yield* sql`
+        UPDATE bot_computers SET continuation_queued = 0 WHERE bot_id = ${botId}
+      `.pipe(Effect.mapError(fail("rearm a computer continuation")));
+  });
+
   return BotStore.of({
     create,
     get,
@@ -585,6 +792,15 @@ const make = Effect.gen(function* () {
     readJsonSetting,
     writeJsonSetting,
     addTokens,
+    computer,
+    computerForSpace,
+    listComputers,
+    bindComputer,
+    unbindComputer,
+    setComputerControlState,
+    setComputerTakeover,
+    claimComputerContinuation,
+    resetComputerContinuation,
   });
 });
 
